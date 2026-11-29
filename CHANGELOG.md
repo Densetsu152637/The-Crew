@@ -6,6 +6,8 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-29
+
 ### Added
 - Output tokens per second, per agent and for the session. Every row (each subagent's and the main session's) ends its usage with a rate, as `ctx 40% · 120k  ≈$0.12 · 42 tok/s`; the header has a fifth tile, Tokens/s, that adds the main session and every subagent at work. A running row reads its output over a rolling 60 seconds of its steps (at least a 5 second span, so a first step does not spike); a finished or idle row shows its lifetime average, and the header does the same when nothing runs. Only output tokens count. `AgentRun` gains the optional `rate` samples, which are not stored with a session's copy.
 
@@ -176,7 +178,8 @@ First stable release. The [public surface](docs/public-surface.md) now follows s
 ### Added
 - First release as crew-progress, a fork of [savvy-progress](https://github.com/johnnyvizz/claude-kit/tree/main/plugins/savvy-progress) by johnnyvizz (MIT): the main session's own row (model, effort, context, estimated cost, time), a costume per workflow profile and the panel opening at session start.
 
-[Unreleased]: https://github.com/Densetsu152637/The-Crew/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/Densetsu152637/The-Crew/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/Densetsu152637/The-Crew/compare/v1.2.0...v1.4.0
 [1.2.0]: https://github.com/Densetsu152637/The-Crew/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/Densetsu152637/The-Crew/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/Densetsu152637/The-Crew/compare/v1.1.0...v1.1.1
