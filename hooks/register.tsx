@@ -77,6 +77,7 @@ const STRINGS = {
     cost: 'Cost',
     input: 'Input',
     output: 'Output',
+    rate: 'Tokens/s',
     time: 'Time',
     collapse: 'Collapse',
     expand: 'Expand',
@@ -443,6 +444,13 @@ const fmtTokens = (n: number): string =>
 // "12.34M in · 45k out".
 const fmtInOut = (t: { input: number; output: number }): string => `${fmtTokens(t.input)} ${tr().inWord} · ${fmtTokens(t.output)} ${tr().outWord}`
 
+// Tokens per second: "4.2 tok/s", "42 tok/s", "1.2k tok/s"; `unit: false` leaves the unit to a label.
+const fmtRate = (n: number, unit = true): string => {
+  const v = Number.isFinite(n) && n > 0 ? n : 0
+  const num = v >= 1e4 ? `${Math.round(v / 1e3)}k` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : v >= 10 ? `${Math.round(v)}` : v > 0 ? v.toFixed(1) : '0'
+  return unit ? `${num} tok/s` : num
+}
+
 const fmtCost = (usd: number): string => `$${usd < 10 ? usd.toFixed(2) : usd.toFixed(1)}`
 
 const fmtTime = (ms: number): string => {
@@ -454,6 +462,31 @@ const fmtTime = (ms: number): string => {
 }
 
 const elapsed = (a: AgentRun, at: number): number => (a.endedAt ?? Math.max(at, a.startedAt)) - a.startedAt - (a.idleMs ?? 0)
+
+// Output tokens per second. A running run is read over a rolling window of its recent steps (`rate`:
+// [time, output tokens] per step), counted over the window or, early on, over the run's age with a
+// floor, so a first step does not spike. A finished or idle run shows its lifetime average.
+const RATE_WINDOW_MS = 60_000
+const RATE_FLOOR_MS = 5_000
+const RATE_SAMPLES = 200
+
+// The run's samples with one more, the window's worth and at most RATE_SAMPLES kept.
+const sampled = (a: AgentRun, at: number, out: number): [number, number][] =>
+  out > 0 ? [...(a.rate ?? []).filter(([t]) => at - t < RATE_WINDOW_MS), [at, out] as [number, number]].slice(-RATE_SAMPLES) : (a.rate ?? [])
+
+const rateOf = (a: AgentRun, at: number): number => {
+  const ms = elapsed(a, at)
+  if (a.status !== 'running') return ms > 0 ? ((a.outputTokens || 0) * 1000) / ms : 0
+  const sum = (a.rate ?? []).reduce((n, [t, out]) => (at - t < RATE_WINDOW_MS ? n + out : n), 0)
+  return (sum * 1000) / Math.max(RATE_FLOOR_MS, Math.min(RATE_WINDOW_MS, ms))
+}
+
+// The session's rate: what the running runs produce now, or, with none running, its lifetime average.
+const sessionRate = (list: readonly AgentRun[], at: number, t: ReturnType<typeof totals>): number => {
+  const live = list.filter(a => a.status === 'running')
+  if (live.length) return live.reduce((n, a) => n + rateOf(a, at), 0)
+  return t.time > 0 ? (t.output * 1000) / t.time : 0
+}
 
 // A finished run reused (resumed by a message, a turn started in its loop) is running
 // again: its totals stay, and the time it sat finished is left out of its elapsed time.
@@ -752,19 +785,20 @@ const runningCrabCss = (body: string): string => {
 
 // The pane's own title already says "Agents": the header names the flow, if any.
 // `isTicking`: the time runs on, and counts by itself (see `clock`).
-const headerSvg = (W: number, title: string, t: ReturnType<typeof totals>, isTicking = false): string => {
+const headerSvg = (W: number, title: string, t: ReturnType<typeof totals>, rate: number, isTicking = false): string => {
   const s = tr()
   const gap = 6
-  const tw = (W - gap * 3) / 4
+  const tw = (W - gap * 4) / 5
   // A narrow pane shrinks the figures so "≈$12.3" still fits its tile.
-  const size = tw >= 80 ? 15 : 13
+  const size = tw >= 64 ? 15 : tw >= 50 ? 13 : 11
+  const labelSize = tw >= 56 ? 11 : 9
   const top = title ? 28 : 0
   const figure = `font-family="${FONT}" font-size="${size}" font-weight="600" font-variant-numeric="tabular-nums"`
   const figureAt = (i: number) => i * (tw + gap) + 9
   // `drawn`: the figure's own markup, in place of `v` written as text.
   const tile = (i: number, k: string, v: string, drawn = '') =>
     `<rect class="tile" x="${i * (tw + gap)}" y="${top}" width="${tw}" height="40" rx="8"/>
-<text class="s" ${startText(figureAt(i), top + 16)} font-family="${FONT}" font-size="11">${k}</text>
+<text class="s" ${startText(figureAt(i), top + 16)} font-family="${FONT}" font-size="${labelSize}">${k}</text>
 ${drawn || `<text class="t" ${startText(figureAt(i), top + 33)} ${figure}>${v}</text>`}`
   const time =
     isTicking && t.time < CLOCK_MAX ? clock(figureAt(3) + clockWidth(t.time, size), top + 33, size, t.time, ` class="t" ${figure}`) : ''
@@ -772,7 +806,7 @@ ${drawn || `<text class="t" ${startText(figureAt(i), top + 33)} ${figure}>${v}</
     W,
     headerHeight(title),
     `${title ? `<text class="t" ${startText(0, 15)} font-family="${FONT}" font-size="14" font-weight="600">${xml(fitText(title, 14, W))}</text>` : ''}
-${tile(0, s.cost, '≈' + fmtCost(t.cost))}${tile(1, s.input, fmtTokens(t.input))}${tile(2, s.output, fmtTokens(t.output))}${tile(3, s.time, fmtTime(t.time), time)}`,
+${tile(0, s.cost, '≈' + fmtCost(t.cost))}${tile(1, s.input, fmtTokens(t.input))}${tile(2, s.output, fmtTokens(t.output))}${tile(3, s.time, fmtTime(t.time), time)}${tile(4, s.rate, fmtRate(rate, false))}`,
   )
 }
 
@@ -807,7 +841,7 @@ const agentSvg = (W: number, a: AgentRun, at: number, titled = true, isTicking =
   const barW = textW
   const progress = progressOf(a)
   const time = elapsed(a, at)
-  const usage = `${s.ctx} ${ctx}% · ${fmtTokens(a.contextTokens)}  ≈${fmtCost(a.costUsd)}`
+  const usage = `${s.ctx} ${ctx}% · ${fmtTokens(a.contextTokens)}  ≈${fmtCost(a.costUsd)} · ${fmtRate(rateOf(a, at))}`
   const stats = `${usage}  ${fmtTime(time)}`
   const statsFont = `font-family="${FONT}" font-size="11" font-variant-numeric="tabular-nums"`
   // A running time counts by itself, after the usage; the two spaces before it are kept as a gap.
@@ -1699,10 +1733,12 @@ export const register: Register = (on, options) => {
           contextMax: r.contextMax || windowOf(model),
           inputTokens: (r.inputTokens || 0) + inputOf(usage),
           outputTokens: (r.outputTokens || 0) + (usage.output_tokens || 0),
+          rate: sampled(r, at, usage.output_tokens || 0),
           costUsd: r.costUsd + costOf(model, usage, true),
           steps: r.steps + 1,
         }
       })
+      await update($, now, () => at)
       return result
     }
 
@@ -1730,11 +1766,13 @@ export const register: Register = (on, options) => {
               contextMax: windowOf(model),
               inputTokens: (a.inputTokens || 0) + inputOf(usage),
               outputTokens: (a.outputTokens || 0) + (usage.output_tokens || 0),
+              rate: sampled(a, at, usage.output_tokens || 0),
               costUsd: a.costUsd + costOf(model, usage, true),
               steps: a.steps + 1,
             },
       ),
     )
+    await update($, now, () => at)
     await syncTicker($)
     return result
   })
@@ -1905,14 +1943,15 @@ export const register: Register = (on, options) => {
       />
     )
     const isEmpty = list.length === 0 && planned.length === 0
-    const summary = `≈${fmtCost(t.cost)}, ${fmtInOut(t)}, ${fmtTime(t.time)}`
+    const summary = `≈${fmtCost(t.cost)}, ${fmtInOut(t)}, ${fmtTime(t.time)}, ${fmtRate(sessionRate(everyone, at, t))}`
 
     if (e.surface === 'desktop' && 'Svg' in ui) {
       const { Svg, Markdown } = ui
       const W = Math.max(240, Math.min(900, (e.props.bodyColumns || 40) * 8 - 8))
       const tc = isBusyNow ? totals(everyone, clockAt) : t
-      const header = memo.get(`h${JSON.stringify([W, title, tc.cost, tc.input, tc.output, isBusyNow ? minute : tc.time])}`, () =>
-        headerSvg(W, title, tc, isBusyNow),
+      const rate = sessionRate(everyone, clockAt, tc)
+      const header = memo.get(`h${JSON.stringify([W, title, tc.cost, tc.input, tc.output, fmtRate(rate), isBusyNow ? minute : tc.time])}`, () =>
+        headerSvg(W, title, tc, rate, isBusyNow),
       )
       const section = (key: string, text: string) => (
         <Text key={key} dimColor>
@@ -2061,7 +2100,7 @@ export const register: Register = (on, options) => {
             <Text wrap="truncate-end">{fitText(a.description || a.type, 13, W / 2)}</Text>
           )}
           <Text dimColor wrap="truncate-end">
-            {`${STATUS_GLYPH[a.status]} ${roleLabel(a)} · ${runModel(a)} · ≈${fmtCost(a.costUsd)} · ${fmtTime(elapsed(a, at))}`}
+            {`${STATUS_GLYPH[a.status]} ${roleLabel(a)} · ${runModel(a)} · ≈${fmtCost(a.costUsd)} · ${fmtRate(rateOf(a, at))} · ${fmtTime(elapsed(a, at))}`}
           </Text>
         </Box>
       )
@@ -2124,7 +2163,7 @@ export const register: Register = (on, options) => {
             {progress === null ? <Text dimColor>{ctxBar(ctx, barW)}</Text> : <Text color={color}>{ctxBar(progress * 100, barW)}</Text>}
             <Text dimColor>
               {' '}
-              {steps}{s.ctx} {ctx}% · {fmtTokens(a.contextTokens)} ≈{fmtCost(a.costUsd)} {fmtTime(elapsed(a, at))}
+              {steps}{s.ctx} {ctx}% · {fmtTokens(a.contextTokens)} ≈{fmtCost(a.costUsd)} · {fmtRate(rateOf(a, at))} {fmtTime(elapsed(a, at))}
             </Text>
           </Text>
         </Box>
@@ -2140,7 +2179,7 @@ export const register: Register = (on, options) => {
           {toggleCompact}
         </Box>
         <Text dimColor>
-          ≈{fmtCost(t.cost)} · {fmtInOut(t)} · {fmtTime(t.time)}
+          ≈{fmtCost(t.cost)} · {fmtInOut(t)} · {fmtTime(t.time)} · {fmtRate(sessionRate(everyone, at, t))}
         </Text>
         {p.isCompact ? (
           <Text wrap="truncate-end">

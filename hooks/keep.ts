@@ -131,8 +131,11 @@ export function fitAgents(agents: readonly AgentRun[], budget: number): AgentRun
 
 /** The snapshot within SESSION_BYTES. */
 export function fitSnapshot(s: Snapshot, budget = SESSION_BYTES): Snapshot {
-  const rest = jsonBytes({ ...s, agents: [] })
-  return { ...s, agents: fitAgents(s.agents, budget - rest) }
+  // The live rate's samples are not kept: a resumed row is finished, and shows its lifetime average.
+  const bare = (a: AgentRun): AgentRun => (a.rate ? { ...a, rate: undefined } : a)
+  const slim = { ...s, agents: s.agents.map(bare), root: s.root ? bare(s.root) : null }
+  const rest = jsonBytes({ ...slim, agents: [] })
+  return { ...slim, agents: fitAgents(slim.agents, budget - rest) }
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)

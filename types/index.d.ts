@@ -41,6 +41,8 @@ export type AgentRun = {
   /** Prompt-side tokens summed over requests, cache reads and writes included. */
   inputTokens: number
   outputTokens: number
+  /** Output tokens per model request as [time, tokens], the last minute's worth; the live tokens/s reads from it. */
+  rate?: [number, number][]
   costUsd: number
   steps: number
   round: number

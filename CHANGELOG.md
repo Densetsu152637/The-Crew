@@ -6,6 +6,9 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+### Added
+- Output tokens per second, per agent and for the session. Every row (each subagent's and the main session's) ends its usage with a rate, as `ctx 40% · 120k  ≈$0.12 · 42 tok/s`; the header has a fifth tile, Tokens/s, that adds the main session and every subagent at work. A running row reads its output over a rolling 60 seconds of its steps (at least a 5 second span, so a first step does not spike); a finished or idle row shows its lifetime average, and the header does the same when nothing runs. Only output tokens count. `AgentRun` gains the optional `rate` samples, which are not stored with a session's copy.
+
 ### Fixed
 - The number of working subagents is right again. Which subagents are running now follows Claude Code's own agent list (`$.agent.list()` and each agent's `status`), read at start, at a subagent's turn end and a moment after it, and every 5 seconds while a subagent runs (never while nothing does). Before, the panel inferred it from spawn and turn-end events alone.
   - A subagent whose turn ended while the engine holds it on background work it owns (`waiting`: a background command, an Agent call, a plan's approval) stays running instead of reading finished until it woke.
