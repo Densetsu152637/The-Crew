@@ -1,0 +1,83 @@
+import type { On } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+
+const PLUGIN = 'the-crew'
+const NOW = Date.parse('2026-10-23T12:00:00Z')
+const pane = { title: '', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } as const
+const MODEL = 'claude-haiku-4-5'
+
+const usage = (out: number) => ({ model: MODEL, input_tokens: 100, output_tokens: out, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
+
+// A session that began `age` ago (65 s by default), one worker `a1` spawned at NOW; `clock` moves time.
+const session = async ($: Engine, on: On, age = 65_000) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.env(on, { LANG: 'en_US.UTF-8' })
+  on('settings.read', async () => ({ value: {} }) as never)
+  on('tool.register', (_$, e) => ({ value: { tool: `mcp__the-crew__${e.name}` } }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.usage', () => ({ value: { startedAt: NOW - age, context: { window: 1_000_000 }, rateLimits: [] } }) as never)
+  on('session.start', async () => ({ cwd: '/repo' }) as never)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }) as never)
+  on('session.measure', (_$, e) => ({ changed: e.changed }))
+  on('agent.spawn', () => ({ model: MODEL, agentId: 'a1' }))
+  on('turn.step', async function* (_$, e) {
+    return { turnId: e.turnId, index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: (e as { usage?: unknown }).usage ?? null } as never
+  })
+  await $.session.start({ source: 'startup', cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+  await $.agent.spawn({ tool_use_id: 't1', prompt: 'p', description: 'Rated work', subagentType: 'general-purpose', provider: 'engine', parentModel: MODEL, background: false, fork: false } as never)
+  return clock
+}
+
+const step = async ($: Engine, e: Record<string, unknown>) => {
+  const stream = ($.turn.step as (e: unknown) => AsyncIterable<unknown>)({ index: 0, messageCount: 1, ...e })
+  for await (const _ of stream) void _
+}
+
+const sub = ($: Engine, out: number) => step($, { turnId: 'turn', model: MODEL, agentId: 'a1', usage: usage(out) })
+const main = ($: Engine, out: number) => step($, { turnId: 'm1', model: MODEL, usage: usage(out) })
+
+const shows = async ($: Engine, text: RegExp) => {
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const found = await ui.find({ type: 'Text', text })
+  await ui.unmount()
+  return found
+}
+
+test('extras: a failed run says why, in the terminal and in the row', async ($, on) => {
+  await session($, on)
+  await sub($, 100)
+  await $.turn.complete({ agentId: 'a1', reason: 'error', answer: 'Working on it\n\nAPI Error: 529 overloaded', usage: usage(0) } as never)
+  expect(await shows($, /API error: API Error: 529 overloaded/)).toBeDefined()
+})
+
+test('extras: a refused run gives the API explanation', async ($, on) => {
+  await session($, on)
+  await $.turn.complete({ agentId: 'a1', reason: 'refusal', refusal: { category: 'cyber', explanation: 'Declined by policy' }, answer: '', usage: usage(0) } as never)
+  expect(await shows($, /refused: Declined by policy/)).toBeDefined()
+})
+
+test('extras: long times read in days and large costs in thousands', async ($, on) => {
+  await session($, on, 100 * 3600_000 + 60_000) // the main session began 100 h 1 min ago
+  await sub($, 250_000_000) // Haiku 4.5 at $5/M out: $1250
+  expect(await shows($, /≈\$1\.25k · .* · 4d 04:01 · /)).toBeDefined()
+})
+
+test('extras: the cost breakdown lists each role, costliest first', async ($, on) => {
+  await session($, on)
+  await sub($, 2_000_000) // $10 for the worker
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'crew-agents', props: pane })
+  await ui.press({ key: 'cost' })
+  expect(await ui.find({ type: 'Text', text: /general-purpose ×1 {2}≈\$10\.0 {2}100%/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('extras: collapsed, the panel counts its subagents by state', async ($, on) => {
+  await session($, on)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'crew-agents', props: pane })
+  await ui.press({ key: 'compact' })
+  expect(await ui.find({ type: 'Text', text: /1 running · 0 finished/ })).toBeDefined()
+  await ui.unmount()
+})

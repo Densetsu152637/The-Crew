@@ -6,8 +6,21 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-09
+
+### Added
+- **Avg tok/s**, a sixth header tile: the session's output tokens over its whole time, main session and subagents together. The terminal's summary line ends with the same `avg N tok/s`.
+- **Cost by role.** A **▸ Cost by role** control beside Collapse opens a list under the header: each role (the word under a row's title, `root` for the main session) with its number of runs, its estimated cost and its share of the total, costliest first. It is not kept with a session's copy.
+- **Why a run failed.** A failed subagent's row says why in place of its steps, in red: `API error`, `interrupted` or `refused`, followed by the turn's last line or the API's refusal explanation; one the engine stopped reads `stopped by the engine`. The one-line rows, the terminal rows and the row's alt text carry it too. `AgentRun` gains the optional `failReason`.
+- **Collapsed count.** Collapsed, the strip of crabs ends with `N running · N finished` (and `N failed` when any did), in the desktop app and the terminal.
+
+### Changed
+- Tokens/s in the header reads what runs now, and 0 when nothing does; before, it fell back to the session's lifetime average, so an idle session never read 0. The main session's row reads 0 between turns for the same reason. A finished subagent's row still shows its lifetime average.
+- Costs from $1000 read in thousands (`$1.25k`, `$12.3k`, `$123k`), and from $100 without cents (`$123`). Times from 24 hours read in days (`4d 06:12`) instead of `102:12:40`.
+
 ### Fixed
-- The header's summary tiles size to their figures. Each tile is as wide as its figure or label needs and the pane's spare width is shared out evenly, so long figures (`≈$1234.5`, `12:34:56`, `123.45M`) no longer run past their tile; the figures shrink only when the pane is too narrow for all five at a size, and are cut with an ellipsis only past the smallest.
+- Claude Fable 5.2 and Mythos 5.2 are priced at their own rates ($8 input, $40 output, $0.20 cache reads, $16 1-hour cache writes per million tokens). They were priced at the generic Fable rates, with cache reads at $1, so a long session's estimate could be several times too high.
+- The header's summary tiles size to their figures. Each tile is as wide as its figure or label needs and the pane's spare width is shared out evenly, so long figures no longer run past their tile; the figures shrink only when the pane is too narrow for all of them at a size, and are cut with an ellipsis only past the smallest.
 
 ## [1.4.0] - 2026-11-29
 

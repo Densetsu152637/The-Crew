@@ -17,8 +17,11 @@
 11. **Band progress bar.** Have the main session call `mcp__the-crew__progress` with a title, tasks and a phase. A bar with its label and percent appears above the prompt, advances with `done`, shows finished with `finished: true`, and **✕** dismisses it. The crew button in the band opens the panel.
 12. **Step reporting.** A worker that calls `mcp__the-crew__step` shows a bar of its own steps and the note; one that does not shows its context fill in grey.
 13. **Light and dark theme.** Switch the app between light and dark: text, rows, bars, dividers and status marks stay legible, the crabs keep their contrast, and no drawing sits on a white or black box.
-14. **Collapse.** The collapse control shrinks the rows to a strip of crabs and keeps the header tiles; expanding restores the list.
+14. **Collapse.** The collapse control shrinks the rows to a strip of crabs and keeps the header tiles, with `N running · N finished` (and `N failed`, if any) at the strip's right; expanding restores the list.
 15. **Reduced motion.** With the operating system's reduce-motion setting on, no crab animates.
+16. **Header tiles.** In a long or costly session (`≈$1.25k`, `4d 04:01`) and in a narrow pane, every figure stays inside its tile; a tile with a longer figure is wider than the rest. Tokens/s reads 0 while nothing runs; Avg tok/s is the session's output over its whole time.
+17. **Cost by role.** **▸ Cost by role** beside Collapse lists each role's runs, cost and share, costliest first; pressing it again hides the list.
+18. **Failed run.** A subagent that ends on an API error, an interruption or a refusal shows why in red on its row, in place of its steps.
 
 Record the outcome in the release notes or the PR: Claude Code version, platform, and any item that failed.
 

@@ -78,6 +78,8 @@ const STRINGS = {
     input: 'Input',
     output: 'Output',
     rate: 'Tokens/s',
+    avgRate: 'Avg tok/s',
+    avgWord: 'avg',
     time: 'Time',
     collapse: 'Collapse',
     expand: 'Expand',
@@ -108,6 +110,13 @@ const STRINGS = {
     backToAgents: 'Agents',
     noThread: 'No messages yet.',
     hidden: 'more not shown',
+    costByRole: 'Cost by role',
+    ofTotal: 'of total',
+    interrupted: 'interrupted',
+    apiError: 'API error',
+    refused: 'refused',
+    stopped: 'stopped by the engine',
+    failedCount: 'failed',
     tier: {
       light: 'light', medium: 'medium', careful: 'careful', heavy: 'heavy', fable: 'fable', other: 'other',
       root: 'root', manager: 'manager', explorer: 'explorer', implementer: 'implementer', validator: 'validator',
@@ -345,6 +354,7 @@ const runModel = (a: AgentRun): string => (a.effort ? `${modelName(a.model)} · 
 type Price = [input: number, output: number, cacheRead: number, cacheWrite: number]
 
 const PRICES: [RegExp, Price][] = [
+  [/(fable|mythos)-5-2/, [8, 40, 0.2, 16]],
   [/(fable|mythos)-5-1/, [10, 50, 0.25, 20]],
   [/fable|mythos/, [10, 50, 1, 20]],
   [/opus-5-5/, [4, 20, 0.2, 8]],
@@ -451,13 +461,17 @@ const fmtRate = (n: number, unit = true): string => {
   return unit ? `${num} tok/s` : num
 }
 
-const fmtCost = (usd: number): string => `$${usd < 10 ? usd.toFixed(2) : usd.toFixed(1)}`
+// "$4.21", "$42.1", "$421"; past $1000 in thousands, "$1.23k", "$12.3k", "$123k", so the figure stays short.
+const fmtCost = (usd: number): string =>
+  usd >= 1e5 ? `$${Math.round(usd / 1e3)}k` : usd >= 1e4 ? `$${(usd / 1e3).toFixed(1)}k` : usd >= 1e3 ? `$${(usd / 1e3).toFixed(2)}k` : `$${usd < 10 ? usd.toFixed(2) : usd < 100 ? usd.toFixed(1) : Math.round(usd)}`
 
 const fmtTime = (ms: number): string => {
   const s = Math.max(0, Math.round(ms / 1000))
   const h = Math.floor(s / 3600)
   const m = Math.floor((s % 3600) / 60)
   const ss = String(s % 60).padStart(2, '0')
+  // From a day on, days and hours:minutes ("4d 06:12"): "100:00:00" would not fit its tile.
+  if (h >= 24) return `${Math.floor(h / 24)}d ${String(h % 24).padStart(2, '0')}:${String(m).padStart(2, '0')}`
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
@@ -474,19 +488,21 @@ const RATE_SAMPLES = 200
 const sampled = (a: AgentRun, at: number, out: number): [number, number][] =>
   out > 0 ? [...(a.rate ?? []).filter(([t]) => at - t < RATE_WINDOW_MS), [at, out] as [number, number]].slice(-RATE_SAMPLES) : (a.rate ?? [])
 
+// The main session resting between turns produces nothing: its rate is 0, not its lifetime average.
 const rateOf = (a: AgentRun, at: number): number => {
   const ms = elapsed(a, at)
+  if (a.status === 'idle') return 0
   if (a.status !== 'running') return ms > 0 ? ((a.outputTokens || 0) * 1000) / ms : 0
   const sum = (a.rate ?? []).reduce((n, [t, out]) => (at - t < RATE_WINDOW_MS ? n + out : n), 0)
   return (sum * 1000) / Math.max(RATE_FLOOR_MS, Math.min(RATE_WINDOW_MS, ms))
 }
 
-// The session's rate: what the running runs produce now, or, with none running, its lifetime average.
-const sessionRate = (list: readonly AgentRun[], at: number, t: ReturnType<typeof totals>): number => {
-  const live = list.filter(a => a.status === 'running')
-  if (live.length) return live.reduce((n, a) => n + rateOf(a, at), 0)
-  return t.time > 0 ? (t.output * 1000) / t.time : 0
-}
+// The session's rate now: what the running runs produce, 0 when none runs.
+const sessionRate = (list: readonly AgentRun[], at: number): number =>
+  list.filter(a => a.status === 'running').reduce((n, a) => n + rateOf(a, at), 0)
+
+// The session's average over its whole timeline: every output token over the time from its first start.
+const averageRate = (t: ReturnType<typeof totals>): number => (t.time > 0 ? (t.output * 1000) / t.time : 0)
 
 // A finished run reused (resumed by a message, a turn started in its loop) is running
 // again: its totals stay, and the time it sat finished is left out of its elapsed time.
@@ -539,6 +555,18 @@ const HOST_GRACE_MS = 2000
 // an Agent call). Idle between turns, or ended, is not.
 const isHostWorking = (s: HostStatus): boolean => s === 'pending' || s === 'running' || s === 'waiting'
 const hostEnd = (s: HostStatus): 'done' | 'failed' => (s === 'failed' || s === 'killed' ? 'failed' : 'done')
+
+// A turn's last non-empty line, collapsed to one line and kept short.
+const lastLine = (text: string): string =>
+  clip((text.split('\n').map(l => l.trim()).filter(Boolean).at(-1) ?? '').replace(/\s+/g, ' '), 160)
+
+// Why a turn that did not answer ended, in a few words, with what the API or the turn said of it.
+const failReasonOf = (reason: string, answer: string, refusal?: { category: string | null; explanation: string | null }): string => {
+  const s = tr()
+  const word = reason === 'aborted' ? s.interrupted : reason === 'refusal' ? s.refused : s.apiError
+  const detail = reason === 'refusal' ? (refusal?.explanation || refusal?.category || '') : lastLine(answer)
+  return detail ? `${word}: ${clip(detail.replace(/\s+/g, ' '), 160)}` : word
+}
 // A teammate's status in a terminal pane of its own is the word it last wrote in its team's roster, which a pane
 // that closed or died leaves standing: the list is no word on it, and its row follows its events alone.
 const isTeammate = (h: AgentInfo): boolean => h.teammateId !== undefined || h.type === 'teammate'
@@ -569,7 +597,8 @@ const settle = (
     }
     if (a.status !== 'running' || isHeld(a.agentId)) return a
     isChanged = true
-    return { ...a, status: hostEnd(h.status), endedAt: at }
+    const status = hostEnd(h.status)
+    return { ...a, status, endedAt: at, ...(status === 'failed' ? { failReason: `${tr().stopped} (${h.status})` } : {}) }
   })
   return woken.reduce((out, id) => renew(out, id, at), isChanged ? ended : list)
 }
@@ -785,7 +814,7 @@ const runningCrabCss = (body: string): string => {
 
 // The pane's own title already says "Agents": the header names the flow, if any.
 // `isTicking`: the time runs on, and counts by itself (see `clock`).
-const headerSvg = (W: number, title: string, t: ReturnType<typeof totals>, rate: number, isTicking = false): string => {
+const headerSvg = (W: number, title: string, t: ReturnType<typeof totals>, rate: number, avg: number, isTicking = false): string => {
   const s = tr()
   const gap = 6
   const pad = 9
@@ -797,6 +826,7 @@ const headerSvg = (W: number, title: string, t: ReturnType<typeof totals>, rate:
     { k: s.output, v: fmtTokens(t.output) },
     { k: s.time, v: fmtTime(t.time), isClock: ticks },
     { k: s.rate, v: fmtRate(rate, false) },
+    { k: s.avgRate, v: fmtRate(avg, false) },
   ]
   const room = W - gap * (tiles.length - 1)
   // Each tile is as wide as its figure or label needs; a long figure ("≈$1234.5", "12:34:56") widens
@@ -874,7 +904,9 @@ const agentSvg = (W: number, a: AgentRun, at: number, titled = true, isTicking =
   const statsSvg = ticks
     ? `<text class="s" ${endText(2 + barW - clockW, 49)} ${statsFont}>${usage}</text>${clock(2 + barW, 49, 11, time, ` class="s" ${statsFont}`)}`
     : `<text class="s" ${endText(2 + barW, 49)} ${statsFont}>${stats}</text>`
-  const steps = a.stepTotal ? `${a.stepDone ?? 0}/${a.stepTotal}${a.stepNote ? ' · ' + a.stepNote : ''}` : ''
+  // A failed run shows why in place of its steps.
+  const reason = a.status === 'failed' ? a.failReason ?? '' : ''
+  const steps = reason || (a.stepTotal ? `${a.stepDone ?? 0}/${a.stepTotal}${a.stepNote ? ' · ' + a.stepNote : ''}` : '')
   const stepsW = Math.max(0, barW - (ticks ? textWidth(usage, 11) + clockW : textWidth(stats, 11)) - 12)
   // Without reported steps the bar falls back to the context, drawn grey.
   const fillW = Math.round(barW * (progress ?? ctx / 100))
@@ -883,7 +915,7 @@ const agentSvg = (W: number, a: AgentRun, at: number, titled = true, isTicking =
     66,
     `${titled ? `<text class="t" ${startText(2, 18)} font-family="${FONT}" font-size="13" font-weight="600">${xml(fitText(a.description || a.type, 13, textW))}</text>` : ''}
 <text ${startText(2, 34)} font-family="${FONT}" font-size="11"><tspan fill="${color}">${xml(roleLabel(a))}</tspan><tspan class="s">  ${xml(meta.join('  ·  '))}</tspan></text>
-${steps && stepsW > 30 ? `<text class="t" ${startText(2, 49)} font-family="${FONT}" font-size="11" font-variant-numeric="tabular-nums">${xml(fitText(steps, 11, stepsW))}</text>` : ''}
+${steps && stepsW > 30 ? `<text ${reason ? 'fill="#D0453F"' : 'class="t"'} ${startText(2, 49)} font-family="${FONT}" font-size="11" font-variant-numeric="tabular-nums">${xml(fitText(steps, 11, stepsW))}</text>` : ''}
 ${statsSvg}
 <rect class="k" x="2" y="55" width="${barW}" height="4" rx="2"/><rect${progress === null ? ' class="m"' : ''} x="2" y="55" width="${fillW}" height="4" rx="2"${progress === null ? '' : ` fill="${color}"`}/>
 <line class="ln" x1="0" y1="65.5" x2="${TW}" y2="65.5"/>`,
@@ -921,15 +953,43 @@ ${statusMark(W - 8, 16, 'planned', color)}
   )
 }
 
+// Each role's runs and cost, costliest first: the main session as root, a subagent by the word under its title.
+const costByRole = (list: readonly AgentRun[]): { label: string; n: number; cost: number }[] => {
+  const by = new Map<string, { label: string; n: number; cost: number }>()
+  for (const a of list) {
+    const label = roleLabel(a)
+    const g = by.get(label) ?? { label, n: 0, cost: 0 }
+    g.n += a.folded ?? 1
+    g.cost += a.costUsd
+    by.set(label, g)
+  }
+  return [...by.values()].sort((x, y) => y.cost - x.cost)
+}
+
+// "implementer ×3  ≈$4.21  38%": one line of the breakdown.
+const costLine = (g: { label: string; n: number; cost: number }, total: number): string =>
+  `${g.label} ×${g.n}  ≈${fmtCost(g.cost)}  ${total > 0 ? Math.round((g.cost / total) * 100) : 0}%`
+
+// The collapsed strip's count of subagents: "2 running · 5 finished · 1 failed".
+const crewCount = (list: readonly AgentRun[]): string => {
+  const s = tr()
+  const running = list.filter(a => a.status === 'running').length
+  const failed = list.filter(a => a.status === 'failed').length
+  const finished = list.length - running - failed
+  return [`${running} ${s.isRunning}`, `${finished} ${s.isFinished}`, ...(failed ? [`${failed} ${s.failedCount}`] : [])].join(' · ')
+}
+
 // Collapsed, the header's tiles stay and the rows shrink to one strip of crabs.
-const compactSvg = (W: number, list: AgentRun[], planned: Planned[]): string => {
+// `note` ("2 running · 5 finished") is drawn at the right, and the crabs take the room before it.
+const compactSvg = (W: number, list: AgentRun[], planned: Planned[], note = ''): string => {
   const icons = [
     ...list.filter(a => a.status === 'running').map(a => ({ k: costumeOf(a), c: colorOf(roleOf(a)), s: 'running', dim: false })),
     ...list.filter(a => a.status !== 'running').map(a => ({ k: costumeOf(a), c: colorOf(roleOf(a)), s: a.status, dim: false })),
     ...planned.map(p => ({ k: 'other', c: colorOf(p.tier), s: 'planned', dim: true })),
   ]
+  const noteW = note ? Math.ceil(textWidth(note, 12)) + 12 : 0
   // Room is kept for the "+N" overflow count.
-  const fit = Math.max(1, Math.floor((W - 36) / 36))
+  const fit = Math.max(1, Math.floor((W - noteW - 36) / 36))
   const shown = icons.slice(0, fit)
   const more = icons.length - shown.length
   const body = shown
@@ -939,7 +999,7 @@ const compactSvg = (W: number, list: AgentRun[], planned: Planned[]): string => 
   return svg(
     W,
     32,
-    `${body}${more ? `<text class="s" ${startText(x, 21)} font-family="${FONT}" font-size="12">+${more}</text>` : ''}`,
+    `${body}${more ? `<text class="s" ${startText(x, 21)} font-family="${FONT}" font-size="12">+${more}</text>` : ''}${note ? `<text class="s" ${endText(W, 21)} font-family="${FONT}" font-size="12" font-variant-numeric="tabular-nums">${xml(note)}</text>` : ''}`,
   )
 }
 
@@ -1855,7 +1915,15 @@ export const register: Register = (on, options) => {
           const fallback = a.steps === 0 && e.usage
           return {
             ...a,
-            ...(isHeld ? {} : { status: (e.reason === 'answer' ? 'done' : 'failed') as AgentRun['status'], endedAt: at }),
+            ...(isHeld
+              ? {}
+              : e.reason === 'answer'
+                ? { status: 'done' as AgentRun['status'], endedAt: at, failReason: undefined }
+                : {
+                    status: 'failed' as AgentRun['status'],
+                    endedAt: at,
+                    failReason: failReasonOf(e.reason, e.answer, e.reason === 'refusal' ? e.refusal : undefined),
+                  }),
             ...(fallback && e.usage
               ? {
                   model: e.usage.model || a.model,
@@ -1966,16 +2034,37 @@ export const register: Register = (on, options) => {
         onPress={() => update($, panel, prev => ({ ...prev, isDoneCollapsed: !prev.isDoneCollapsed }))}
       />
     )
+    const toggleCost = (
+      <Button
+        key="cost"
+        label={`${p.isCostOpen ? '▾' : '▸'} ${s.costByRole}`}
+        plain
+        onPress={() => update($, panel, prev => ({ ...prev, isCostOpen: !prev.isCostOpen }))}
+      />
+    )
+    const breakdown = p.isCostOpen ? costByRole(everyone) : []
+    const costLines = breakdown.map((g, i) => (
+      <Text key={`cost-${i}`} dimColor wrap="truncate-end">
+        {`  ${costLine(g, t.cost)}`}
+      </Text>
+    ))
+    const controls = (
+      <Box key="controls" flexDirection="row" gap={2}>
+        {toggleCompact}
+        {toggleCost}
+      </Box>
+    )
     const isEmpty = list.length === 0 && planned.length === 0
-    const summary = `≈${fmtCost(t.cost)}, ${fmtInOut(t)}, ${fmtTime(t.time)}, ${fmtRate(sessionRate(everyone, at, t))}`
+    const summary = `≈${fmtCost(t.cost)}, ${fmtInOut(t)}, ${fmtTime(t.time)}, ${fmtRate(sessionRate(everyone, at))}, ${tr().avgWord} ${fmtRate(averageRate(t))}`
 
     if (e.surface === 'desktop' && 'Svg' in ui) {
       const { Svg, Markdown } = ui
       const W = Math.max(240, Math.min(900, (e.props.bodyColumns || 40) * 8 - 8))
       const tc = isBusyNow ? totals(everyone, clockAt) : t
-      const rate = sessionRate(everyone, clockAt, tc)
-      const header = memo.get(`h${JSON.stringify([W, title, tc.cost, tc.input, tc.output, fmtRate(rate), isBusyNow ? minute : tc.time])}`, () =>
-        headerSvg(W, title, tc, rate, isBusyNow),
+      const rate = sessionRate(everyone, clockAt)
+      const avg = averageRate(tc)
+      const header = memo.get(`h${JSON.stringify([W, title, tc.cost, tc.input, tc.output, fmtRate(rate), fmtRate(avg), isBusyNow ? minute : tc.time])}`, () =>
+        headerSvg(W, title, tc, rate, avg, isBusyNow),
       )
       const section = (key: string, text: string) => (
         <Text key={key} dimColor>
@@ -2012,7 +2101,7 @@ export const register: Register = (on, options) => {
       // of the agents (the desktop app keeps its main view to itself). Neither an
       // Svg nor a Box takes a press, so the title is a Button laid over the row.
       const agentRow = (a: AgentRun, state: string) => {
-        const alt = `${a.description}: ${modelName(a.model)}, ${state}`
+        const alt = `${a.description}: ${modelName(a.model)}${a.status === 'failed' && a.failReason ? `, ${a.failReason}` : ''}, ${state}`
         return drawn(a, alt, Boolean(a.agentId))
       }
 
@@ -2079,15 +2168,21 @@ export const register: Register = (on, options) => {
         return (
           <Box flexDirection="column">
             <Svg source={header} alt={title ? `${title}: ${summary}` : summary} width={W} height={headerHeight(title)} />
-            {toggleCompact}
-            <Svg source={compactSvg(W, [...(main ? [main] : []), ...running, ...finished], planned)} alt={`${list.length} ${s.agentsCount}`} width={W} height={32} />
+            {controls}
+            {costLines}
+            <Svg
+              source={compactSvg(W, [...(main ? [main] : []), ...running, ...finished], planned, crewCount(list))}
+              alt={`${list.length} ${s.agentsCount}: ${crewCount(list)}`}
+              width={W}
+              height={32}
+            />
           </Box>
         )
       }
       // Rows are drawn in order (running, then finished newest first) while the tree budget lasts, keeping
       // room for up to LITE_KEPT later agents as one-line rows; past that budget the rest are one-line rows,
       // and past even those, counted on one line. Planned tasks take what is left. Section counts stay whole.
-      let room = TREE_CHARS - header.length - 3000 - (main ? rowCost(main, false) : 0)
+      let room = TREE_CHARS - header.length - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
       const listed = [...running, ...(p.isDoneCollapsed ? [] : finished)]
       const full = new Set<AgentRun>()
       const lite = new Set<AgentRun>()
@@ -2124,13 +2219,13 @@ export const register: Register = (on, options) => {
             <Text wrap="truncate-end">{fitText(a.description || a.type, 13, W / 2)}</Text>
           )}
           <Text dimColor wrap="truncate-end">
-            {`${STATUS_GLYPH[a.status]} ${roleLabel(a)} · ${runModel(a)} · ≈${fmtCost(a.costUsd)} · ${fmtRate(rateOf(a, at))} · ${fmtTime(elapsed(a, at))}`}
+            {`${STATUS_GLYPH[a.status]} ${roleLabel(a)} · ${runModel(a)} · ≈${fmtCost(a.costUsd)} · ${fmtRate(rateOf(a, at))} · ${fmtTime(elapsed(a, at))}${a.status === 'failed' && a.failReason ? ` · ${a.failReason}` : ''}`}
           </Text>
         </Box>
       )
       const row = (a: AgentRun, state: string) => (full.has(a) ? agentRow(a, state) : lite.has(a) ? liteRow(a) : null)
       const lines =
-        1 + (isEmpty ? 1 : 0) + (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0) + (planned.length > 0 ? 1 : 0) + (hidden > 0 ? 1 : 0)
+        1 + costLines.length + (isEmpty ? 1 : 0) + (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0) + (planned.length > 0 ? 1 : 0) + (hidden > 0 ? 1 : 0)
       const gridH = headerHeight(title) + (lines + lite.size) * LINE_H + ((main ? 1 : 0) + full.size) * 66 + shownPlanned.length * 46
       lastDrawn = { gridH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
       return (
@@ -2142,7 +2237,8 @@ export const register: Register = (on, options) => {
           ))}
           <Box flexDirection="column" position="absolute" top={0} left={0} right={0}>
             <Svg source={header} alt={title ? `${title}: ${summary}` : summary} width={W} height={headerHeight(title)} />
-            {toggleCompact}
+            {controls}
+            {costLines}
             {main && drawn(main, `${main.description}: ${modelName(main.model)}, ${main.status === 'running' ? s.isRunning : s.isIdle}`)}
             {isEmpty && <Text dimColor>{s.empty}</Text>}
             {running.length > 0 && section('h-run', `${s.running} · ${running.length}`)}
@@ -2182,6 +2278,12 @@ export const register: Register = (on, options) => {
             {roleLabel(a)} · {model}
             {a.round > 1 ? ` · ${s.round} ${a.round}` : ''}
           </Text>
+          {a.status === 'failed' && a.failReason ? (
+            <Text color="red" wrap="truncate-end">
+              {'  '}
+              {a.failReason}
+            </Text>
+          ) : null}
           <Text wrap="truncate-end">
             {'  '}
             {progress === null ? <Text dimColor>{ctxBar(ctx, barW)}</Text> : <Text color={color}>{ctxBar(progress * 100, barW)}</Text>}
@@ -2200,11 +2302,12 @@ export const register: Register = (on, options) => {
           <Text bold wrap="truncate-end">
             {title}
           </Text>
-          {toggleCompact}
+          {controls}
         </Box>
         <Text dimColor>
-          ≈{fmtCost(t.cost)} · {fmtInOut(t)} · {fmtTime(t.time)} · {fmtRate(sessionRate(everyone, at, t))}
+          ≈{fmtCost(t.cost)} · {fmtInOut(t)} · {fmtTime(t.time)} · {fmtRate(sessionRate(everyone, at))} · {tr().avgWord} {fmtRate(averageRate(t))}
         </Text>
+        {costLines}
         {p.isCompact ? (
           <Text wrap="truncate-end">
             {[...(main ? [main] : []), ...running, ...finished].map(a => (
@@ -2217,6 +2320,7 @@ export const register: Register = (on, options) => {
                 ◷{' '}
               </Text>
             ))}
+            <Text dimColor> {crewCount(list)}</Text>
           </Text>
         ) : (
           <Box flexDirection="column" marginTop={1}>

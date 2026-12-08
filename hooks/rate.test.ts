@@ -84,17 +84,17 @@ test('rate: a finished row shows its lifetime average', async ($, on) => {
   expect(await shows($, /· 100 tok\/s 0:40/)).toBeDefined()
 })
 
-test('rate: the header adds the main session and the subagents, and falls back to the session average', async ($, on) => {
+test('rate: the header adds the main session and the subagents, and reads 0 when nothing runs, beside the session average', async ($, on) => {
   const clock = await session($, on)
   await $.turn.start({ text: 'hi', turnId: 'm1' } as never)
   await main($, 6000) // the session is 65 s old: 6000 over the 60 s window, 100 tok/s
   await clock.advance(20_000)
   await sub($, 2000) // 100 tok/s
   // 8000 out in all; the main row still reads 100 tok/s over its window, the worker 100 tok/s.
-  expect(await shows($, /· 8k out · 1:25 · 200 tok\/s/)).toBeDefined()
+  expect(await shows($, /· 8k out · 1:25 · 200 tok\/s · avg 94 tok\/s/)).toBeDefined()
 
   await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
   await $.turn.complete({ turnId: 'm1', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
-  // Nothing runs: 8000 out over the session's 85 s.
-  expect(await shows($, /· 8k out · 1:25 · 94 tok\/s/)).toBeDefined()
+  // Nothing runs: 0 now; the average is 8000 out over the session's 85 s.
+  expect(await shows($, /· 8k out · 1:25 · 0 tok\/s · avg 94 tok\/s/)).toBeDefined()
 })

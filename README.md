@@ -61,6 +61,9 @@ the-crew uses its own names throughout (`/crew`, the `crew-agents` pane, `mcp__t
 
 - `/crew` shows or hides the panel; `/crew open` opens it, or brings it forward, without toggling.
 - With the default `autoOpen: any`, the panel opens by itself once per session when a subagent starts, and whenever a flow reports a plan.
+- The header's tiles show the session's estimated cost, input and output tokens, time, Tokens/s (what runs now; 0 when nothing does) and Avg tok/s (output over the session's whole time). Each tile widens to fit its figure.
+- **▸ Cost by role** beside Collapse lists each role's runs, cost and share of the total, costliest first.
+- A failed subagent's row says why (`API error`, `interrupted`, `refused`, with the last line or the API's explanation). Collapsed, the strip of crabs ends with how many subagents are running, finished and failed.
 
 ### The main session row
 
