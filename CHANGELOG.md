@@ -6,6 +6,9 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+### Fixed
+- The header's summary tiles size to their figures. Each tile is as wide as its figure or label needs and the pane's spare width is shared out evenly, so long figures (`≈$1234.5`, `12:34:56`, `123.45M`) no longer run past their tile; the figures shrink only when the pane is too narrow for all five at a size, and are cut with an ellipsis only past the smallest.
+
 ## [1.4.0] - 2026-11-29
 
 ### Added

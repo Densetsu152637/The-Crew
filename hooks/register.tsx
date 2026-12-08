@@ -788,25 +788,49 @@ const runningCrabCss = (body: string): string => {
 const headerSvg = (W: number, title: string, t: ReturnType<typeof totals>, rate: number, isTicking = false): string => {
   const s = tr()
   const gap = 6
-  const tw = (W - gap * 4) / 5
-  // A narrow pane shrinks the figures so "≈$12.3" still fits its tile.
-  const size = tw >= 64 ? 15 : tw >= 50 ? 13 : 11
-  const labelSize = tw >= 56 ? 11 : 9
+  const pad = 9
   const top = title ? 28 : 0
+  const ticks = isTicking && t.time < CLOCK_MAX
+  const tiles: { k: string; v: string; isClock?: boolean }[] = [
+    { k: s.cost, v: '≈' + fmtCost(t.cost) },
+    { k: s.input, v: fmtTokens(t.input) },
+    { k: s.output, v: fmtTokens(t.output) },
+    { k: s.time, v: fmtTime(t.time), isClock: ticks },
+    { k: s.rate, v: fmtRate(rate, false) },
+  ]
+  const room = W - gap * (tiles.length - 1)
+  // Each tile is as wide as its figure or label needs; a long figure ("≈$1234.5", "12:34:56") widens
+  // its own tile, and what room is left is shared out evenly. Bold figures run a little wider than
+  // `textWidth` reckons. The figures shrink only when the pane cannot fit them at a size.
+  const need = (size: number, labelSize: number): number[] =>
+    tiles.map(({ k, v, isClock }) =>
+      Math.ceil(Math.max(isClock ? clockWidth(t.time, size) : textWidth(v, size) * 1.08, textWidth(k, labelSize)) + pad * 2),
+    )
+  const sizes: [number, number][] = [[15, 11], [13, 11], [11, 9], [9, 8]]
+  const [size, labelSize] = sizes.find(([fs, ls]) => need(fs, ls).reduce((a, b) => a + b, 0) <= room) ?? [9, 8]
+  const needs = need(size, labelSize)
+  const total = needs.reduce((a, b) => a + b, 0)
+  // Spare room is shared evenly; past the pane's width, every tile gives way in proportion.
+  const widths = total <= room ? needs.map(n => n + (room - total) / tiles.length) : needs.map(n => (n * room) / total)
+  const xs = widths.map((_, i) => widths.slice(0, i).reduce((a, b) => a + b + gap, 0))
   const figure = `font-family="${FONT}" font-size="${size}" font-weight="600" font-variant-numeric="tabular-nums"`
-  const figureAt = (i: number) => i * (tw + gap) + 9
-  // `drawn`: the figure's own markup, in place of `v` written as text.
-  const tile = (i: number, k: string, v: string, drawn = '') =>
-    `<rect class="tile" x="${i * (tw + gap)}" y="${top}" width="${tw}" height="40" rx="8"/>
-<text class="s" ${startText(figureAt(i), top + 16)} font-family="${FONT}" font-size="${labelSize}">${k}</text>
-${drawn || `<text class="t" ${startText(figureAt(i), top + 33)} ${figure}>${v}</text>`}`
-  const time =
-    isTicking && t.time < CLOCK_MAX ? clock(figureAt(3) + clockWidth(t.time, size), top + 33, size, t.time, ` class="t" ${figure}`) : ''
+  const tile = (i: number): string => {
+    const { k, v, isClock } = tiles[i]!
+    const x = xs[i]!
+    const w = widths[i]!
+    const inner = Math.max(0, w - pad * 2)
+    const drawn = isClock
+      ? clock(x + pad + clockWidth(t.time, size), top + 33, size, t.time, ` class="t" ${figure}`)
+      : `<text class="t" ${startText(x + pad, top + 33)} ${figure}>${xml(fitText(v, size, inner / 1.08))}</text>`
+    return `<rect class="tile" x="${x}" y="${top}" width="${w}" height="40" rx="8"/>
+<text class="s" ${startText(x + pad, top + 16)} font-family="${FONT}" font-size="${labelSize}">${xml(fitText(k, labelSize, inner))}</text>
+${drawn}`
+  }
   return svg(
     W,
     headerHeight(title),
     `${title ? `<text class="t" ${startText(0, 15)} font-family="${FONT}" font-size="14" font-weight="600">${xml(fitText(title, 14, W))}</text>` : ''}
-${tile(0, s.cost, '≈' + fmtCost(t.cost))}${tile(1, s.input, fmtTokens(t.input))}${tile(2, s.output, fmtTokens(t.output))}${tile(3, s.time, fmtTime(t.time), time)}${tile(4, s.rate, fmtRate(rate, false))}`,
+${tiles.map((_, i) => tile(i)).join('')}`,
   )
 }
 
