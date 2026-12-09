@@ -11,6 +11,9 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 - **`autoOpen`** takes `any` (default) or `off`. `savvy` is gone; a stored `savvy` reads as `any`. `off` keeps the panel from opening on its own, for subagents and for reported plans.
 - **`mcp__the-crew__progress` tasks** take `role` (optional, a profile name) in place of `tier` (was required, one of the savvy tiers). A task sending `tier` is accepted and the field ignored until 3.0; a task with no known role is drawn as the plain crab. The tool's description no longer names `/savvy-flow`.
 
+### Added
+- **Usage chart scope.** **This session** (default) or **All sessions**: every stored session of this project (same working folder) counted with this one. Runs folded out of large stored copies have no span to chart and are counted in a note under it. Session copies now record their working folder; copies saved before 2.0 have none and are left out of All sessions. The panel state gains `usageScope`.
+
 ### Migration
 - Orchestrators reporting plans: send each task's `role` (the profile it will be delegated as) instead of `tier`.
 - Users with `autoOpen: savvy`: nothing to do (it reads as `any`); set `off` to keep the panel shut.

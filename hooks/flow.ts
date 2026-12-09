@@ -3,7 +3,7 @@
 
 import type { AgentRun, Flow, Phase, PlannedTask } from '../types'
 import { COSTUMES, CRAB_BOX, CRAB_CSS, crab, colorOf } from './crabs.ts'
-import { FONT, PROFILES, clip, fitText, norm, textWidth, tierWord, tr, xml } from './format.ts'
+import { FONT, PROFILES, clip, fitText, norm, textWidth, roleWord, tr, xml } from './format.ts'
 import { rowCrab, startText, statusMark, svg } from './draw.ts'
 
 export const PHASES: readonly Phase[] = ['plan', 'design', 'delegate', 'review', 'close']
@@ -213,7 +213,7 @@ export const plannedSvg = (W: number, p: Planned): string => {
     46,
     `${rowCrab(0, 6, Object.hasOwn(COSTUMES, role) ? role : 'other', true)}
 <text class="s" ${startText(42, 18)} font-family="${FONT}" font-size="13" font-weight="600">${xml(fitText(`${p.n}. ${p.title}`, 13, textW))}</text>
-<text ${startText(42, 34)} font-family="${FONT}" font-size="11"><tspan fill="${color}">${xml(tierWord(role))}</tspan><tspan class="m">  ${xml(meta.filter(Boolean).join('  ·  '))}</tspan></text>
+<text ${startText(42, 34)} font-family="${FONT}" font-size="11"><tspan fill="${color}">${xml(roleWord(role))}</tspan><tspan class="m">  ${xml(meta.filter(Boolean).join('  ·  '))}</tspan></text>
 ${statusMark(W - 8, 16, 'planned', color)}
 <line class="ln" x1="0" y1="45.5" x2="${W}" y2="45.5"/>`,
   )

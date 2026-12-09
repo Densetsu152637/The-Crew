@@ -3,7 +3,7 @@
 
 import type { AgentRun } from '../types'
 import { colorOf } from './crabs.ts'
-import { FONT, isFolded, roleOf, textWidth, tierWord, tr, xml } from './format.ts'
+import { FONT, isFolded, roleOf, textWidth, roleWord, tr, xml } from './format.ts'
 import { endText, startText, svg } from './draw.ts'
 
 // Subagent usage over a window of time: the window cut into columns, and in each column how many subagents of
@@ -194,7 +194,7 @@ ${labels.join('')}${ends ? `<text class="m" ${endText(W - pad, axisY)} font-fami
 
 // How many lines the legend wraps to at the pane's width.
 export const legendLines = (u: UsageChart, W: number): number =>
-  Math.max(1, Math.ceil(textWidth(u.types.map(t => `■ ${tierWord(t.role)} ${t.runs}`).join('  '), 13) / W))
+  Math.max(1, Math.ceil(textWidth(u.types.map(t => `■ ${roleWord(t.role)} ${t.runs}`).join('  '), 13) / W))
 
 // The terminal's chart: how many subagents were at work in each column, one block character per column.
 export const usageText = (u: UsageChart): string => {

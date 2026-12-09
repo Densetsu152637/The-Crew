@@ -65,6 +65,10 @@ export const STRINGS = {
     peakSubagents: 'Peak subagents',
     avgParallel: 'Avg parallelism',
     usage: 'Subagent usage',
+    thisSession: 'This session',
+    allSessions: 'All sessions',
+    sessionsWord: 'sessions',
+    notCharted: 'earlier runs not charted',
     day: 'Day',
     week: 'Week',
     total: 'Total',
@@ -76,7 +80,7 @@ export const STRINGS = {
     costliestAgent: 'Most expensive agent',
     fullestAgent: 'Most context used',
     latestFailure: 'Latest failure',
-    tier: {
+    role: {
       other: 'other',
       root: 'root', manager: 'manager', explorer: 'explorer', implementer: 'implementer', validator: 'validator',
       critic: 'critic', documenter: 'documenter', tester: 'tester', researcher: 'researcher', debugger: 'debugger',
@@ -90,7 +94,7 @@ export const STRINGS = {
 export const tr = () => STRINGS.en
 
 // Role and effort words as shown; anything unknown shows as it came.
-export const tierWord = (tier: string): string => (tr().tier as Record<string, string>)[tier] ?? tier
+export const roleWord = (role: string): string => (Object.hasOwn(tr().role, role) ? (tr().role as Record<string, string>)[role] : undefined) ?? role
 export const effortWord = (effort: string): string => (tr().effort as Record<string, string>)[effort] ?? effort
 
 export const FONT = "-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif"
@@ -209,7 +213,7 @@ export const roleLabel = (a: AgentRun): string => {
   const bare = a.type.replace(/^[^:]*:/, '').trim()
   // A built-in type shows its own name, so it is not mistaken for the profile it borrows.
   if (role === 'other' || (Object.hasOwn(BUILTIN_ROLE, bare) && BUILTIN_ROLE[bare] === role)) return a.type
-  return tierWord(role)
+  return roleWord(role)
 }
 
 export const modelName = (id: string): string => {

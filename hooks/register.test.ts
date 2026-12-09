@@ -86,3 +86,27 @@ test('a planned task wears its role\'s costume; one sending only a 1.x tier is t
   expect(old?.source).toContain('class="c-other"')
   await ui.unmount()
 })
+
+test('a planned task\'s role is a known profile name, a plugin prefix dropped; anything else is the plain crab', async ($, on) => {
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  const tasks = [{ title: 'Prefixed', role: 'my-plugin:critic' }, { title: 'Unknown', role: 'wizard' }, { title: 'Proto', role: '__proto__' }]
+  await $.tool.call({ tool: PROGRESS, title: 'Plan', phase: 'delegate', tasks } as never)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const drawn = (await ui.findAll({ type: 'Svg' })).map(el => ({ alt: String(el.props.alt), source: String(el.props.source) }))
+  const of = (title: string) => drawn.find(d => d.alt.includes(`. ${title}:`))?.source ?? ''
+  expect(of('Prefixed')).toContain('class="c-critic"')
+  expect(of('Unknown')).toContain('class="c-other"')
+  expect(of('Proto')).toContain('class="c-other"')
+  await ui.unmount()
+})
+
+test('launching a savvy-* agent no longer starts a flow', async ($, on) => {
+  on('tool.call', () => ({ result: 'launched' }) as never)
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  await $.tool.call({ tool: 'Agent', subagent_type: 'savvy-careful', description: 'Old style', prompt: 'Go.' } as never)
+  // A flow puts its title at the head of the header (1.x's launch made one titled savvy-flow); there is none.
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const header = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt)).find(alt => alt.includes('Cost '))
+  expect(header?.startsWith('Cost ')).toBe(true)
+  await ui.unmount()
+})

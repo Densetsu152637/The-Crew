@@ -7,7 +7,7 @@ import { INDEX_KEY, fitSnapshot, hasTelemetry, jsonBytes, promote, readIndex, re
 import { recordRoots, resetArchiveScan, scanArchived } from './archive.ts'
 import type { Snapshot } from './keep.ts'
 import { CLAY, COSTUMES, crab, colorOf } from './crabs.ts'
-import { PROFILES, PROFILE_TAG, ROOT_ID, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, tierWord, totals, tr, windowOf } from './format.ts'
+import { PROFILES, PROFILE_TAG, ROOT_ID, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, roleWord, totals, tr, windowOf } from './format.ts'
 import type { Usage } from './format.ts'
 import { CRAB_COL, DESKTOP_MS, LINE_H, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, costByRole, costLine, crewStats, ctxBar, gridSvg, gridTiles, headerHeight, headerLines, headerRows, headerSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
 import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
@@ -330,6 +330,32 @@ const touchThread = (agentId: string | undefined): void => {
 const SAVE_MS = 2000
 const SAVED_KEYS = new Set(['flow', 'agents', 'root', 'panel'])
 let sessionId = ''
+// The session's working folder (from its start), stored with its copy so All sessions can find this project's.
+let sessionCwd = ''
+// Other stored sessions of this project, read for the usage chart's All sessions scope: once, when that scope is
+// first drawn, and again after the scope is chosen anew. `null` until read.
+type OtherSessions = { runs: AgentRun[]; sessions: number; folded: number }
+let otherSessions: OtherSessions | null = null
+
+async function readOtherSessions($: EngineInterface): Promise<OtherSessions> {
+  const out: OtherSessions = { runs: [], sessions: 0, folded: 0 }
+  if (!sessionCwd) return out
+  try {
+    for (const e of readIndex(await $.store.get(INDEX_KEY))) {
+      if (e.id === sessionId) continue
+      const copy = reviveSnapshot(await $.store.get(snapshotKey(e.id)))
+      if (!copy || copy.cwd !== sessionCwd) continue
+      out.sessions++
+      for (const a of copy.agents) {
+        if (isFolded(a)) out.folded += a.folded ?? 0
+        else out.runs.push(a)
+      }
+    }
+  } catch {
+    // An unreadable store charts what was read.
+  }
+  return out
+}
 let saveTimer: Timer | undefined
 
 // Stores `snapshot` and the index. A refusal (the store full of older copies) drops the least recently
@@ -405,6 +431,7 @@ async function saveSnapshot($: EngineInterface): Promise<void> {
       agents: await read($, agents),
       root: await read($, root),
       panel: { isCompact: p.isCompact, viewing: p.viewing ?? '' },
+      ...(sessionCwd ? { cwd: sessionCwd } : {}),
     }
     // A session with nothing on its panel takes no place in the store, so it never pushes a busy one out.
     if (!hasTelemetry(snapshot)) return
@@ -655,6 +682,8 @@ export const register: Register = (on, options) => {
     } catch {
       sessionId = ''
     }
+    sessionCwd = typeof e.cwd === 'string' ? e.cwd : ''
+    otherSessions = null
     await loadSnapshot($)
     try {
       await promoteSession($)
@@ -1196,8 +1225,14 @@ export const register: Register = (on, options) => {
     const usageAt = finished.length > 0 ? Math.ceil(Math.max(at, await $.clock.now()) / 60_000) * 60_000 : at
     const usageMode: UsageWindow = p.usage ?? 'day'
     const usageBack = usageMode === 'total' ? 0 : (p.usageBack ?? 0)
+    // All sessions adds this project's other stored sessions, read once and kept until the scope is chosen again.
+    const isAllSessions = finished.length > 0 && p.usageScope === 'all'
+    if (isAllSessions && !otherSessions) otherSessions = await readOtherSessions($)
+    const others = isAllSessions && otherSessions ? otherSessions : { runs: [], sessions: 0, folded: 0 }
+    const usageRuns = others.runs.length ? [...list, ...others.runs] : list
+    const usageScopeWord = isAllSessions ? `, ${others.sessions + 1} ${s.sessionsWord}` : ''
     // Earlier pages back only while a subagent started before the window shown.
-    const firstStart = Math.min(Infinity, ...list.filter(a => !isFolded(a)).map(a => a.startedAt))
+    const firstStart = Math.min(Infinity, ...usageRuns.filter(a => !isFolded(a)).map(a => a.startedAt))
     const hasEarlier = usageMode !== 'total' && usageAt - (usageBack + 1) * USAGE_COLS[usageMode][0] > firstStart
     const usageControls =
       finished.length > 0 ? (
@@ -1216,7 +1251,25 @@ export const register: Register = (on, options) => {
           {usageBack > 0 && (
             <Button key="usage-later" label={s.later} plain onPress={() => update($, panel, prev => ({ ...prev, usageBack: Math.max(0, (prev.usageBack ?? 0) - 1) }))} />
           )}
+          {(['session', 'all'] as const).map(sc => (
+            <Button
+              key={`usage-scope-${sc}`}
+              label={(p.usageScope ?? 'session') === sc ? `[${sc === 'all' ? s.allSessions : s.thisSession}]` : sc === 'all' ? s.allSessions : s.thisSession}
+              plain
+              onPress={() => {
+                otherSessions = null
+                return update($, panel, prev => ({ ...prev, usageScope: sc, usageBack: 0 }))
+              }}
+            />
+          ))}
         </Box>
+      ) : null
+    // Under the chart in All sessions: runs folded out of stored copies have no span to chart.
+    const usageNote =
+      isAllSessions && others.folded > 0 ? (
+        <Text key="usage-note" dimColor wrap="truncate-end">
+          {`${others.folded} ${s.notCharted}`}
+        </Text>
       ) : null
     // The types in the window, as many as ran, in the chart's colours.
     const usageLegend = (u: UsageChart) => (
@@ -1225,7 +1278,7 @@ export const register: Register = (on, options) => {
           <Text key={`lg-${t.role}`}>
             {i ? '  ' : ''}
             <Text color={t.color}>■</Text>
-            <Text dimColor>{` ${tierWord(t.role)} ${t.runs}`}</Text>
+            <Text dimColor>{` ${roleWord(t.role)} ${t.runs}`}</Text>
           </Text>
         ))}
       </Text>
@@ -1379,13 +1432,13 @@ export const register: Register = (on, options) => {
       let room = TREE_CHARS - header.length - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
       // The chart takes at most a third of what is left: past that its columns are halved, coarser but whole, and
       // only one that still will not fit at a dozen columns is left out, with its controls.
-      let usage = finished.length > 0 ? usageOf(list, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined) : null
+      let usage = finished.length > 0 ? usageOf(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined) : null
       let graph = ''
       while (usage) {
         const u = usage
         graph = memo.get(`us${JSON.stringify([W, u.mode, u.start, u.types, usageBack === 0])}`, () => usageSvg(W, u, usageBack === 0))
         if (graph.length <= room / 3 || u.cols <= 12) break
-        usage = usageOf(list, usageAt, usageMode, usageBack, Math.floor(u.cols / 2))
+        usage = usageOf(usageRuns, usageAt, usageMode, usageBack, Math.floor(u.cols / 2))
       }
       // A graph that would take more than a third of what is left is not drawn: the rows come first.
       const hasGraph = graph.length > 0 && graph.length <= room / 3
@@ -1448,7 +1501,7 @@ export const register: Register = (on, options) => {
         shownPlanned.length * 46 +
         dividers * 9 +
         (restStrip?.height ?? 0) +
-        (hasGraph && usage ? (1 + legendLines(usage, W)) * LINE_H : 0) +
+        (hasGraph && usage ? (1 + legendLines(usage, W) + (usageNote ? 1 : 0)) * LINE_H : 0) +
         (hasGraph ? usageHeight : 0)
       lastDrawn = { gridH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
       return (
@@ -1474,12 +1527,13 @@ export const register: Register = (on, options) => {
               <Svg
                 key="usage"
                 source={graph}
-                alt={`${s.usage}, ${s[usage.mode]}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${usage.max}`}
+                alt={`${s.usage}, ${s[usage.mode]}${usageScopeWord}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${usage.max}`}
                 width={W}
                 height={usageHeight}
               />
             )}
             {hasGraph && usage && usageLegend(usage)}
+            {hasGraph && usageNote}
             {overview?.rows.map(a => row(a, s.isFinished))}
             {shownHighlights.map(hl => [
               ...highlightLines(hl).map((line, i) => (
@@ -1587,7 +1641,7 @@ export const register: Register = (on, options) => {
             {usageControls}
             {finished.length > 0 &&
               (() => {
-                const u = usageOf(list, usageAt, usageMode, usageBack, Math.max(8, cols - 2))
+                const u = usageOf(usageRuns, usageAt, usageMode, usageBack, Math.max(8, cols - 2))
                 const label = usageBack === 0 && usageMode !== 'total' ? s.now : axisLabel(u.end, u.mode, true)
                 return [
                   <Text key="usage-chart" color={ACCENT} wrap="truncate-end">
@@ -1597,6 +1651,7 @@ export const register: Register = (on, options) => {
                     {`${axisLabel(u.start, u.mode, usageBack > 0)} → ${label} · ${s.maxWord} ${u.max}`}
                   </Text>,
                   usageLegend(u),
+                  usageNote,
                 ]
               })()}
             {overview?.rows.map(row)}
@@ -1628,7 +1683,7 @@ export const register: Register = (on, options) => {
                   </Text>
                   <Text dimColor wrap="truncate-end">
                     {'  '}
-                    {tierWord(role)}
+                    {roleWord(role)}
                     {pl.after.length ? ` · ${s.after} ${pl.after.join(', ')}` : ''}
                   </Text>
                 </Box>

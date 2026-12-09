@@ -228,3 +228,57 @@ test("keep: the finished overview counts a folded copy's failures", async ($, on
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   expect(alts.some(a => a.includes('Completed 8988/9001 · '))).toBe(true)
 })
+
+// Stored copies of other sessions: two of this project (/repo), one elsewhere. Their runs ended an hour or two ago.
+const otherRun = (id: string, role: string, from: number, to: number) => ({
+  id, agentId: id, type: 'general-purpose', role, description: `Other ${id}`, model: 'claude-haiku-4-5', status: 'done',
+  startedAt: NOW - from, endedAt: NOW - to, contextTokens: 0, contextMax: 0, inputTokens: 10, outputTokens: 10, costUsd: 0, steps: 1, round: 1,
+})
+const OTHERS = {
+  'session:other-a': { shape: 2, savedAt: NOW - 3_000_000, flow: null, root: null, panel: { isCompact: false, viewing: '' }, cwd: '/repo', agents: [otherRun('r1', 'explorer', 7_200_000, 5_400_000)] },
+  'session:other-b': {
+    shape: 2, savedAt: NOW - 2_000_000, flow: null, root: null, panel: { isCompact: false, viewing: '' }, cwd: '/repo',
+    agents: [{ ...otherRun('crew:folded', 'other', 9_000_000, 8_000_000), type: 'folded', folded: 5, foldedFailed: 0 }, otherRun('r2', 'critic', 6_000_000, 5_000_000)],
+  },
+  'session:elsewhere': { shape: 2, savedAt: NOW - 1_000_000, flow: null, root: null, panel: { isCompact: false, viewing: '' }, cwd: '/other', agents: [otherRun('r3', 'tester', 6_000_000, 5_000_000)] },
+  sessions: ['other-a', 'other-b', 'elsewhere'],
+}
+
+test('keep: the usage chart counts this project\'s stored sessions in All sessions, reading each copy once', async ($, on) => {
+  const held = new Map<string, unknown>(Object.entries(OTHERS))
+  const reads = new Map<string, number>()
+  on('store.get', (_$, e) => {
+    reads.set(e.key, (reads.get(e.key) ?? 0) + 1)
+    return { value: held.get(e.key) } as never
+  })
+  on('store.set', (_$, e) => {
+    held.set(e.key, JSON.parse(JSON.stringify(e.value)))
+    return { value: undefined } as never
+  })
+  on('store.delete', (_$, e) => {
+    held.delete(e.key)
+    return { value: undefined } as never
+  })
+  on('store.keys', () => ({ value: [...held.keys()] }) as never)
+  await process($, on, 'sess-1', THREAD)
+  await runSubagent($)
+  const others = () => ['session:other-a', 'session:other-b', 'session:elsewhere'].map(k => reads.get(k) ?? 0)
+  const chart = async (ui: { findAll: (q: never) => Promise<{ props: Record<string, unknown> }[]> }) =>
+    (await ui.findAll({ type: 'Svg' } as never)).map(el => String(el.props.alt)).find(alt => alt.startsWith('Subagent usage'))
+  let ui = await mount($)
+  // This session: its own run only, and no other copy read.
+  expect(await chart(ui)).toBe('Subagent usage, Day: 1 agents, max 1')
+  expect(others()).toEqual([0, 0, 0])
+  await ui.press({ key: 'usage-scope-all' })
+  // All sessions: this one and the two of /repo (their runs overlap for ten minutes, so two at once); the folded
+  // runs are counted in a note, the copy elsewhere left out.
+  expect(await chart(ui)).toBe('Subagent usage, Day, 3 sessions: 3 agents, max 2')
+  expect(await ui.find({ type: 'Text', text: /^5 earlier runs not charted$/ })).toBeDefined()
+  await ui.unmount()
+  for (let i = 0; i < 5; i++) {
+    ui = await mount($)
+    expect(await chart(ui)).toBe('Subagent usage, Day, 3 sessions: 3 agents, max 2')
+    await ui.unmount()
+  }
+  expect(others()).toEqual([1, 1, 1])
+})

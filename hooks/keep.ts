@@ -21,6 +21,8 @@ export type Snapshot = {
   agents: AgentRun[]
   root: AgentRun | null
   panel: Pick<Panel, 'isCompact' | 'viewing'>
+  /** The working folder the session ran in, so the usage chart can gather a project's sessions; absent before 2.0. */
+  cwd?: string
 }
 
 /** One stored session in the index, most recently saved first: its id and its copy's size. */
@@ -186,6 +188,7 @@ export function reviveSnapshot(stored: unknown): Snapshot | undefined {
       isCompact: panel.isCompact === true,
       viewing: typeof panel.viewing === 'string' ? panel.viewing : '',
     },
+    ...(typeof stored.cwd === 'string' && stored.cwd ? { cwd: stored.cwd } : {}),
   }
 }
 

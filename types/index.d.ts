@@ -69,6 +69,8 @@ export type Panel = {
   usage?: 'day' | 'week' | 'total'
   /** How many windows back the usage chart is paged; 0 ends at now. */
   usageBack?: number
+  /** Whose runs the usage chart counts: this session's (the default) or every stored session of this project. */
+  usageScope?: 'session' | 'all'
 }
 
 declare module 'claude-code' {
