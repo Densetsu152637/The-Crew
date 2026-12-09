@@ -199,22 +199,73 @@ test('extras: the usage chart switches between day, week and total, and pages ba
   await clock.advance(90_000)
   await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
-  const chart = async () => (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt)).find(alt => alt.startsWith('Subagent usage'))
+  const svg = async () => (await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Subagent usage'))
+  const chart = async () => String((await svg())?.props.alt)
   const label = async (key: string) => (await ui.find({ type: 'Button', key }))?.props.label
   expect(await chart()).toBe('Subagent usage, Day: 1 agents, max 1')
   expect(await label('usage-day')).toBe('[Day]')
+  // Nothing ran before this day: no way back, and none forward from now.
+  expect(await label('usage-earlier')).toBeUndefined()
   expect(await label('usage-later')).toBeUndefined()
-  // A day back: nothing ran then, and a way forward appears.
-  await ui.press({ key: 'usage-earlier' })
-  expect(await chart()).toBe('Subagent usage, Day: 0 agents, max 0')
-  expect(await label('usage-later')).toBe('Later ›')
-  await ui.press({ key: 'usage-later' })
-  expect(await chart()).toBe('Subagent usage, Day: 1 agents, max 1')
   await ui.press({ key: 'usage-week' })
   expect(await chart()).toBe('Subagent usage, Week: 1 agents, max 1')
-  // Total has no pages.
   await ui.press({ key: 'usage-total' })
   expect(await chart()).toBe('Subagent usage, Total: 1 agents, max 1')
   expect(await label('usage-earlier')).toBeUndefined()
+  await ui.unmount()
+})
+
+test('extras: a day paged back shows the run it held, names its day, and pages forward again', async ($, on) => {
+  const clock = await session($, on)
+  await sub($, 100)
+  await clock.advance(90_000)
+  await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
+  // A day and an hour on, the run is before today's window.
+  await clock.advance(25 * 3600_000)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const svg = async () => (await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Subagent usage'))
+  const label = async (key: string) => (await ui.find({ type: 'Button', key }))?.props.label
+  expect(String((await svg())?.props.alt)).toBe('Subagent usage, Day: 0 agents, max 0')
+  expect(String((await svg())?.props.source)).toContain('>now</text>')
+  expect(await label('usage-earlier')).toBe('‹ Earlier')
+  await ui.press({ key: 'usage-earlier' })
+  expect(String((await svg())?.props.alt)).toBe('Subagent usage, Day: 1 agents, max 1')
+  // Both ends name their day: a weekday, a date and a time.
+  const source = String((await svg())?.props.source)
+  expect(source.match(/>(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2} \d\d:\d\d</g)).toHaveLength(2)
+  expect(await label('usage-earlier')).toBeUndefined()
+  expect(await label('usage-later')).toBe('Later ›')
+  await ui.press({ key: 'usage-later' })
+  expect(String((await svg())?.props.alt)).toBe('Subagent usage, Day: 0 agents, max 0')
+  await ui.unmount()
+})
+
+// Fourteen types, each starting and ending at its own time, over a wide pane's total window: the stacks rarely
+// merge, and the chart must still be drawn, its columns coarser if need be, within the tree's bound.
+test('extras: a chart of many types and a wide pane is drawn coarser, not left out', { timeoutMs: 60_000 } as never, async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.env(on, { LANG: 'en_US.UTF-8' })
+  on('settings.read', async () => ({ value: {} }) as never)
+  on('tool.register', (_$, e) => ({ value: { tool: `mcp__the-crew__${e.name}` } }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', async () => ({ cwd: '/repo' }) as never)
+  on('turn.complete', () => ({ text: '' }) as never)
+  let n = 0
+  on('agent.spawn', () => ({ model: MODEL, agentId: `a${++n}` }))
+  await $.session.start({ source: 'startup', cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+  const roles = ['explorer', 'implementer', 'validator', 'critic', 'documenter', 'tester', 'manager', 'researcher', 'debugger', 'analyst', 'architect', 'auditor', 'navigator', 'inspector']
+  for (let i = 0; i < 120; i++) {
+    const role = roles[i % roles.length]
+    await $.agent.spawn({ tool_use_id: `t${i}`, prompt: `Role: leaf; Profile: ${role}`, description: `${role} ${i}`, subagentType: 'general-purpose', provider: 'engine', parentModel: MODEL, background: true, fork: false } as never)
+    await clock.advance(7_000 + (i % 5) * 3_000)
+    if (i >= 6) await $.turn.complete({ agentId: `a${i - 5 - (i % 3)}`, reason: 'answer', answer: 'ok', usage: null } as never)
+  }
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: { ...pane, bodyColumns: 120 } })
+  await ui.press({ key: 'usage-total' })
+  const chart = (await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Subagent usage, Total:'))
+  expect(chart).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'usage-total' })).toBeDefined()
+  expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(100_000)
   await ui.unmount()
 })

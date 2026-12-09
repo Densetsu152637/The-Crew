@@ -1128,7 +1128,8 @@ const DAY_MS = 24 * 3600_000
 const USAGE_COLS: Record<Exclude<UsageWindow, 'total'>, [ms: number, cols: number]> = { day: [DAY_MS, 96], week: [7 * DAY_MS, 84] }
 const USAGE_H = 64
 
-const usageOf = (list: readonly AgentRun[], at: number, mode: UsageWindow, back: number, totalCols = 96): UsageChart => {
+// `wanted` overrides the window's own number of columns: the terminal asks for its width, the desktop for fewer to fit.
+const usageOf = (list: readonly AgentRun[], at: number, mode: UsageWindow, back: number, wanted?: number): UsageChart => {
   const timed = list.filter(a => !isFolded(a))
   let start: number
   let end: number
@@ -1136,12 +1137,12 @@ const usageOf = (list: readonly AgentRun[], at: number, mode: UsageWindow, back:
   if (mode === 'total') {
     start = Math.min(at, ...timed.map(a => a.startedAt))
     end = Math.max(at, start + 1)
-    cols = totalCols
+    cols = wanted ?? 96
   } else {
     const [ms, n] = USAGE_COLS[mode]
     end = at - back * ms
     start = end - ms
-    cols = n
+    cols = wanted ?? n
   }
   const step = (end - start) / cols
   const by = new Map<string, { role: string; color: string; counts: number[]; runs: number }>()
@@ -1169,10 +1170,12 @@ const usageOf = (list: readonly AgentRun[], at: number, mode: UsageWindow, back:
 // A moment as the axis labels it: the clock time in a day, the weekday and date in a week.
 const two = (n: number) => String(n).padStart(2, '0')
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const axisLabel = (ms: number, mode: UsageWindow): string => {
+// A day paged back from today (`isDated`) names its day too, or one 14:05 could not be told from another.
+const axisLabel = (ms: number, mode: UsageWindow, isDated = false): string => {
   const d = new Date(ms)
   const clockTime = `${two(d.getHours())}:${two(d.getMinutes())}`
-  return mode === 'day' ? clockTime : mode === 'week' ? `${WEEKDAYS[d.getDay()]} ${d.getDate()}` : `${WEEKDAYS[d.getDay()]} ${clockTime}`
+  const day = `${WEEKDAYS[d.getDay()]} ${d.getDate()}`
+  return mode === 'day' ? (isDated ? `${day} ${clockTime}` : clockTime) : mode === 'week' ? day : `${WEEKDAYS[d.getDay()]} ${clockTime}`
 }
 
 const usageHeight = USAGE_H + 20
@@ -1226,10 +1229,14 @@ const usageSvg = (W: number, u: UsageChart, isNow: boolean): string => {
     usageHeight,
     `<rect class="tile" x="0" y="0" width="${W}" height="${USAGE_H + 4}" rx="4"/>${paths}
 <text class="m" ${startText(pad + 2, 11)} font-family="${FONT}" font-size="10">${u.max ? `${s.maxWord} ${u.max}` : ''}</text>
-<text class="m" ${startText(pad, axisY)} font-family="${FONT}" font-size="10">${xml(axisLabel(u.start, u.mode))}</text>
-<text class="m" ${endText(W - pad, axisY)} font-family="${FONT}" font-size="10">${xml(isNow ? s.now : axisLabel(u.end, u.mode))}</text>`,
+<text class="m" ${startText(pad, axisY)} font-family="${FONT}" font-size="10">${xml(axisLabel(u.start, u.mode, !isNow))}</text>
+<text class="m" ${endText(W - pad, axisY)} font-family="${FONT}" font-size="10">${xml(isNow ? s.now : axisLabel(u.end, u.mode, true))}</text>`,
   )
 }
+
+// How many lines the legend wraps to at the pane's width.
+const legendLines = (u: UsageChart, W: number): number =>
+  Math.max(1, Math.ceil(textWidth(u.types.map(t => `■ ${tierWord(t.role)} ${t.runs}`).join('  '), 13) / W))
 
 // The terminal's chart: how many subagents were at work in each column, one block character per column.
 const usageText = (u: UsageChart): string => {
@@ -2336,8 +2343,13 @@ export const register: Register = (on, options) => {
     const standouts = overview ? [...overview.rows, ...overview.highlights.map(hl => hl.a)] : []
     const rest = byStart(finished.filter(a => !standouts.includes(a)))
     // First in the finished section: subagent usage over the chosen window, running ones included.
+    // The chart ends at the time it is drawn, not at the panel's last tick: idle, that tick may be hours old.
+    const usageAt = finished.length > 0 ? Math.max(at, await $.clock.now()) : at
     const usageMode: UsageWindow = p.usage ?? 'day'
     const usageBack = usageMode === 'total' ? 0 : (p.usageBack ?? 0)
+    // Earlier pages back only while a subagent started before the window shown.
+    const firstStart = Math.min(Infinity, ...list.filter(a => !isFolded(a)).map(a => a.startedAt))
+    const hasEarlier = usageMode !== 'total' && usageAt - (usageBack + 1) * USAGE_COLS[usageMode][0] > firstStart
     const usageControls =
       finished.length > 0 ? (
         <Box key="usage-controls" flexDirection="row" gap={2}>
@@ -2349,7 +2361,7 @@ export const register: Register = (on, options) => {
               onPress={() => update($, panel, prev => ({ ...prev, usage: m, usageBack: 0 }))}
             />
           ))}
-          {usageMode !== 'total' && (
+          {hasEarlier && (
             <Button key="usage-earlier" label={s.earlier} plain onPress={() => update($, panel, prev => ({ ...prev, usageBack: (prev.usageBack ?? 0) + 1 }))} />
           )}
           {usageBack > 0 && (
@@ -2516,8 +2528,16 @@ export const register: Register = (on, options) => {
       // room for up to LITE_KEPT later agents as one-line rows; past that budget the rest are one-line rows,
       // and past even those, counted on one line. Planned tasks take what is left. Section counts stay whole.
       let room = TREE_CHARS - header.length - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
-      const usage = finished.length > 0 ? usageOf(list, at, usageMode, usageBack, Math.max(24, Math.floor((W - 4) / 4))) : null
-      const graph = usage ? memo.get(`us${JSON.stringify([W, usage.mode, usage.start, usage.types, usageBack === 0])}`, () => usageSvg(W, usage, usageBack === 0)) : ''
+      // The chart takes at most a third of what is left: past that its columns are halved, coarser but whole, and
+      // only one that still will not fit at a dozen columns is left out, with its controls.
+      let usage = finished.length > 0 ? usageOf(list, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined) : null
+      let graph = ''
+      while (usage) {
+        const u = usage
+        graph = memo.get(`us${JSON.stringify([W, u.mode, u.start, u.types, usageBack === 0])}`, () => usageSvg(W, u, usageBack === 0))
+        if (graph.length <= room / 3 || u.cols <= 12) break
+        usage = usageOf(list, usageAt, usageMode, usageBack, Math.floor(u.cols / 2))
+      }
       // A graph that would take more than a third of what is left is not drawn: the rows come first.
       const hasGraph = graph.length > 0 && graph.length <= room / 3
       if (hasGraph) room -= graph.length
@@ -2579,7 +2599,7 @@ export const register: Register = (on, options) => {
         shownPlanned.length * 46 +
         dividers * 9 +
         (restStrip?.height ?? 0) +
-        (usage ? 2 * LINE_H : 0) +
+        (hasGraph && usage ? (1 + legendLines(usage, W)) * LINE_H : 0) +
         (hasGraph ? usageHeight : 0)
       lastDrawn = { gridH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
       return (
@@ -2600,7 +2620,7 @@ export const register: Register = (on, options) => {
             {running.map(a => row(a, s.isRunning))}
             {finished.length > 0 && divider('d-done')}
             {finished.length > 0 && section('h-done', s.finished)}
-            {usageControls}
+            {hasGraph && usageControls}
             {hasGraph && usage && (
               <Svg
                 key="usage"
@@ -2718,14 +2738,14 @@ export const register: Register = (on, options) => {
             {usageControls}
             {finished.length > 0 &&
               (() => {
-                const u = usageOf(list, at, usageMode, usageBack, Math.max(8, cols - 2))
-                const label = usageBack === 0 && usageMode !== 'total' ? s.now : axisLabel(u.end, u.mode)
+                const u = usageOf(list, usageAt, usageMode, usageBack, Math.max(8, cols - 2))
+                const label = usageBack === 0 && usageMode !== 'total' ? s.now : axisLabel(u.end, u.mode, true)
                 return [
                   <Text key="usage-chart" color={ACCENT} wrap="truncate-end">
                     {usageText(u)}
                   </Text>,
                   <Text key="usage-axis" dimColor wrap="truncate-end">
-                    {`${axisLabel(u.start, u.mode)} → ${label} · ${s.maxWord} ${u.max}`}
+                    {`${axisLabel(u.start, u.mode, usageBack > 0)} → ${label} · ${s.maxWord} ${u.max}`}
                   </Text>,
                   usageLegend(u),
                 ]
