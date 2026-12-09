@@ -109,3 +109,13 @@ test('extras: a failed subagent stays listed in the overview', async ($, on) => 
   expect(await shows($, /^Runs 1 \(1 failed\) · Cost ≈/)).toBeDefined()
   expect(await shows($, /API error: API Error: 529 overloaded/)).toBeDefined()
 })
+
+test('extras: desktop drawings leave a gutter at the right for the scroll bar', async ($, on) => {
+  await session($, on)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const widths = (await ui.findAll({ type: 'Svg' })).map(el => Number(el.props.width))
+  // 60 columns at 8 px less the pane's own 8 px: 472 px of body, of which 20 stay free.
+  expect(widths.length).toBeGreaterThan(0)
+  expect(Math.max(...widths)).toBeLessThanOrEqual(452)
+  await ui.unmount()
+})

@@ -639,6 +639,10 @@ const totals = (list: AgentRun[], at: number) => {
 
 // --- desktop drawings: each row is one SVG, as the band above the prompt is.
 
+// Room kept free at the pane's right edge: the desktop's scroll bar is drawn over the body when the content is
+// taller than the pane, and the 8 px a column is reckoned at can run a little wide, so drawings stop short of it.
+const PANE_GUTTER = 20
+
 // The pane's backdrop: a dotted grid as tall as the content laid over it; the
 // row SVGs are transparent, so it shows through between their marks.
 const GRID_STEP = 16
@@ -2253,7 +2257,7 @@ export const register: Register = (on, options) => {
 
     if (e.surface === 'desktop' && 'Svg' in ui) {
       const { Svg, Markdown } = ui
-      const W = Math.max(240, Math.min(900, (e.props.bodyColumns || 40) * 8 - 8))
+      const W = Math.max(240, Math.min(900, (e.props.bodyColumns || 40) * 8 - 8 - PANE_GUTTER))
       const tc = isBusyNow ? totals(everyone, clockAt) : t
       const rate = sessionRate(everyone, clockAt)
       const avg = averageRate(tc)

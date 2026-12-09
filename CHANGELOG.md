@@ -11,6 +11,9 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 ### Changed
 - **The finished overview's figures are tiles.** In place of one line of text, the overview opens on a row of tiles drawn like the header's: Runs (failures noted in red), Cost, In / out, Agent time, Wall time, and Parallel (agent time over wall time, with the peak number of runs at once). The terminal labels each figure the same way. The header and the overview share one tile layout.
 
+### Fixed
+- In the desktop app, the panel's drawings stop 20 px short of the pane's right edge, so tiles, row marks and the timeline no longer run under the scroll bar or clip at the right.
+
 ## [1.6.0] - 2026-12-09
 
 ### Changed
