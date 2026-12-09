@@ -91,18 +91,21 @@ test('extras: finished subagents read as an overview until the section is opened
   const isRow = (alt: string) => /^Rated work: .*, finished$/.test(alt)
   const alts = async () => (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   expect((await ui.find({ type: 'Button', key: 'done' }))?.props.label).toBe('▸ Finished · 1')
-  expect(await ui.find({ type: 'Text', text: /^1 finished · ≈\$[\d.]+ · .* · agent time 1:30 within 1:30$/ })).toBeDefined()
+  // The figures are tiles: runs, cost, tokens in and out, agent time, wall time, and how parallel it ran.
+  const tiles = (await alts()).find(alt => alt.startsWith('Runs '))
+  expect(tiles).toMatch(/^Runs 1 · Cost ≈\$[\d.]+ · In \/ out \S+ \/ \S+ · Agent time 1:30 · Wall time 1:30 · Parallel 1\.0×$/)
   expect((await alts()).some(alt => /^Timeline: 1 agents over 1:30$/.test(alt))).toBe(true)
   expect((await alts()).some(isRow)).toBe(false)
   await ui.press({ key: 'done' })
   expect((await alts()).some(isRow)).toBe(true)
-  expect(await ui.find({ type: 'Text', text: /agent time/ })).toBeUndefined()
+  expect((await alts()).some(alt => alt.startsWith('Runs '))).toBe(false)
   await ui.unmount()
 })
 
 test('extras: a failed subagent stays listed in the overview', async ($, on) => {
   await session($, on)
   await $.turn.complete({ agentId: 'a1', reason: 'error', answer: 'API Error: 529 overloaded', usage: usage(0) } as never)
-  expect(await shows($, /^0 finished · 1 failed · /)).toBeDefined()
+  // The terminal labels each figure; the failures are noted beside the runs.
+  expect(await shows($, /^Runs 1 \(1 failed\) · Cost ≈/)).toBeDefined()
   expect(await shows($, /API error: API Error: 529 overloaded/)).toBeDefined()
 })

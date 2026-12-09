@@ -117,10 +117,12 @@ const STRINGS = {
     refused: 'refused',
     stopped: 'stopped by the engine',
     failedCount: 'failed',
-    agentTime: 'agent time',
-    within: 'within',
+    runs: 'Runs',
+    inOut: 'In / out',
+    agentTime: 'Agent time',
+    wallTime: 'Wall time',
+    parallel: 'Parallel',
     peak: 'peak',
-    atOnce: 'at once',
     longest: 'Longest',
     costliest: 'Costliest',
     longestCostliest: 'Longest and costliest',
@@ -820,55 +822,75 @@ const runningCrabCss = (body: string): string => {
   return walking.length ? crabCss(walking) : ''
 }
 
-// The pane's own title already says "Agents": the header names the flow, if any.
-// `isTicking`: the time runs on, and counts by itself (see `clock`).
-const headerSvg = (W: number, title: string, t: ReturnType<typeof totals>, rate: number, avg: number, isTicking = false): string => {
-  const s = tr()
+// One row of tiles, each a label over a figure, as the header and the finished overview draw them. Each tile is
+// as wide as its figure or label (and note) needs; a long figure ("≈$1234.5", "12:34:56") widens its own tile,
+// and what room is left is shared out evenly. Bold figures run a little wider than `textWidth` reckons. The
+// figures shrink, through `sizes`, only when the pane cannot fit them. A tile with `clockMs` counts by itself
+// (see `clock`); one with a `note` carries it at the right of its label, in `noteColor` if given.
+type Tile = { k: string; v: string; note?: string; noteColor?: string; clockMs?: number }
+type TileLayout = { sizes: [number, number][]; height: number; labelY: number; figureY: number }
+
+const HEADER_TILES: TileLayout = { sizes: [[15, 11], [13, 11], [11, 9], [9, 8]], height: 40, labelY: 16, figureY: 33 }
+const OVERVIEW_TILES: TileLayout = { sizes: [[13, 10], [11, 9], [9, 8]], height: 36, labelY: 14, figureY: 30 }
+
+const tileRow = (W: number, top: number, tiles: Tile[], layout: TileLayout): string => {
   const gap = 6
   const pad = 9
-  const top = title ? 28 : 0
-  const ticks = isTicking && t.time < CLOCK_MAX
-  const tiles: { k: string; v: string; isClock?: boolean }[] = [
-    { k: s.cost, v: '≈' + fmtCost(t.cost) },
-    { k: s.input, v: fmtTokens(t.input) },
-    { k: s.output, v: fmtTokens(t.output) },
-    { k: s.time, v: fmtTime(t.time), isClock: ticks },
-    { k: s.rate, v: fmtRate(rate, false) },
-    { k: s.avgRate, v: fmtRate(avg, false) },
-  ]
   const room = W - gap * (tiles.length - 1)
-  // Each tile is as wide as its figure or label needs; a long figure ("≈$1234.5", "12:34:56") widens
-  // its own tile, and what room is left is shared out evenly. Bold figures run a little wider than
-  // `textWidth` reckons. The figures shrink only when the pane cannot fit them at a size.
+  const noteW = (t: Tile, labelSize: number) => (t.note ? textWidth(t.note, labelSize) + 6 : 0)
   const need = (size: number, labelSize: number): number[] =>
-    tiles.map(({ k, v, isClock }) =>
-      Math.ceil(Math.max(isClock ? clockWidth(t.time, size) : textWidth(v, size) * 1.08, textWidth(k, labelSize)) + pad * 2),
+    tiles.map(t =>
+      Math.ceil(
+        Math.max(t.clockMs !== undefined ? clockWidth(t.clockMs, size) : textWidth(t.v, size) * 1.08, textWidth(t.k, labelSize) + noteW(t, labelSize)) +
+          pad * 2,
+      ),
     )
-  const sizes: [number, number][] = [[15, 11], [13, 11], [11, 9], [9, 8]]
-  const [size, labelSize] = sizes.find(([fs, ls]) => need(fs, ls).reduce((a, b) => a + b, 0) <= room) ?? [9, 8]
+  const last = layout.sizes[layout.sizes.length - 1]!
+  const [size, labelSize] = layout.sizes.find(([fs, ls]) => need(fs, ls).reduce((a, b) => a + b, 0) <= room) ?? last
   const needs = need(size, labelSize)
   const total = needs.reduce((a, b) => a + b, 0)
   // Spare room is shared evenly; past the pane's width, every tile gives way in proportion.
   const widths = total <= room ? needs.map(n => n + (room - total) / tiles.length) : needs.map(n => (n * room) / total)
   const xs = widths.map((_, i) => widths.slice(0, i).reduce((a, b) => a + b + gap, 0))
   const figure = `font-family="${FONT}" font-size="${size}" font-weight="600" font-variant-numeric="tabular-nums"`
-  const tile = (i: number): string => {
-    const { k, v, isClock } = tiles[i]!
-    const x = xs[i]!
-    const w = widths[i]!
-    const inner = Math.max(0, w - pad * 2)
-    const drawn = isClock
-      ? clock(x + pad + clockWidth(t.time, size), top + 33, size, t.time, ` class="t" ${figure}`)
-      : `<text class="t" ${startText(x + pad, top + 33)} ${figure}>${xml(fitText(v, size, inner / 1.08))}</text>`
-    return `<rect class="tile" x="${x}" y="${top}" width="${w}" height="40" rx="8"/>
-<text class="s" ${startText(x + pad, top + 16)} font-family="${FONT}" font-size="${labelSize}">${xml(fitText(k, labelSize, inner))}</text>
+  return tiles
+    .map((t, i) => {
+      const x = xs[i]!
+      const w = widths[i]!
+      const inner = Math.max(0, w - pad * 2)
+      const drawn =
+        t.clockMs !== undefined
+          ? clock(x + pad + clockWidth(t.clockMs, size), top + layout.figureY, size, t.clockMs, ` class="t" ${figure}`)
+          : `<text class="t" ${startText(x + pad, top + layout.figureY)} ${figure}>${xml(fitText(t.v, size, inner / 1.08))}</text>`
+      const note = t.note
+        ? `<text ${t.noteColor ? `fill="${t.noteColor}"` : 'class="m"'} ${endText(x + w - pad, top + layout.labelY)} font-family="${FONT}" font-size="${labelSize}">${xml(t.note)}</text>`
+        : ''
+      return `<rect class="tile" x="${x}" y="${top}" width="${w}" height="${layout.height}" rx="8"/>
+<text class="s" ${startText(x + pad, top + layout.labelY)} font-family="${FONT}" font-size="${labelSize}">${xml(fitText(t.k, labelSize, inner - noteW(t, labelSize)))}</text>${note}
 ${drawn}`
-  }
+    })
+    .join('')
+}
+
+// The pane's own title already says "Agents": the header names the flow, if any.
+// `isTicking`: the time runs on, and counts by itself (see `clock`).
+const headerSvg = (W: number, title: string, t: ReturnType<typeof totals>, rate: number, avg: number, isTicking = false): string => {
+  const s = tr()
+  const top = title ? 28 : 0
+  const ticks = isTicking && t.time < CLOCK_MAX
+  const tiles: Tile[] = [
+    { k: s.cost, v: '≈' + fmtCost(t.cost) },
+    { k: s.input, v: fmtTokens(t.input) },
+    { k: s.output, v: fmtTokens(t.output) },
+    { k: s.time, v: fmtTime(t.time), ...(ticks ? { clockMs: t.time } : {}) },
+    { k: s.rate, v: fmtRate(rate, false) },
+    { k: s.avgRate, v: fmtRate(avg, false) },
+  ]
   return svg(
     W,
     headerHeight(title),
     `${title ? `<text class="t" ${startText(0, 15)} font-family="${FONT}" font-size="14" font-weight="600">${xml(fitText(title, 14, W))}</text>` : ''}
-${tiles.map((_, i) => tile(i)).join('')}`,
+${tileRow(W, top, tiles, HEADER_TILES)}`,
   )
 }
 
@@ -1069,15 +1091,27 @@ const overviewOf = (list: readonly AgentRun[], at: number): Overview => {
   }
 }
 
-// "12 finished · 1 failed · ≈$8.40 · 3.2M in · 210k out · agent time 41:20 within 12:03 · peak 4 at once".
-const overviewStats = (o: Overview): string => {
+// The overview's figures as tiles: runs (failures noted in red), cost, tokens, the summed agent time, the wall
+// time it took, and how parallel it ran (agent time over wall time) with the most runs at once.
+const overviewTiles = (o: Overview): Tile[] => {
   const s = tr()
-  const parts = [`${o.n - o.failed.length} ${s.isFinished}`]
-  if (o.failed.length) parts.push(`${o.failed.length} ${s.failedCount}`)
-  parts.push(`≈${fmtCost(o.cost)}`, fmtInOut(o), `${s.agentTime} ${fmtTime(o.work)}${o.span ? ` ${s.within} ${fmtTime(o.span)}` : ''}`)
-  if (o.peak > 1) parts.push(`${s.peak} ${o.peak} ${s.atOnce}`)
-  return parts.join(' · ')
+  const tiles: Tile[] = [
+    { k: s.runs, v: String(o.n), ...(o.failed.length ? { note: `${o.failed.length} ${s.failedCount}`, noteColor: '#D0453F' } : {}) },
+    { k: s.cost, v: '≈' + fmtCost(o.cost) },
+    { k: s.inOut, v: `${fmtTokens(o.input)} / ${fmtTokens(o.output)}` },
+    { k: s.agentTime, v: fmtTime(o.work) },
+  ]
+  if (o.span > 0) {
+    tiles.push({ k: s.wallTime, v: fmtTime(o.span) })
+    tiles.push({ k: s.parallel, v: `${(o.work / o.span).toFixed(1)}×`, ...(o.peak > 1 ? { note: `${s.peak} ${o.peak}` } : {}) })
+  }
+  return tiles
 }
+
+// The tiles as one line of words, for an alt and for the terminal.
+const tilesText = (tiles: Tile[]): string => tiles.map(t => `${t.k} ${t.v}${t.note ? ` (${t.note})` : ''}`).join(' · ')
+
+const overviewTilesSvg = (W: number, o: Overview): string => svg(W, OVERVIEW_TILES.height, tileRow(W, 0, overviewTiles(o), OVERVIEW_TILES))
 
 // "Longest: Fix the build (12:03) · Costliest: Review (≈$2.10)", or one run named once when it is both.
 const overviewHighlights = (o: Overview, at: number): string => {
@@ -2344,7 +2378,8 @@ export const register: Register = (on, options) => {
       // and past even those, counted on one line. Planned tasks take what is left. Section counts stay whole.
       let room = TREE_CHARS - header.length - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
       const timeline = overview && overview.bars.length ? memo.get(`o${JSON.stringify([W, overview.bars.map(({ a, lane }) => [a.startedAt, a.endedAt, a.status, roleOf(a), lane])])}`, () => timelineSvg(W, overview)) : ''
-      room -= timeline.length + 1000
+      const metrics = overview ? memo.get(`ot${JSON.stringify([W, overviewTiles(overview)])}`, () => overviewTilesSvg(W, overview)) : ''
+      room -= timeline.length + metrics.length + 1000
       // Failures stay listed by name in the overview, as each needs a look.
       const listed = [...running, ...(p.isDoneOpen ? finished : (overview?.failed ?? []))]
       const full = new Set<AgentRun>()
@@ -2389,9 +2424,14 @@ export const register: Register = (on, options) => {
       const row = (a: AgentRun, state: string) => (full.has(a) ? agentRow(a, state) : lite.has(a) ? liteRow(a) : null)
       const lines =
         1 + costLines.length + (isEmpty ? 1 : 0) + (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0) + (planned.length > 0 ? 1 : 0) + (hidden > 0 ? 1 : 0) +
-        (overview ? 1 + (highlights ? 1 : 0) : 0)
+        (overview && highlights ? 1 : 0)
       const gridH =
-        headerHeight(title) + (lines + lite.size) * LINE_H + ((main ? 1 : 0) + full.size) * 66 + shownPlanned.length * 46 + (timeline && overview ? timelineHeight(overview) : 0)
+        headerHeight(title) +
+        (lines + lite.size) * LINE_H +
+        ((main ? 1 : 0) + full.size) * 66 +
+        shownPlanned.length * 46 +
+        (overview ? OVERVIEW_TILES.height : 0) +
+        (timeline && overview ? timelineHeight(overview) : 0)
       lastDrawn = { gridH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
       return (
         <Box flexDirection="column">
@@ -2410,10 +2450,8 @@ export const register: Register = (on, options) => {
             {running.map(a => row(a, s.isRunning))}
             {finished.length > 0 && toggleDone}
             {p.isDoneOpen && finished.map(a => row(a, s.isFinished))}
-            {overview && (
-              <Text key="o-stats" dimColor wrap="wrap">
-                {overviewStats(overview)}
-              </Text>
+            {overview && metrics && (
+              <Svg key="o-tiles" source={metrics} alt={tilesText(overviewTiles(overview))} width={W} height={OVERVIEW_TILES.height} />
             )}
             {overview && timeline && (
               <Svg key="o-time" source={timeline} alt={`${s.timeline}: ${overview.bars.length} ${s.agentsCount} over ${fmtTime(overview.span)}`} width={W} height={timelineHeight(overview)} />
@@ -2511,8 +2549,15 @@ export const register: Register = (on, options) => {
             {p.isDoneOpen && finished.map(row)}
             {overview && (
               <Box flexDirection="column" marginBottom={1}>
-                <Text dimColor wrap="wrap">
-                  {overviewStats(overview)}
+                <Text wrap="wrap">
+                  {overviewTiles(overview).map((t, i) => (
+                    <Text key={`ot-${i}`}>
+                      {i ? <Text dimColor> · </Text> : null}
+                      <Text dimColor>{t.k} </Text>
+                      <Text bold>{t.v}</Text>
+                      {t.note ? <Text color={t.noteColor ? 'red' : undefined} dimColor={!t.noteColor}>{` (${t.note})`}</Text> : null}
+                    </Text>
+                  ))}
                 </Text>
                 {overview.bars.length > 1 && (
                   <Text color={ACCENT} wrap="truncate-end">

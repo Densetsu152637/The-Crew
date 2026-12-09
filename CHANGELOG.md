@@ -6,6 +6,11 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-09
+
+### Changed
+- **The finished overview's figures are tiles.** In place of one line of text, the overview opens on a row of tiles drawn like the header's: Runs (failures noted in red), Cost, In / out, Agent time, Wall time, and Parallel (agent time over wall time, with the peak number of runs at once). The terminal labels each figure the same way. The header and the overview share one tile layout.
+
 ## [1.6.0] - 2026-12-09
 
 ### Changed
