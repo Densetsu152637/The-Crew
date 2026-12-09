@@ -11,7 +11,7 @@ A release into `main` needs the maintainer's explicit confirmation for that rele
 
 Before asking for that confirmation, on `experimental`:
 
-1. `claude plugin validate .`, `claude plugin test .`, `tsc -p .` and `node tools/render-costumes.mjs --check` pass, and the `CI` workflow is green for the commit.
+1. `claude plugin validate .`, `claude plugin test .`, `tsc -p .`, `node tools/render-costumes.mjs --check` and `node tools/render-panel.mjs --check` pass, and the `CI` workflow is green for the commit.
 2. `.claude-plugin/plugin.json` carries the new version, following [semantic versioning](docs/public-surface.md) for the public surface (a breaking change there is a new major version).
 3. `CHANGELOG.md` has the release's entry.
 4. The [live check](docs/live-check.md) passed in the desktop app, recorded with the Claude Code version and platform.
