@@ -164,7 +164,7 @@ test('extras: the runs that stand out are named, each over its own row, and a ru
       expect(alts).toContain('1 agents: Plain: finished')
       expect(alts.some(alt => alt.endsWith('; Completed 3/4 · Peak subagents 4 · Avg parallelism 2.3×'))).toBe(true)
     }
-    if (surface === 'terminal') expect(await ui.find({ type: 'Text', text: /^[ ▁▂▃▄▅▆▇█]+$/ })).toBeDefined()
+    if (surface === 'terminal') expect(await ui.find({ type: 'Text', text: /^ *4 [ ▁▂▃▄▅▆▇█]+$/ })).toBeDefined()
     await ui.unmount()
   }
 })
@@ -305,6 +305,36 @@ test('extras: the usage chart has dashed count lines at round steps, labelled at
   // Four at once: a line at each of 1 to 4, each labelled, and 0 at the base.
   expect((src.match(/<line class="yl" /g) ?? []).length).toBe(4)
   for (const v of ['0', '1', '2', '3', '4']) expect(src).toContain(`>${v}</text>`)
+  await ui.unmount()
+})
+
+test('extras: the terminal chart has its scale at the left and a marker line under its blocks', async ($, on) => {
+  const clock = await session($, on)
+  await sub($, 2_000_000)
+  await clock.advance(90_000)
+  await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const lines = async () => {
+    const texts = (await ui.findAll({ type: 'Text' })).map(el => String(el.text))
+    const at = texts.findIndex(t => /^ *\S+ [ ▁▂▃▄▅▆▇█]+$/.test(t))
+    // The block line's own parts (scale, blocks) are Texts inside it; the marker line is the next with a |.
+    return { bars: texts[at] ?? '', marks: texts.slice(at + 1).find(t => t.includes('|')) ?? '' }
+  }
+  // One agent at most: the scale reads 1, its column a full block; a | every three hours, labelled on the hour.
+  let { bars, marks } = await lines()
+  expect(bars).toMatch(/^1 [ ▁▂▃▄▅▆▇█]*█[ ▁▂▃▄▅▆▇█]*$/)
+  expect(marks.startsWith('  ')).toBe(true)
+  expect((marks.match(/\|/g) ?? []).length).toBe(8)
+  expect((marks.match(/\d\d:00/g) ?? []).length).toBeGreaterThanOrEqual(3)
+  // Both lines fit the pane's width.
+  expect(bars.length).toBeLessThanOrEqual(pane.bodyColumns)
+  expect(marks.length).toBeLessThanOrEqual(pane.bodyColumns)
+  // In cost the scale is the run's $10.00, its blocks shifted right to leave it room.
+  await ui.press({ key: 'usage-metric-cost' })
+  ;({ bars, marks } = await lines())
+  expect(bars).toMatch(/^\$10\.00 [ ▁▂▃▄▅▆▇█]*█/)
+  expect(marks.startsWith('       ')).toBe(true)
+  expect(bars.length).toBeLessThanOrEqual(pane.bodyColumns)
   await ui.unmount()
 })
 

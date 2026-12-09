@@ -12,7 +12,7 @@ import type { Usage } from './format.ts'
 import { CRAB_COL, DESKTOP_MS, LINE_H, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, costByRole, costLine, crewStats, ctxBar, gridSvg, gridTiles, headerHeight, headerLines, headerRows, headerSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
 import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
 import type { Planned, ProgressInput } from './flow.ts'
-import { USAGE_COLS, axisLabel, legendLines, usageHeight, usageOf, usageSvg, usageText, fmtMetric, legendFigure } from './usage.ts'
+import { USAGE_COLS, axisLabel, legendLines, usageHeight, usageOf, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure } from './usage.ts'
 import type { UsageChart, UsageWindow, UsageMetric } from './usage.ts'
 import { stripAlt, stripIcon, stripSvg } from './strip.ts'
 
@@ -1678,11 +1678,19 @@ export const register: Register = (on, options) => {
             {usageControls}
             {showChart && finished.length > 0 &&
               (() => {
-                const u = usageOf(usageRuns, usageAt, usageMode, usageBack, Math.max(8, cols - 2), usageMetric)
+                // The scale's gutter comes out of the line's width: measured on a first pass, its figure from the second.
+                const chartOf = (w: number) => usageOf(usageRuns, usageAt, usageMode, usageBack, Math.max(8, w), usageMetric)
+                const gutter = usageGutter(chartOf(cols - 2))
+                const u = chartOf(cols - 2 - gutter)
+                const lead = Math.max(gutter, usageGutter(u))
                 const label = usageBack === 0 && usageMode !== 'total' ? s.now : axisLabel(u.end, u.mode, true)
                 return [
-                  <Text key="usage-chart" color={ACCENT} wrap="truncate-end">
-                    {usageText(u)}
+                  <Text key="usage-chart" wrap="truncate-end">
+                    <Text dimColor>{`${usageScale(u).padStart(lead - 1)} `}</Text>
+                    <Text color={ACCENT}>{usageText(u)}</Text>
+                  </Text>,
+                  <Text key="usage-marks" dimColor wrap="truncate-end">
+                    {usageMarks(u, usageBack === 0, lead)}
                   </Text>,
                   <Text key="usage-axis" dimColor wrap="truncate-end">
                     {`${axisLabel(u.start, u.mode, usageBack > 0)} → ${label} · ${s.maxWord} ${fmtMetric(u.max, u.metric)}`}
