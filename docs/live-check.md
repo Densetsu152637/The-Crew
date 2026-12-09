@@ -17,11 +17,13 @@
 11. **Band progress bar.** Have the main session call `mcp__the-crew__progress` with a title, tasks and a phase. A bar with its label and percent appears above the prompt, advances with `done`, shows finished with `finished: true`, and **✕** dismisses it. The crew button in the band opens the panel.
 12. **Step reporting.** A worker that calls `mcp__the-crew__step` shows a bar of its own steps and the note; one that does not shows its context fill in grey.
 13. **Light and dark theme.** Switch the app between light and dark: text, rows, bars, dividers and status marks stay legible, the crabs keep their contrast, and no drawing sits on a white or black box.
-14. **Collapse.** The collapse control shrinks the rows to a strip of crabs and keeps the header tiles, with `N running · N finished` (and `N failed`, if any) at the strip's right; expanding restores the list.
+14. **Collapse.** The collapse control keeps the header tiles and turns every row into one crab in a strip that wraps: the main session first, then every subagent in the order they started, none left out. Running crabs carry a pulsing mark, failed ones a red mark, and no count sits beside the strip. Expanding restores the rows.
 15. **Reduced motion.** With the operating system's reduce-motion setting on, no crab animates.
-16. **Header tiles.** In a long or costly session (`≈$1.25k`, `4d 04:01`) and in a narrow pane, every figure stays inside its tile; a tile with a longer figure is wider than the rest. Tokens/s reads 0 while nothing runs; Avg tok/s is the session's output over its whole time.
+16. **Header tiles.** Three rows: Cost, Input, Output; Time, Tokens/s, Avg tok/s; and, once a subagent ran, Completed (`9/10`), Peak subagents and Avg parallelism. In a long or costly session (`≈$1.25k`, `4d 04:01`) and in a narrow pane, every figure stays inside its tile; a tile with a longer figure is wider than the rest. Tokens/s reads 0 while nothing runs; Avg tok/s is the session's output over its whole time.
 17. **Cost by role.** **▸ Cost by role** beside Collapse lists each role's runs, cost and share, costliest first; pressing it again hides the list.
 18. **Failed run.** A subagent that ends on an API error, an interruption or a refusal shows why in red on its row, in place of its steps.
+19. **Finished section.** Below a line under the running rows, the finished section names its standout runs (Longest agent, Most expensive agent, Most context used, Latest failure), each over its own row, a run that stands out twice named once. Every other finished subagent is a crab in a strip under them. Lines divide the main session, running and finished sections, and nothing reaches under the pane's scroll bar.
+20. **Crown.** The main row's crown has a blue, a ruby and a green gem on its spikes and white, purple and white jewels in its band, the same colours whether the session runs or rests.
 
 Record the outcome in the release notes or the PR: Claude Code version, platform, and any item that failed.
 
