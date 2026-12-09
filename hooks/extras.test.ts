@@ -119,3 +119,15 @@ test('extras: desktop drawings leave a gutter at the right for the scroll bar', 
   expect(Math.max(...widths)).toBeLessThanOrEqual(452)
   await ui.unmount()
 })
+
+test('extras: on a narrow pane a tile drops its note before its label, and the alt keeps both', async ($, on) => {
+  const clock = await session($, on)
+  await clock.advance(5_000)
+  await $.turn.complete({ agentId: 'a1', reason: 'error', answer: 'API Error: 529 overloaded', usage: usage(0) } as never)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: { ...pane, bodyColumns: 20 } })
+  const tiles = (await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Runs '))
+  expect(String(tiles?.props.alt)).toMatch(/^Runs 1 \(1 failed\) · /)
+  expect(String(tiles?.props.source)).not.toContain('1 failed')
+  expect(String(tiles?.props.source)).toMatch(/>Run[^<]*</)
+  await ui.unmount()
+})

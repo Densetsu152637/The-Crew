@@ -830,7 +830,8 @@ const runningCrabCss = (body: string): string => {
 // as wide as its figure or label (and note) needs; a long figure ("≈$1234.5", "12:34:56") widens its own tile,
 // and what room is left is shared out evenly. Bold figures run a little wider than `textWidth` reckons. The
 // figures shrink, through `sizes`, only when the pane cannot fit them. A tile with `clockMs` counts by itself
-// (see `clock`); one with a `note` carries it at the right of its label, in `noteColor` if given.
+// (see `clock`); one with a `note` carries it at the right of its label, in `noteColor` if given, while the
+// tile has room for both.
 type Tile = { k: string; v: string; note?: string; noteColor?: string; clockMs?: number }
 type TileLayout = { sizes: [number, number][]; height: number; labelY: number; figureY: number }
 
@@ -866,11 +867,13 @@ const tileRow = (W: number, top: number, tiles: Tile[], layout: TileLayout): str
         t.clockMs !== undefined
           ? clock(x + pad + clockWidth(t.clockMs, size), top + layout.figureY, size, t.clockMs, ` class="t" ${figure}`)
           : `<text class="t" ${startText(x + pad, top + layout.figureY)} ${figure}>${xml(fitText(t.v, size, inner / 1.08))}</text>`
-      const note = t.note
-        ? `<text ${t.noteColor ? `fill="${t.noteColor}"` : 'class="m"'} ${endText(x + w - pad, top + layout.labelY)} font-family="${FONT}" font-size="${labelSize}">${xml(t.note)}</text>`
+      // Squeezed, a tile drops its note before its label gives way.
+      const hasNote = Boolean(t.note) && inner - noteW(t, labelSize) >= textWidth(t.k, labelSize)
+      const note = hasNote
+        ? `<text ${t.noteColor ? `fill="${t.noteColor}"` : 'class="m"'} ${endText(x + w - pad, top + layout.labelY)} font-family="${FONT}" font-size="${labelSize}">${xml(t.note ?? '')}</text>`
         : ''
       return `<rect class="tile" x="${x}" y="${top}" width="${w}" height="${layout.height}" rx="8"/>
-<text class="s" ${startText(x + pad, top + layout.labelY)} font-family="${FONT}" font-size="${labelSize}">${xml(fitText(t.k, labelSize, inner - noteW(t, labelSize)))}</text>${note}
+<text class="s" ${startText(x + pad, top + layout.labelY)} font-family="${FONT}" font-size="${labelSize}">${xml(fitText(t.k, labelSize, hasNote ? inner - noteW(t, labelSize) : inner))}</text>${note}
 ${drawn}`
     })
     .join('')
