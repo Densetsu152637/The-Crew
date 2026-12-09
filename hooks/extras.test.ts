@@ -71,7 +71,7 @@ test('extras: the cost breakdown lists each role, costliest first', async ($, on
   await sub($, 2_000_000) // $10 for the worker
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'crew-agents', props: pane })
   await ui.press({ key: 'cost' })
-  expect(await ui.find({ type: 'Text', text: /general-purpose ×1 {2}≈\$10\.0 {2}100%/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /general-purpose ×1 {2}≈\$10\.00 {2}100%/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -93,7 +93,7 @@ test('extras: one finished subagent is counted in the header and drawn as its ow
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   // The header's third row: completed of finished, the most at once, and how parallel they ran.
-  expect(alts.some(alt => alt.endsWith('; Completed 1/1 · Peak subagents 1 · Avg parallelism 1.0×'))).toBe(true)
+  expect(alts.some(alt => alt.endsWith('; Completed 1/1 · Peak subagents 1 · Avg parallelism 2.0×'))).toBe(true)
   expect(await ui.find({ type: 'Button', key: 'done' })).toBeUndefined()
   expect(alts.some(alt => /^Rated work: .*, finished$/.test(alt))).toBe(true)
   expect(await ui.find({ type: 'Text', text: /^Longest agent/ })).toBeUndefined()
@@ -147,10 +147,10 @@ test('extras: the runs that stand out are named, each over its own row, and a ru
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'crew-agents', props: pane })
     const labels = (await ui.findAll({ type: 'Text', text: /^(Longest agent|Most expensive agent|Most context used|Latest failure).*: \S/ })).map(el => el.text)
     expect(labels[0]).toBe('Longest agent: Long')
-    // Most expensive and fullest are the same run: one line names both, and it is drawn once.
-    expect(labels[1]).toMatch(/^Most expensive agent( · Most context used)?: Expensive$/)
-    expect(labels[2]).toBe('Latest failure: Broken')
-    expect(labels).toHaveLength(3)
+    // Most expensive and fullest are the same run: its labels stack, one line each, over its one row.
+    expect(labels[1]).toBe('Most expensive agent: Expensive')
+    expect(labels.at(-1)).toBe('Latest failure: Broken')
+    expect(labels.slice(2, -1)).toEqual(labels.length === 4 ? ['Most context used: Expensive'] : [])
     if (surface === 'desktop') {
       const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
       const rows = alts.filter(alt => /, finished$/.test(alt))
@@ -161,7 +161,7 @@ test('extras: the runs that stand out are named, each over its own row, and a ru
       expect(graph).toBeLessThan(alts.findIndex(alt => alt.startsWith('Long:')))
       // The run that stands out for nothing is a crab in the strip under them.
       expect(alts).toContain('1 agents: Plain: finished')
-      expect(alts.some(alt => alt.endsWith('; Completed 3/4 · Peak subagents 4 · Avg parallelism 1.3×'))).toBe(true)
+      expect(alts.some(alt => alt.endsWith('; Completed 3/4 · Peak subagents 4 · Avg parallelism 2.3×'))).toBe(true)
     }
     if (surface === 'terminal') expect(await ui.find({ type: 'Text', text: /^[ ▁▂▃▄▅▆▇█]+$/ })).toBeDefined()
     await ui.unmount()
@@ -175,5 +175,20 @@ test('extras: desktop drawings leave a gutter at the right for the scroll bar', 
   // 60 columns at 8 px less the pane's own 8 px: 472 px of body, of which 20 stay free.
   expect(widths.length).toBeGreaterThan(0)
   expect(Math.max(...widths)).toBeLessThanOrEqual(452)
+  await ui.unmount()
+})
+
+test('extras: the header tiles line up in columns from row to row', async ($, on) => {
+  const clock = await session($, on)
+  await sub($, 2_000_000)
+  await clock.advance(90_000)
+  await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const header = String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Cost '))?.props.source)
+  const tiles = [...header.matchAll(/<rect class="tile" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/g)].map(m => ({ x: m[1], y: Number(m[2]), w: m[3] }))
+  const rows = [...new Set(tiles.map(t => t.y))].map(y => tiles.filter(t => t.y === y).map(t => `${t.x}+${t.w}`))
+  expect(rows).toHaveLength(3)
+  expect(rows[1]).toEqual(rows[0])
+  expect(rows[2]).toEqual(rows[0])
   await ui.unmount()
 })

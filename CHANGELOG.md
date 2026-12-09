@@ -11,6 +11,12 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 ### Fixed
 - **The subagent timeline is back,** first in the Finished section (it was dropped in 1.7.0): every finished run as a bar on one time axis in its role's colour, a failed one as a red outline, stacked where runs overlapped. The terminal draws it as a line of activity blocks. Bars of one colour are now drawn as one path, so a long session's graph stays within the pane's size bound; a graph that would still crowd out the rows is left out.
 
+### Changed
+- **Figures read to fixed decimals.** Costs always show two decimals (`$4.21`, `$42.10`, `$421.00`, `$1.25k`); token counts past 999 show two decimals in their unit (`200.00k`, `12.35M`); Tokens/s and Avg tok/s, here and on every row, show one decimal (`0.0`, `83.4`, `1.2k`).
+- **Avg parallelism counts the main session,** so 1.0× means no parallelism and each subagent at work on average adds one.
+- **The header's tiles line up in columns.** All three rows share column widths, each column as wide as its widest tile needs.
+- **A run with several highlights** has one line per label, stacked over its row, in place of one line joining them that could run past the pane's edge.
+
 ## [1.8.0] - 2026-12-09
 
 ### Changed

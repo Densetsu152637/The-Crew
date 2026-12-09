@@ -177,7 +177,9 @@ test('resume: past 200 subagents every row stays, and the first one reused shows
   expect(alts.some(alt => alt.includes('Completed 249/249'))).toBe(true)
   // Every finished run is still shown, as a highlighted row or in the strip.
   const strip = alts.find(alt => /^\d+ agents: Task /.test(alt)) ?? ''
-  const highlighted = (await ui.findAll({ type: 'Text', text: /^(Longest agent|Most expensive agent|Most context used|Latest failure).*: \S/ })).length
+  // A run's labels stack a line each: count the runs they name.
+  const named = (await ui.findAll({ type: 'Text', text: /^(Longest agent|Most expensive agent|Most context used|Latest failure): \S/ })).map(el => el.text.slice(el.text.indexOf(': ') + 2))
+  const highlighted = new Set(named).size
   expect(Number(/^(\d+)/.exec(strip)?.[1]) + highlighted).toBe(249)
 })
 

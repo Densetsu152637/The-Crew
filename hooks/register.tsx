@@ -452,19 +452,19 @@ const modelName = (id: string): string => {
 
 const norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
+// Past 999, two decimals in the unit: "999", "1.20k", "12.35M", "2.34B".
 const fmtTokens = (n: number): string =>
-  n >= 1e12 ? `${(n / 1e12).toFixed(2)}T` : n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${Math.round(n)}`
+  n >= 1e12 ? `${(n / 1e12).toFixed(2)}T` : n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(2)}k` : `${Math.round(n)}`
 
-// Tokens per second: "4.2 tok/s", "42 tok/s", "1.2k tok/s"; `unit: false` leaves the unit to a label.
+// Tokens per second, one decimal: "0.0 tok/s", "42.0 tok/s", "1.2k tok/s"; `unit: false` leaves the unit to a label.
 const fmtRate = (n: number, unit = true): string => {
   const v = Number.isFinite(n) && n > 0 ? n : 0
-  const num = v >= 1e4 ? `${Math.round(v / 1e3)}k` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : v >= 10 ? `${Math.round(v)}` : v > 0 ? v.toFixed(1) : '0'
+  const num = v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : v.toFixed(1)
   return unit ? `${num} tok/s` : num
 }
 
-// "$4.21", "$42.1", "$421"; past $1000 in thousands, "$1.23k", "$12.3k", "$123k", so the figure stays short.
-const fmtCost = (usd: number): string =>
-  usd >= 1e5 ? `$${Math.round(usd / 1e3)}k` : usd >= 1e4 ? `$${(usd / 1e3).toFixed(1)}k` : usd >= 1e3 ? `$${(usd / 1e3).toFixed(2)}k` : `$${usd < 10 ? usd.toFixed(2) : usd < 100 ? usd.toFixed(1) : Math.round(usd)}`
+// Always two decimals: "$4.21", "$42.10", "$421.00"; past $1000 in thousands, "$1.23k", "$12.35k".
+const fmtCost = (usd: number): string => (usd >= 1e3 ? `$${(usd / 1e3).toFixed(2)}k` : `$${usd.toFixed(2)}`)
 
 const fmtTime = (ms: number): string => {
   const s = Math.max(0, Math.round(ms / 1000))
@@ -817,7 +817,7 @@ const runningCrabCss = (body: string): string => {
   return walking.length ? crabCss(walking) : ''
 }
 
-// One row of tiles, each a label over a figure, as the header and the finished overview draw them. Each tile is
+// Tiles, each a label over a figure, as the header draws them. Each tile is
 // as wide as its figure or label (and note) needs; a long figure ("≈$1234.5", "12:34:56") widens its own tile,
 // and what room is left is shared out evenly. Bold figures run a little wider than `textWidth` reckons. The
 // figures shrink, through `sizes`, only when the pane cannot fit them. A tile with `clockMs` counts by itself
@@ -828,49 +828,51 @@ type TileLayout = { sizes: [number, number][]; height: number; labelY: number; f
 
 const HEADER_TILES: TileLayout = { sizes: [[15, 11], [13, 11], [11, 9], [9, 8]], height: 40, labelY: 16, figureY: 33 }
 
-const tileRow = (W: number, top: number, tiles: Tile[], layout: TileLayout): string => {
+// Rows of tiles laid out as one grid: a column is as wide as the widest tile in it needs, so the tiles line up
+// from row to row, and one figure size serves every row.
+const tileGrid = (W: number, top: number, rows: Tile[][], layout: TileLayout, rowGap: number): string => {
   const gap = 6
   const pad = 9
-  const room = W - gap * (tiles.length - 1)
+  const cols = Math.max(...rows.map(r => r.length))
+  const room = W - gap * (cols - 1)
   const noteW = (t: Tile, labelSize: number) => (t.note ? textWidth(t.note, labelSize) + 6 : 0)
-  const need = (size: number, labelSize: number): number[] =>
-    tiles.map(t =>
-      Math.ceil(
-        Math.max(t.clockMs !== undefined ? clockWidth(t.clockMs, size) : textWidth(t.v, size) * 1.08, textWidth(t.k, labelSize) + noteW(t, labelSize)) +
-          pad * 2,
-      ),
+  const needOf = (t: Tile, size: number, labelSize: number) =>
+    Math.ceil(
+      Math.max(t.clockMs !== undefined ? clockWidth(t.clockMs, size) : textWidth(t.v, size) * 1.08, textWidth(t.k, labelSize) + noteW(t, labelSize)) + pad * 2,
     )
+  const need = (size: number, labelSize: number): number[] =>
+    Array.from({ length: cols }, (_, j) => Math.max(0, ...rows.map(r => (r[j] ? needOf(r[j]!, size, labelSize) : 0))))
   const last = layout.sizes[layout.sizes.length - 1]!
   const [size, labelSize] = layout.sizes.find(([fs, ls]) => need(fs, ls).reduce((a, b) => a + b, 0) <= room) ?? last
   const needs = need(size, labelSize)
   const total = needs.reduce((a, b) => a + b, 0)
-  // Spare room is shared evenly; past the pane's width, every tile gives way in proportion.
-  const widths = total <= room ? needs.map(n => n + (room - total) / tiles.length) : needs.map(n => (n * room) / total)
+  // Spare room is shared evenly; past the pane's width, every column gives way in proportion.
+  const widths = total <= room ? needs.map(n => n + (room - total) / cols) : needs.map(n => (n * room) / total)
   const xs = widths.map((_, i) => widths.slice(0, i).reduce((a, b) => a + b + gap, 0))
   const figure = `font-family="${FONT}" font-size="${size}" font-weight="600" font-variant-numeric="tabular-nums"`
-  return tiles
-    .map((t, i) => {
-      const x = xs[i]!
-      const w = widths[i]!
-      const inner = Math.max(0, w - pad * 2)
-      const drawn =
-        t.clockMs !== undefined
-          ? clock(x + pad + clockWidth(t.clockMs, size), top + layout.figureY, size, t.clockMs, ` class="t" ${figure}`)
-          : `<text ${t.color ? `fill="${t.color}"` : 'class="t"'} ${startText(x + pad, top + layout.figureY)} ${figure}>${xml(fitText(t.v, size, inner / 1.08))}</text>`
-      // Squeezed, a tile drops its note before its label gives way.
-      const hasNote = Boolean(t.note) && inner - noteW(t, labelSize) >= textWidth(t.k, labelSize)
-      const note = hasNote
-        ? `<text ${t.noteColor ? `fill="${t.noteColor}"` : 'class="m"'} ${endText(x + w - pad, top + layout.labelY)} font-family="${FONT}" font-size="${labelSize}">${xml(t.note ?? '')}</text>`
-        : ''
-      return `<rect class="tile" x="${x}" y="${top}" width="${w}" height="${layout.height}" rx="8"/>
-<text class="s" ${startText(x + pad, top + layout.labelY)} font-family="${FONT}" font-size="${labelSize}">${xml(fitText(t.k, labelSize, hasNote ? inner - noteW(t, labelSize) : inner))}</text>${note}
+  const tile = (t: Tile, i: number, y: number): string => {
+    const x = xs[i]!
+    const w = widths[i]!
+    const inner = Math.max(0, w - pad * 2)
+    const drawn =
+      t.clockMs !== undefined
+        ? clock(x + pad + clockWidth(t.clockMs, size), y + layout.figureY, size, t.clockMs, ` class="t" ${figure}`)
+        : `<text ${t.color ? `fill="${t.color}"` : 'class="t"'} ${startText(x + pad, y + layout.figureY)} ${figure}>${xml(fitText(t.v, size, inner / 1.08))}</text>`
+    // Squeezed, a tile drops its note before its label gives way.
+    const hasNote = Boolean(t.note) && inner - noteW(t, labelSize) >= textWidth(t.k, labelSize)
+    const note = hasNote
+      ? `<text ${t.noteColor ? `fill="${t.noteColor}"` : 'class="m"'} ${endText(x + w - pad, y + layout.labelY)} font-family="${FONT}" font-size="${labelSize}">${xml(t.note ?? '')}</text>`
+      : ''
+    return `<rect class="tile" x="${x}" y="${y}" width="${w}" height="${layout.height}" rx="8"/>
+<text class="s" ${startText(x + pad, y + layout.labelY)} font-family="${FONT}" font-size="${labelSize}">${xml(fitText(t.k, labelSize, hasNote ? inner - noteW(t, labelSize) : inner))}</text>${note}
 ${drawn}`
-    })
-    .join('')
+  }
+  return rows.map((r, ri) => r.map((t, i) => tile(t, i, top + ri * (layout.height + rowGap))).join('')).join('')
 }
 
 // The subagents' counts for the header's third row: finished runs and how many completed, the most at work at
-// once, and how many were at work on average over the time from the first one's start to the last one's end.
+// once, and how many agents were at work on average over the time from the first one's start to the last one's
+// end, the main session counted as one: 1.0 is no parallelism.
 type CrewStats = { finished: number; completed: number; peak: number; parallel: number }
 
 const crewStats = (list: readonly AgentRun[], at: number): CrewStats | null => {
@@ -903,7 +905,7 @@ const crewStats = (list: readonly AgentRun[], at: number): CrewStats | null => {
   // A run that ended as it started still ran.
   if (marks.length && !peak) peak = 1
   const span = end - start
-  return { finished, completed: finished - failed, peak, parallel: span > 0 ? work / span : marks.length ? 1 : 0 }
+  return { finished, completed: finished - failed, peak, parallel: 1 + (span > 0 ? work / span : 0) }
 }
 
 const HEADER_ROW_GAP = 6
@@ -944,7 +946,7 @@ const headerSvg = (W: number, title: string, t: ReturnType<typeof totals>, rate:
     W,
     headerHeight(title, crew),
     `${title ? `<text class="t" ${startText(0, 15)} font-family="${FONT}" font-size="14" font-weight="600">${xml(fitText(title, 14, W))}</text>` : ''}
-${rows.map((r, i) => tileRow(W, top + i * (HEADER_TILES.height + HEADER_ROW_GAP), r, HEADER_TILES)).join('')}`,
+${tileGrid(W, top, rows, HEADER_TILES, HEADER_ROW_GAP)}`,
   )
 }
 
@@ -1099,7 +1101,7 @@ const overviewOf = (list: readonly AgentRun[], at: number): Overview => {
 
 // The finished runs on one time axis: each timed run with the lane its bar is drawn in, so runs at the same
 // time stack. Lanes are filled first-fit; past MAX_LANES a bar goes to the lane that frees first.
-type Timeline = { start: number; span: number; bars: { a: AgentRun; lane: number }[]; lanes: number }
+type Timeline = { start: number; span: number; bars: { a: AgentRun; lane: number; end: number }[]; lanes: number }
 const MAX_LANES = 8
 
 const timelineOf = (list: readonly AgentRun[], at: number): Timeline => {
@@ -1115,7 +1117,7 @@ const timelineOf = (list: readonly AgentRun[], at: number): Timeline => {
     if (lane < 0 && laneEnd.length < MAX_LANES) lane = laneEnd.push(0) - 1
     if (lane < 0) lane = laneEnd.indexOf(Math.min(...laneEnd))
     laneEnd[lane] = endOf(a)
-    return { a, lane }
+    return { a, lane, end: endOf(a) }
   })
   return { start: bars.length ? start : 0, span: bars.length ? end - start : 0, bars, lanes: laneEnd.length }
 }
@@ -1132,10 +1134,10 @@ const timelineSvg = (W: number, o: Timeline): string => {
   const x = (t: number) => pad + (o.span ? ((t - o.start) / o.span) * inner : 0)
   const fills = new Map<string, string>()
   let outlines = ''
-  for (const { a, lane } of o.bars) {
+  for (const { a, lane, end } of o.bars) {
     const x0 = x(a.startedAt)
     // A pixel short of its end, so runs back to back in one lane stay apart.
-    const w = Math.max(3, x(Math.max(a.startedAt, a.endedAt ?? a.startedAt)) - x0 - 1)
+    const w = Math.max(3, x(end) - x0 - 1)
     const y = 6 + lane * (LANE_H + LANE_GAP)
     // A failed run is an outline: a role's own colour may be red too (critic).
     if (a.status === 'failed') outlines += `M${(x0 + 0.6).toFixed(1)} ${y + 0.6}h${Math.max(1, w - 1.2).toFixed(1)}v${LANE_H - 1.2}h-${Math.max(1, w - 1.2).toFixed(1)}z`
@@ -1163,14 +1165,15 @@ const activityText = (o: Timeline, width: number): string => {
   const blocks = ' ▁▂▃▄▅▆▇█'
   const counts = Array.from({ length: width }, (_, i) => {
     const t = o.start + ((i + 0.5) / width) * o.span
-    return o.bars.filter(({ a }) => a.startedAt <= t && (a.endedAt ?? a.startedAt) >= t).length
+    return o.bars.filter(({ a, end }) => a.startedAt <= t && end >= t).length
   })
   const top = Math.max(1, ...counts)
   return counts.map(c => blocks[c ? Math.max(1, Math.round((c / top) * 8)) : 0]).join('')
 }
 
-// "Longest agent · Most expensive agent: ", the words before a highlighted run's name.
-const highlightLabel = (h: Highlight): string => `${h.labels.join(' · ')}: `
+// One line per label a highlighted run earns, stacked over its row, so a run that stands out more than once
+// does not run one long line past the pane's edge.
+const highlightLines = (h: Highlight): string[] => h.labels.map(label => `${label}: `)
 
 // A strip of crabs, one per run, in rows that wrap at the pane's width: collapsed, every agent; under the
 // finished section, the finished runs not drawn as rows. Each costume is drawn once and placed again for
@@ -2414,7 +2417,7 @@ export const register: Register = (on, options) => {
       let room = TREE_CHARS - header.length - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
       const graph =
         timeline && timeline.bars.length
-          ? memo.get(`tl${JSON.stringify([W, timeline.bars.map(({ a, lane }) => [a.startedAt, a.endedAt, a.status, roleOf(a), lane])])}`, () => timelineSvg(W, timeline))
+          ? memo.get(`tl${JSON.stringify([W, timeline.bars.map(({ a, lane, end }) => [a.startedAt, end, a.status, roleOf(a), lane])])}`, () => timelineSvg(W, timeline))
           : ''
       // A graph that would take more than a third of what is left is not drawn: the rows come first.
       const hasGraph = graph.length > 0 && graph.length <= room / 3
@@ -2468,7 +2471,7 @@ export const register: Register = (on, options) => {
       const shownHighlights = overview ? overview.highlights.filter(hl => full.has(hl.a) || lite.has(hl.a)) : []
       const lines =
         1 + costLines.length + (isEmpty ? 1 : 0) + (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0) + (planned.length > 0 ? 1 : 0) + (hidden > 0 ? 1 : 0) +
-        shownHighlights.length
+        shownHighlights.reduce((n, hl) => n + hl.labels.length, 0)
       const dividers = (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0)
       const gridH =
         headerH +
@@ -2502,10 +2505,12 @@ export const register: Register = (on, options) => {
             )}
             {overview?.rows.map(a => row(a, s.isFinished))}
             {shownHighlights.map(hl => [
-              <Text key={`hl-${hl.a.id}`} wrap="truncate-end">
-                <Text dimColor>{highlightLabel(hl)}</Text>
-                <Text bold>{hl.a.description || hl.a.type}</Text>
-              </Text>,
+              ...highlightLines(hl).map((line, i) => (
+                <Text key={`hl-${hl.a.id}-${i}`} wrap="truncate-end">
+                  <Text dimColor>{line}</Text>
+                  <Text bold>{hl.a.description || hl.a.type}</Text>
+                </Text>
+              )),
               row(hl.a, s.isFinished),
             ])}
             {restStrip && <Svg key="strip-done" source={restStrip.source} alt={`${rest.length} ${s.agentsCount}: ${stripAlt(rest)}`} width={W} height={restStrip.height} />}
@@ -2609,10 +2614,12 @@ export const register: Register = (on, options) => {
             )}
             {overview?.rows.map(row)}
             {overview?.highlights.map(hl => [
-              <Text key={`hl-${hl.a.id}`} wrap="truncate-end">
-                <Text dimColor>{highlightLabel(hl)}</Text>
-                <Text bold>{hl.a.description || hl.a.type}</Text>
-              </Text>,
+              ...highlightLines(hl).map((line, i) => (
+                <Text key={`hl-${hl.a.id}-${i}`} wrap="truncate-end">
+                  <Text dimColor>{line}</Text>
+                  <Text bold>{hl.a.description || hl.a.type}</Text>
+                </Text>
+              )),
               row(hl.a),
             ])}
             {rest.length > 0 && (
