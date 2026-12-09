@@ -6,6 +6,9 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+### Fixed
+- **All sessions found no other session.** A stored copy now matches this project by its project root (the engine's, not the start event's folder), its path compared however it is written (slashes, a trailing separator, a Windows drive's case), and this session's copy records the root that way. When no other session of this project has been saved since 2.0, a note under the chart says so; copies saved before 2.0 name no folder and stay out. A read the store refused is no longer kept, so the next drawing reads again.
+
 ## [2.0.0] - 2026-12-09
 
 ### Breaking
