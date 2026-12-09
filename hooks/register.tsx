@@ -689,9 +689,9 @@ export const register: Register = (on, options) => {
     }
     sessionCwd = typeof e.cwd === 'string' ? e.cwd : ''
     otherSessions = null
-    // A panel with nothing on it yet starts as `startCollapsed` says; a resumed copy then sets its own.
-    if ((await read($, agents)).length === 0 && (await read($, root)) === null) {
-      await update($, panel, prev => ({ ...prev, isCompact: options.startCollapsed === 'on' }))
+    // A panel with nothing on it yet starts collapsed when `startCollapsed` says so, else as it is; a resumed copy then sets its own.
+    if (options.startCollapsed === 'on' && (await read($, agents)).length === 0 && (await read($, root)) === null) {
+      await update($, panel, prev => ({ ...prev, isCompact: true }))
     }
     await loadSnapshot($)
     try {
@@ -1494,7 +1494,7 @@ export const register: Register = (on, options) => {
       // Listed, the strip's runs follow it as one-line rows, each opening its thread, while the room lasts.
       const listRoom = room - (restStrip?.source.length ?? 0)
       const stripList = p.isStripList && showStrip && rest.length ? rest.slice(0, Math.max(0, Math.floor(listRoom / LITE_COST))) : []
-      const hidden = listed.length - full.size - lite.size + planned.length - shownPlanned.length + (!showStrip ? rest.length : p.isStripList ? rest.length - stripList.length : 0)
+      const hidden = listed.length - full.size - lite.size + planned.length - shownPlanned.length + (!showStrip ? rest.length : 0)
       // One line per agent past the budget: its title (opening its thread) and its state in words.
       const liteRow = (a: AgentRun) => (
         <Box key={`lite-${a.id}`} flexDirection="row" gap={1}>
