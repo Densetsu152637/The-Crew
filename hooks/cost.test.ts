@@ -35,11 +35,14 @@ const shows = async ($: Engine, text: RegExp) => {
 // 1M input, 1M output, 2M cache read and 1M cache write costs input + output + 2 × read + write.
 const TURN: Usage = { input_tokens: 1e6, output_tokens: 1e6, cache_read_input_tokens: 2e6, cache_creation_input_tokens: 1e6 }
 const PRICED: readonly (readonly [model: string, shown: string])[] = [
+  ['claude-fable-5-2', '$64.40'], // 8 + 40 + 2 × 0.20 + 16
+  ['claude-mythos-5-2', '$64.40'],
   ['claude-fable-5-1', '$80.50'], // 10 + 50 + 2 × 0.25 + 20
   ['claude-fable-5', '$82.00'], // 10 + 50 + 2 × 1 + 20
   ['claude-opus-5-5', '$32.40'], // 4 + 20 + 2 × 0.20 + 8
   ['claude-opus-5', '$41.00'], // 5 + 25 + 2 × 0.50 + 10
   ['claude-opus-4-8', '$41.00'],
+  ['claude-opus-4-7', '$41.00'],
   ['claude-sonnet-5-5', '$16.20'], // 2 + 10 + 2 × 0.10 + 4
   ['claude-sonnet-5', '$16.40'], // 2 + 10 + 2 × 0.20 + 4
   ['claude-sonnet-4-6', '$24.60'], // 3 + 15 + 2 × 0.30 + 6

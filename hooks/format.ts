@@ -145,6 +145,7 @@ export const runModel = (a: AgentRun): string => (a.effort ? `${modelName(a.mode
 // The engine reports tokens, not money, so the panel's cost is an estimate. It reports
 // one cache-write count with no split by lifetime; writes are priced at the 1-hour
 // rate (2x input), which is what Claude Code writes on a subscription.
+// Checked 2026-12-09 against Anthropic's published list prices (the claude-api skill's table of 2026-11-03).
 export type Price = [input: number, output: number, cacheRead: number, cacheWrite: number]
 
 export const PRICES: [RegExp, Price][] = [
