@@ -51,6 +51,18 @@ const crowd = async ($: Engine, count: number, done: number) => {
   }
 }
 
+// The runs the finished strip shows, read from its alt on every page: Next until there is none.
+type Ui = Awaited<ReturnType<typeof mount>>
+const stripRuns = async (ui: Ui): Promise<number> => {
+  let n = 0
+  for (;;) {
+    const alt = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt)).find(a => /^\d+ agents: Task /.test(a))
+    n += Number(/^(\d+) agents: /.exec(alt ?? '')?.[1] ?? 0)
+    if (!(await ui.find({ type: 'Button', key: 'strip-pages-next' }))) return n
+    await ui.press({ key: 'strip-pages-next' })
+  }
+}
+
 const mount = ($: Engine) => $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
 
 test('size: a session with many subagents stays within the tree bound and lists every agent', async ($, on) => {
@@ -64,23 +76,22 @@ test('size: a session with many subagents stays within the tree bound and lists 
   expect(alts).toContain('Task 39: a description of the work as long as the workflow writes them: Opus 5.5, running')
   // Every agent is shown: running and highlighted runs as rows (each opening its thread), the rest in the finished strip.
   const rows = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('view-')).length
-  const strip = Number(/^(\d+) agents: /.exec(alts.find(alt => /^\d+ agents: Task /.test(alt)) ?? '')?.[1] ?? 0)
-  expect(rows + strip).toBe(40)
+  expect(rows + (await stripRuns(ui))).toBe(40)
   // The usage chart counts every agent at work at once, past any lane limit: all 40 started together.
   expect(alts).toContain('Subagent usage, Day: 40 agents, max 40')
   await ui.unmount()
 })
 
 // 200 spawns and 190 turn ends take several seconds on a slow machine, near the kit's 5 s default.
-test('size: a long session\'s finished runs fit one strip within the tree bound', { timeoutMs: 30_000 } as never, async ($, on) => {
+test('size: a long session\'s finished runs are all on the strip\'s pages, within the tree bound', { timeoutMs: 30_000 } as never, async ($, on) => {
   await session($, on)
   await crowd($, 200, 190)
   const ui = await mount($)
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   const rows = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('view-')).length
-  const strip = Number(/^(\d+) agents: /.exec(alts.find(alt => /^\d+ agents: Task /.test(alt)) ?? '')?.[1] ?? 0)
-  expect(rows + strip).toBe(200)
+  expect(alts.some(alt => /^\d+ agents: Task /.test(alt))).toBe(true)
+  expect(rows + (await stripRuns(ui))).toBe(200)
   expect(await ui.find({ type: 'Text', text: /more not shown/ })).toBeUndefined()
   await ui.unmount()
 })

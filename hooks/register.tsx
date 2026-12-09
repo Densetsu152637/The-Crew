@@ -14,7 +14,7 @@ import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plann
 import type { Planned, ProgressInput } from './flow.ts'
 import { USAGE_COLS, axisLabel, legendLines, usageHeight, usageOf, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure } from './usage.ts'
 import type { UsageChart, UsageWindow, UsageMetric } from './usage.ts'
-import { stripAlt, stripIcon, stripSvg } from './strip.ts'
+import { stripAlt, stripIcon, stripPages, stripSvg } from './strip.ts'
 
 // the-crew: a fork of johnnyvizz's savvy-progress (MIT) that adds the main
 // session's own row and a costume per workflow profile. Every namespace below
@@ -37,6 +37,10 @@ const TOOL = 'mcp__the-crew__progress'
 const STEP_TOOL = 'mcp__the-crew__step'
 const COMMAND = 'crew'
 const PANE = 'crew-agents'
+// The usage chart's controls: its window and paging, its metric, its scope, a row each.
+const USAGE_CONTROL_ROWS = 3
+// What a strip's page controls add to the tree, at most: kept out of the room the page itself takes.
+const PAGER_COST = 800
 // A finished run reused (resumed by a message, a turn started in its loop) is running
 // again: its totals stay, and the time it sat finished is left out of its elapsed time.
 const reactivated = (a: AgentRun, at: number): AgentRun =>
@@ -693,6 +697,8 @@ export const register: Register = (on, options) => {
     if (options.startCollapsed === 'on' && (await read($, agents)).length === 0 && (await read($, root)) === null) {
       await update($, panel, prev => ({ ...prev, isCompact: true }))
     }
+    // A new session's strips open on their first page.
+    await update($, panel, prev => (prev.stripPage ? { ...prev, stripPage: 0 } : prev))
     await loadSnapshot($)
     try {
       await promoteSession($)
@@ -1212,7 +1218,7 @@ export const register: Register = (on, options) => {
         key="compact"
         label={p.isCompact ? s.expand : s.collapse}
         plain
-        onPress={() => update($, panel, prev => ({ ...prev, isCompact: !prev.isCompact }))}
+        onPress={() => update($, panel, prev => ({ ...prev, isCompact: !prev.isCompact, stripPage: 0 }))}
       />
     )
     const toggleCost = (
@@ -1251,40 +1257,58 @@ export const register: Register = (on, options) => {
     const hasEarlier = usageMode !== 'total' && usageAt - (usageBack + 1) * USAGE_COLS[usageMode][0] > firstStart
     const usageControls =
       showChart && finished.length > 0 ? (
-        <Box key="usage-controls" flexDirection="row" gap={2}>
-          {(['day', 'week', 'total'] as const).map(m => (
-            <Button
-              key={`usage-${m}`}
-              label={m === usageMode ? `[${s[m]}]` : s[m]}
-              plain
-              onPress={() => update($, panel, prev => ({ ...prev, usage: m, usageBack: 0 }))}
-            />
-          ))}
-          {hasEarlier && (
-            <Button key="usage-earlier" label={s.earlier} plain onPress={() => update($, panel, prev => ({ ...prev, usageBack: (prev.usageBack ?? 0) + 1 }))} />
-          )}
-          {usageBack > 0 && (
-            <Button key="usage-later" label={s.later} plain onPress={() => update($, panel, prev => ({ ...prev, usageBack: Math.max(0, (prev.usageBack ?? 0) - 1) }))} />
-          )}
-          {(['agents', 'cost', 'tokens'] as const).map(m => (
-            <Button
-              key={`usage-metric-${m}`}
-              label={m === usageMetric ? `[${s[`${m}Metric` as const]}]` : s[`${m}Metric` as const]}
-              plain
-              onPress={() => update($, panel, prev => ({ ...prev, usageMetric: m }))}
-            />
-          ))}
-          {(['session', 'all'] as const).map(sc => (
-            <Button
-              key={`usage-scope-${sc}`}
-              label={(p.usageScope ?? 'session') === sc ? `[${sc === 'all' ? s.allSessions : s.thisSession}]` : sc === 'all' ? s.allSessions : s.thisSession}
-              plain
-              onPress={() => {
-                otherSessions = null
-                return update($, panel, prev => ({ ...prev, usageScope: sc, usageBack: 0 }))
-              }}
-            />
-          ))}
+        <Box key="usage-controls" flexDirection="column">
+          <Box key="usage-window" flexDirection="row" gap={2}>
+            {(['day', 'week', 'total'] as const).map(m => (
+              <Button
+                key={`usage-${m}`}
+                label={m === usageMode ? `[${s[m]}]` : s[m]}
+                plain
+                onPress={() => update($, panel, prev => ({ ...prev, usage: m, usageBack: 0 }))}
+              />
+            ))}
+            {hasEarlier && (
+              <Button key="usage-earlier" label={s.earlier} plain onPress={() => update($, panel, prev => ({ ...prev, usageBack: (prev.usageBack ?? 0) + 1 }))} />
+            )}
+            {usageBack > 0 && (
+              <Button key="usage-later" label={s.later} plain onPress={() => update($, panel, prev => ({ ...prev, usageBack: Math.max(0, (prev.usageBack ?? 0) - 1) }))} />
+            )}
+          </Box>
+          <Box key="usage-metrics" flexDirection="row" gap={2}>
+            {(['agents', 'cost', 'tokens'] as const).map(m => (
+              <Button
+                key={`usage-metric-${m}`}
+                label={m === usageMetric ? `[${s[`${m}Metric` as const]}]` : s[`${m}Metric` as const]}
+                plain
+                onPress={() => update($, panel, prev => ({ ...prev, usageMetric: m }))}
+              />
+            ))}
+          </Box>
+          <Box key="usage-scopes" flexDirection="row" gap={2}>
+            {(['session', 'all'] as const).map(sc => (
+              <Button
+                key={`usage-scope-${sc}`}
+                label={(p.usageScope ?? 'session') === sc ? `[${sc === 'all' ? s.allSessions : s.thisSession}]` : sc === 'all' ? s.allSessions : s.thisSession}
+                plain
+                onPress={() => {
+                  otherSessions = null
+                  return update($, panel, prev => ({ ...prev, usageScope: sc, usageBack: 0 }))
+                }}
+              />
+            ))}
+          </Box>
+        </Box>
+      ) : null
+    // Under a strip (or its list) that pages: back and on a page, and which runs this one holds, as "41–80 of 312".
+    // The page shown is the one asked for, clamped to the pages there are now.
+    const pager = (key: string, page: number, pages: number, from: number, shown: number, total: number) =>
+      pages > 1 ? (
+        <Box key={key} flexDirection="row" gap={2}>
+          {page > 0 && <Button key={`${key}-prev`} label={s.previous} plain onPress={() => update($, panel, prev => ({ ...prev, stripPage: page - 1 }))} />}
+          <Text key={`${key}-at`} dimColor wrap="truncate-end">
+            {`${from + 1}–${from + shown} ${s.ofWord} ${total}`}
+          </Text>
+          {page < pages - 1 && <Button key={`${key}-next`} label={s.next} plain onPress={() => update($, panel, prev => ({ ...prev, stripPage: page + 1 }))} />}
         </Box>
       ) : null
     // Under the chart in All sessions: runs folded out of stored copies have no span to chart.
@@ -1437,15 +1461,23 @@ export const register: Register = (on, options) => {
         // Every agent, the main session first, then the subagents in the order they started; planned tasks dim at the end.
         const runs = [...(main ? [main] : []), ...byStart(list)]
         const icons = [...runs.map(stripIcon), ...planned.map(pl => ({ k: Object.hasOwn(COSTUMES, pl.role) ? pl.role : 'other', c: colorOf(pl.role || 'other'), status: 'planned', dim: true }))]
-        const drawn = memo.get(`sc${JSON.stringify([W, icons])}`, () => JSON.stringify(stripSvg(W, icons, TREE_CHARS - header.length - 4000)))
-        const { source, height } = JSON.parse(drawn) as { source: string; height: number }
-        const strip = <Svg key="strip" source={source} alt={`${runs.length} ${s.agentsCount}: ${stripAlt(runs)}`} width={W} height={height} />
+        // Past what one strip holds, the strip pages; the main session, first, is always on the first page.
+        const compactRoom = TREE_CHARS - header.length - 4000 - PAGER_COST
+        const key = JSON.stringify([W, compactRoom, icons])
+        const starts = JSON.parse(memo.get(`scp${key}`, () => JSON.stringify(stripPages(W, icons, compactRoom)))) as number[]
+        const page = Math.min(p.stripPage ?? 0, starts.length - 1)
+        const from = starts[page] ?? 0
+        const drawn = memo.get(`sc${page}:${key}`, () => JSON.stringify(stripSvg(W, icons.slice(from), compactRoom)))
+        const { source, height, shown } = JSON.parse(drawn) as { source: string; height: number; shown: number }
+        const pageRuns = runs.slice(from, from + shown)
+        const strip = <Svg key="strip" source={source} alt={`${pageRuns.length} ${s.agentsCount}: ${stripAlt(pageRuns)}`} width={W} height={height} />
         return (
           <Box flexDirection="column">
             <Svg source={header} alt={title ? `${title}: ${summary}` : summary} width={W} height={headerH} />
             {controls}
             {costLines}
             {strip}
+            {pager('strip-pages', page, starts.length, from, shown, icons.length)}
           </Box>
         )
       }
@@ -1488,12 +1520,27 @@ export const register: Register = (on, options) => {
         room -= cost
         shownPlanned.push(pl)
       }
-      const restStrip = rest.length && showStrip
-        ? JSON.parse(memo.get(`sf${JSON.stringify([W, room, rest.map(stripIcon)])}`, () => JSON.stringify(stripSvg(W, rest.map(stripIcon), room)))) as { source: string; height: number; shown: number }
+      // The runs not drawn as rows: a strip of crabs, or listed, one-line rows each opening its thread, in place
+      // of the strip. Either pages past what the room left holds, so every run is on one page.
+      const pageRoom = room - PAGER_COST
+      const isListed = Boolean(p.isStripList) && showStrip && rest.length > 0
+      const restIcons = showStrip && !isListed ? rest.map(stripIcon) : []
+      const restKey = JSON.stringify([W, pageRoom, restIcons])
+      const perList = Math.max(1, Math.floor(pageRoom / LITE_COST))
+      const restStarts: number[] = isListed
+        ? Array.from({ length: Math.ceil(rest.length / perList) }, (_, i) => i * perList)
+        : restIcons.length
+          ? (JSON.parse(memo.get(`sfp${restKey}`, () => JSON.stringify(stripPages(W, restIcons, pageRoom)))) as number[])
+          : [0]
+      const restPage = Math.min(p.stripPage ?? 0, restStarts.length - 1)
+      const restFrom = restStarts[restPage] ?? 0
+      const restStrip = restIcons.length
+        ? (JSON.parse(memo.get(`sf${restPage}:${restKey}`, () => JSON.stringify(stripSvg(W, restIcons.slice(restFrom), pageRoom)))) as { source: string; height: number; shown: number })
         : null
-      // Listed, the strip's runs follow it as one-line rows, each opening its thread, while the room lasts.
-      const listRoom = room - (restStrip?.source.length ?? 0)
-      const stripList = p.isStripList && showStrip && rest.length ? rest.slice(0, Math.max(0, Math.floor(listRoom / LITE_COST))) : []
+      const restShown = isListed ? Math.min(perList, rest.length - restFrom) : (restStrip?.shown ?? 0)
+      const stripRuns = rest.slice(restFrom, restFrom + restShown)
+      const stripList = isListed ? stripRuns : []
+      const restPager = showStrip && rest.length > 0 ? pager('strip-pages', restPage, restStarts.length, restFrom, restShown, rest.length) : null
       const hidden = listed.length - full.size - lite.size + planned.length - shownPlanned.length + (!showStrip ? rest.length : 0)
       // One line per agent past the budget: its title (opening its thread) and its state in words.
       const liteRow = (a: AgentRun) => (
@@ -1520,6 +1567,7 @@ export const register: Register = (on, options) => {
         1 + costLines.length + (isEmpty ? 1 : 0) + (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0) + (planned.length > 0 ? 1 : 0) + (hidden > 0 ? 1 : 0) +
         shownHighlights.reduce((n, hl) => n + hl.labels.length, 0) +
         (rest.length && showStrip ? 1 : 0) +
+        (restPager ? 1 : 0) +
         stripList.length
       const dividers = (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0)
       const gridH =
@@ -1529,7 +1577,7 @@ export const register: Register = (on, options) => {
         shownPlanned.length * 46 +
         dividers * 9 +
         (restStrip?.height ?? 0) +
-        (hasGraph && usage ? (1 + legendLines(usage, W) + (usageNote ? 1 : 0)) * LINE_H : 0) +
+        (hasGraph && usage ? (USAGE_CONTROL_ROWS + legendLines(usage, W) + (usageNote ? 1 : 0)) * LINE_H : 0) +
         (hasGraph ? usageHeight : 0)
       lastDrawn = { gridH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
       return (
@@ -1572,16 +1620,17 @@ export const register: Register = (on, options) => {
               )),
               row(hl.a, s.isFinished),
             ])}
-            {restStrip && <Svg key="strip-done" source={restStrip.source} alt={`${rest.length} ${s.agentsCount}: ${stripAlt(rest)}`} width={W} height={restStrip.height} />}
+            {restStrip && <Svg key="strip-done" source={restStrip.source} alt={`${stripRuns.length} ${s.agentsCount}: ${stripAlt(stripRuns)}`} width={W} height={restStrip.height} />}
             {rest.length > 0 && showStrip && (
               <Button
                 key="strip-list"
                 label={`${p.isStripList ? '▾' : '▸'} ${s.listWord}`}
                 plain
-                onPress={() => update($, panel, prev => ({ ...prev, isStripList: !prev.isStripList }))}
+                onPress={() => update($, panel, prev => ({ ...prev, isStripList: !prev.isStripList, stripPage: 0 }))}
               />
             )}
             {stripList.map(liteRow)}
+            {restPager}
             {planned.length > 0 && section('h-plan', `${s.planned} · ${planned.length}`)}
             {shownPlanned.map(pl => (
               <Svg key={`plan-${pl.n}`} source={plannedDrawing(pl)} alt={`${pl.n}. ${pl.title}: ${s.isPlanned}`} width={W} height={46} />

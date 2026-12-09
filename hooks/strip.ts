@@ -4,14 +4,13 @@
 import type { AgentRun } from '../types'
 import { colorOf } from './crabs.ts'
 import { clip, costumeOf, fmtTokens, FONT, isFolded, roleOf, statusWord, xml } from './format.ts'
-import { GRID_TILE, endText, rowCrab, startText, svg } from './draw.ts'
+import { GRID_TILE, endText, rowCrab, svg } from './draw.ts'
 
 // A strip of crabs, one per run, in rows that wrap at the pane's width: collapsed, every agent; under the
 // finished section, the finished runs not drawn as rows. Each costume is drawn once and placed again for
 // every run that wears it, so a long session's strip stays small. A running crab has a pulsing mark, a failed
-// one a red one; a folded row carries how many it stands for. Past `room` (characters of the tree) or the
-// tallest drawing the engine takes, the rest are counted at the end.
-// `title` is what a pointer over the crab shows: the run's name and state.
+// one a red one; a folded row carries how many it stands for. A strip holds as many crabs as `room` (characters
+// of the tree) and the tallest drawing the engine takes allow; the rest go on further pages (`stripPages`).
 export type StripIcon = { k: string; c: string; status: string; count?: number; dim?: boolean; title?: string }
 export const STRIP_CELL = 36
 export const STRIP_ROW = 32
@@ -27,21 +26,45 @@ export const stripIcon = (a: AgentRun): StripIcon => ({
   ...(isFolded(a) ? { count: a.folded } : {}),
 })
 
-export const stripSvg = (W: number, icons: StripIcon[], room: number): { source: string; height: number; shown: number } => {
-  const perRow = Math.max(1, Math.floor((W + STRIP_CELL - 33) / STRIP_CELL))
-  // Every costume the strip could need is costed up front, then crabs are placed while the rest of the room lasts,
-  // one cell kept for the "+N" and the drawing no taller than the engine takes.
-  const kindOf = (ic: StripIcon) => `${ic.k}${ic.dim ? '-d' : ''}`
-  const def = (id: string) => `<g id="k-${id}">${rowCrab(0, 0, id.replace(/-d$/, ''), id.endsWith('-d'))}</g>`
-  let left = room - [...new Set(icons.map(kindOf))].reduce((n, id) => n + def(id).length, 0) - 400
-  const cellsMax = Math.floor(GRID_TILE / STRIP_ROW) * perRow
+const perRowOf = (W: number): number => Math.max(1, Math.floor((W + STRIP_CELL - 33) / STRIP_CELL))
+const kindOf = (ic: StripIcon): string => `${ic.k}${ic.dim ? '-d' : ''}`
+const defs = new Map<string, string>()
+const def = (id: string): string => {
+  let d = defs.get(id)
+  if (d === undefined) defs.set(id, (d = `<g id="k-${id}">${rowCrab(0, 0, id.replace(/-d$/, ''), id.endsWith('-d'))}</g>`))
+  return d
+}
+
+// How many of `icons`, from the first, one strip holds: crabs are placed while the room lasts, each costume's
+// drawing costed with the first crab that wears it, and the drawing no taller than the engine takes. At least one.
+export const stripFit = (W: number, icons: readonly StripIcon[], room: number): number => {
+  let left = room - 400
+  const cellsMax = Math.floor(GRID_TILE / STRIP_ROW) * perRowOf(W)
+  const kinds = new Set<string>()
   let fit = 0
-  while (fit < icons.length && fit < cellsMax - 1 && left - iconChars(icons[fit]!) >= 0) left -= iconChars(icons[fit++]!)
-  // The cell kept for "+N" takes the last crab when it is the only one left and fits.
-  if (fit === icons.length - 1 && fit < cellsMax && left - iconChars(icons[fit]!) >= 0) fit = icons.length
-  const shown = icons.slice(0, Math.max(1, fit))
-  const more = icons.length - shown.length
-  const cells = shown.length + (more ? 1 : 0)
+  while (fit < icons.length && fit < cellsMax) {
+    const ic = icons[fit]!
+    const cost = iconChars(ic) + (kinds.has(kindOf(ic)) ? 0 : def(kindOf(ic)).length)
+    if (left - cost < 0) break
+    left -= cost
+    kinds.add(kindOf(ic))
+    fit++
+  }
+  return Math.min(icons.length, Math.max(1, fit))
+}
+
+// Where each page of a strip starts: every page holds what `stripFit` lets it, so every crab is on one page.
+export const stripPages = (W: number, icons: readonly StripIcon[], room: number): number[] => {
+  const starts: number[] = []
+  for (let at = 0; at < icons.length; at += stripFit(W, icons.slice(at), room)) starts.push(at)
+  return starts.length ? starts : [0]
+}
+
+// The strip of `icons` from the first: as many as `stripFit` holds; `shown` says how many.
+export const stripSvg = (W: number, icons: readonly StripIcon[], room: number): { source: string; height: number; shown: number } => {
+  const perRow = perRowOf(W)
+  const shown = icons.slice(0, stripFit(W, icons, room))
+  const cells = shown.length
   const height = Math.max(1, Math.ceil(cells / perRow)) * STRIP_ROW
   const defs = [...new Set(shown.map(kindOf))].map(def).join('')
   const at = (i: number) => [(i % perRow) * STRIP_CELL, Math.floor(i / perRow) * STRIP_ROW] as const
@@ -59,9 +82,7 @@ export const stripSvg = (W: number, icons: StripIcon[], room: number): { source:
       return `${ic.title ? `<use ${use}><title>${xml(ic.title)}</title></use>` : `<use ${use}/>`}${mark}${count}`
     })
     .join('')
-  const [mx, my] = at(shown.length)
-  const tail = more ? `<text class="s" ${startText(mx + 2, my + 21)} font-family="${FONT}" font-size="12">+${more}</text>` : ''
-  return { source: svg(W, height, `<defs>${defs}</defs>${body}${tail}`), height, shown: shown.length }
+  return { source: svg(W, height, `<defs>${defs}</defs>${body}`), height, shown: shown.length }
 }
 
 // The runs a strip shows, in words: "Build it: finished; Check docs: failed".
