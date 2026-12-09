@@ -254,11 +254,13 @@ export const fmtTokens = (n: number): string => {
   return `${n}`
 }
 
-// Tokens per second, one decimal: "0.0 tok/s", "42.0 tok/s", "1.2k tok/s"; `unit: false` leaves the unit to a label.
-export const fmtRate = (n: number, unit = true): string => {
+// Tokens per second; `unit: false` leaves the unit to a label. Past 999, "1.2k".
+// Tokens/s reads whole, rounded to the nearest ("83 tok/s"); `decimals: 1` is for the average ("83.4").
+export const fmtRate = (n: number, unit = true, decimals: 0 | 1 = 0): string => {
   const v = Number.isFinite(n) && n > 0 ? n : 0
-  // Chosen after rounding: 999.96 reads "1.0k", not "1000.0".
-  const num = Number(v.toFixed(1)) >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : v.toFixed(1)
+  const shown = decimals ? v.toFixed(1) : String(Math.round(v))
+  // Chosen after rounding: 999.6 reads "1.0k", not "1000".
+  const num = Number(shown) >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : shown
   return unit ? `${num} tok/s` : num
 }
 

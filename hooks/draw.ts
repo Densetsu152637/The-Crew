@@ -251,7 +251,7 @@ export const headerRows = (t: ReturnType<typeof totals>, rate: number, avg: numb
     [
       { k: s.time, v: fmtTime(t.time), ...(ticks ? { clockMs: t.time } : {}) },
       { k: s.rate, v: fmtRate(rate, false) },
-      { k: s.avgRate, v: fmtRate(avg, false) },
+      { k: s.avgRate, v: fmtRate(avg, false, 1) },
     ],
     ...(crew
       ? [

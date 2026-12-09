@@ -62,7 +62,7 @@ test('root: model, effort, context, estimated cost and time of the main loop', a
   const ui = await terminal($)
   expect(await ui.find({ type: 'Text', text: /root · Opus 5\.5 · high/ })).toBeDefined()
   // Context is the request's input side, 200K of the 1M window; cost (10K × 4 + 5K × 20 + 190K × 0.20) / 1M = 0.178; 5K out over the 60 s window is 83 tok/s.
-  expect(await ui.find({ type: 'Text', text: /ctx 20% · 200\.00k ≈\$0\.18 · 83\.\d tok\/s 1:05/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /ctx 20% · 200\.00k ≈\$0\.18 · 83 tok\/s 1:05/ })).toBeDefined()
 })
 
 test('root: the totals keep input and output tokens apart', async ($, on) => {
@@ -71,7 +71,7 @@ test('root: the totals keep input and output tokens apart', async ($, on) => {
   const ui = await terminal($)
   // Input is the prompt side with cache reads (10K + 190K); output is the 5K written.
   expect(await ui.find({ type: 'Text', text: /^Cost ≈\$0\.18 · Input 200\.00k · Output 5\.00k$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^Time 1:05 · Tokens\/s 83\.\d · / })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Time 1:05 · Tokens\/s 83 · / })).toBeDefined()
 })
 
 test('root: billions of tokens read as B, not thousands of M', async ($, on) => {
