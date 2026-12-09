@@ -675,6 +675,7 @@ const PANE_CLASSES: [cls: string, prop: string, light: string, dark: string][] =
   ['m', 'fill', '#9a9a96', '#7d7d79'],
   ['k', 'fill', '#ecebe8', '#2c2c2b'],
   ['ln', 'stroke', '#e4e4e1', '#333331'],
+  ['yl', 'stroke', '#8a8a86', '#8f8f8b'],
   ['tile', 'fill', '#f4f3f0', '#262625'],
 ]
 const paneCss = (body: string): string => {
@@ -1180,12 +1181,62 @@ const axisLabel = (ms: number, mode: UsageWindow, isDated = false): string => {
 
 const usageHeight = USAGE_H + 20
 
+// The count axis: dashed lines across the chart, over its bars, at round counts (a step of 1, 2 or 5 times a
+// power of ten, at most four lines), each labelled in the gutter at the left, and 0 at the base.
+const countAxis = (u: UsageChart, x0: number, x1: number): string => {
+  if (!u.max) return ''
+  let step = 1
+  for (let k = 1; u.max / step > 4; k++) step = [1, 2, 5][k % 3]! * 10 ** Math.floor(k / 3)
+  const unit = (USAGE_H - 4) / u.max
+  const label = (v: number, y: number) => `<text class="s" ${endText(x0 - 4, y + 3.5)} font-family="${FONT}" font-size="10" font-variant-numeric="tabular-nums">${v}</text>`
+  let out = label(0, USAGE_H + 2)
+  for (let v = step; v <= u.max; v += step) {
+    const y = (USAGE_H + 2 - v * unit).toFixed(1)
+    out += `<line class="yl" x1="${x0}" y1="${y}" x2="${x1}" y2="${y}" stroke-width="1" stroke-dasharray="3 3" opacity=".75"/>${label(v, Number(y))}`
+  }
+  return out
+}
+
+// The axis's markers: in a day every three hours on the clock, in a week each midnight, over the total eight
+// evenly spaced, the last at the window's end. Each carries its label and how the label sits on it.
+type Marker = { t: number; label: string; anchor: 'start' | 'middle' | 'end' }
+const TOTAL_MARKERS = 8
+
+const markersOf = (u: UsageChart, isNow: boolean): Marker[] => {
+  const out: Marker[] = []
+  if (u.mode === 'total') {
+    const span = u.end - u.start
+    for (let i = 0; i < TOTAL_MARKERS; i++) {
+      const t = u.start + (i * span) / (TOTAL_MARKERS - 1)
+      const d = new Date(t)
+      const clockTime = `${two(d.getHours())}:${two(d.getMinutes())}`
+      // Short spans by the clock, a few days by weekday and clock, longer ones by weekday and date.
+      const label = span <= DAY_MS ? clockTime : span < 4 * DAY_MS ? `${WEEKDAYS[d.getDay()]} ${clockTime}` : `${WEEKDAYS[d.getDay()]} ${d.getDate()}`
+      const isLast = i === TOTAL_MARKERS - 1
+      out.push({ t, label: isLast && isNow ? tr().now : label, anchor: i === 0 ? 'start' : isLast ? 'end' : 'middle' })
+    }
+    return out
+  }
+  const d = new Date(u.start)
+  if (u.mode === 'day') {
+    d.setMinutes(0, 0, 0)
+    while (d.getTime() <= u.start || d.getHours() % 3) d.setHours(d.getHours() + 1)
+    for (; d.getTime() <= u.end; d.setHours(d.getHours() + 3)) out.push({ t: d.getTime(), label: `${two(d.getHours())}:00`, anchor: 'middle' })
+  } else {
+    d.setHours(24, 0, 0, 0)
+    for (; d.getTime() <= u.end; d.setDate(d.getDate() + 1)) out.push({ t: d.getTime(), label: `${WEEKDAYS[d.getDay()]} ${d.getDate()}`, anchor: 'middle' })
+  }
+  return out
+}
+
 // The stacked columns, one path per type; the tallest stack's count at the top left as the chart's scale (a column
 // counts every run at work at any moment of it, so it can exceed the exact peak in the header), the window's ends
 // on the axis.
 const usageSvg = (W: number, u: UsageChart, isNow: boolean): string => {
   const pad = 2
-  const inner = W - 2 * pad
+  // A gutter at the left for the count axis's labels.
+  const left = 24
+  const inner = W - left - pad
   const cw = inner / u.cols
   const gap = cw > 3 ? 1 : 0
   const unit = u.max ? (USAGE_H - 4) / u.max : 0
@@ -1200,7 +1251,7 @@ const usageSvg = (W: number, u: UsageChart, isNow: boolean): string => {
       const close = (to: number) => {
         if (from < 0) return
         const w = (to - from) * cw - gap
-        d += `M${(pad + from * cw).toFixed(1)} ${at[0].toFixed(1)}h${w.toFixed(1)}v${at[1].toFixed(1)}h-${w.toFixed(1)}z`
+        d += `M${(left + from * cw).toFixed(1)} ${at[0].toFixed(1)}h${w.toFixed(1)}v${at[1].toFixed(1)}h-${w.toFixed(1)}z`
         from = -1
       }
       for (let c = 0; c < u.cols; c++) {
@@ -1224,13 +1275,31 @@ const usageSvg = (W: number, u: UsageChart, isNow: boolean): string => {
     .join('')
   const axisY = USAGE_H + 16
   const s = tr()
+  const x = (t: number) => left + ((t - u.start) / (u.end - u.start)) * inner
+  // Each marker is a faint line through the chart, behind its bars, and a tick under it. A day or a week also
+  // labels its end at the right ("now", or the dated end of a paged window); a label that would overlap the one
+  // before it, or the end's, is left out, its marker kept.
+  const markers = markersOf(u, isNow)
+  const ends = u.mode === 'total' ? '' : isNow ? s.now : axisLabel(u.end, u.mode, true)
+  const endLeft = ends ? W - pad - textWidth(ends, 10) - 6 : W
+  let right = -Infinity
+  const labels: string[] = []
+  for (const m of markers) {
+    const w = textWidth(m.label, 10)
+    const mx = Math.min(W - pad, Math.max(left, x(m.t)))
+    const from = m.anchor === 'start' ? mx : m.anchor === 'end' ? mx - w : mx - w / 2
+    if (from < right + 6 || (m.anchor !== 'end' && from + w > endLeft) || from < 0 || from + w > W) continue
+    right = from + w
+    const at = m.anchor === 'start' ? startText(mx, axisY) : m.anchor === 'end' ? endText(mx, axisY) : `x="${mx.toFixed(1)}" y="${axisY}" text-anchor="middle"`
+    labels.push(`<text class="m" ${at} font-family="${FONT}" font-size="10">${xml(m.label)}</text>`)
+  }
+  const lines = markers.map(m => `<line class="ln" x1="${x(m.t).toFixed(1)}" y1="2" x2="${x(m.t).toFixed(1)}" y2="${USAGE_H + 7}"/>`).join('')
   return svg(
     W,
     usageHeight,
-    `<rect class="tile" x="0" y="0" width="${W}" height="${USAGE_H + 4}" rx="4"/>${paths}
-<text class="m" ${startText(pad + 2, 11)} font-family="${FONT}" font-size="10">${u.max ? `${s.maxWord} ${u.max}` : ''}</text>
-<text class="m" ${startText(pad, axisY)} font-family="${FONT}" font-size="10">${xml(axisLabel(u.start, u.mode, !isNow))}</text>
-<text class="m" ${endText(W - pad, axisY)} font-family="${FONT}" font-size="10">${xml(isNow ? s.now : axisLabel(u.end, u.mode, true))}</text>`,
+    `<rect class="tile" x="0" y="0" width="${W}" height="${USAGE_H + 4}" rx="4"/>${lines}${paths}
+${countAxis(u, left, W - pad)}
+${labels.join('')}${ends ? `<text class="m" ${endText(W - pad, axisY)} font-family="${FONT}" font-size="10">${xml(ends)}</text>` : ''}`,
   )
 }
 

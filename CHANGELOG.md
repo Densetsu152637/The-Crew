@@ -6,6 +6,11 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-09
+
+### Changed
+- **Usage chart axes.** The time axis has markers: every three hours on the clock in a day (`03:00`, `06:00`, …), each midnight in a week (`Mon 19`), and eight evenly spaced over the total, the last reading `now`. Each marker is a faint line through the chart with its label below; a label that would overlap another is left out. The count axis has dashed lines across the chart at round steps (1, 2 or 5 times a power of ten, at most four), labelled in a gutter at the left with `0` at the base, in place of the `max N` label.
+
 ## [1.9.0] - 2026-12-09
 
 ### Changed

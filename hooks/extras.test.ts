@@ -230,9 +230,9 @@ test('extras: a day paged back shows the run it held, names its day, and pages f
   expect(await label('usage-earlier')).toBe('‹ Earlier')
   await ui.press({ key: 'usage-earlier' })
   expect(String((await svg())?.props.alt)).toBe('Subagent usage, Day: 1 agents, max 1')
-  // Both ends name their day: a weekday, a date and a time.
+  // Its end names its day: a weekday, a date and a time; the markers between are on the hour.
   const source = String((await svg())?.props.source)
-  expect(source.match(/>(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2} \d\d:\d\d</g)).toHaveLength(2)
+  expect(source.match(/>(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2} \d\d:\d\d</g)).toHaveLength(1)
   expect(await label('usage-earlier')).toBeUndefined()
   expect(await label('usage-later')).toBe('Later ›')
   await ui.press({ key: 'usage-later' })
@@ -267,5 +267,42 @@ test('extras: a chart of many types and a wide pane is drawn coarser, not left o
   expect(chart).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'usage-total' })).toBeDefined()
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(100_000)
+  await ui.unmount()
+})
+
+test('extras: the usage axis marks every three hours in a day, each midnight in a week and eight points in total', async ($, on) => {
+  const clock = await session($, on)
+  await sub($, 100)
+  await clock.advance(90_000)
+  await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const source = async () => String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Subagent usage'))?.props.source)
+  const markers = (src: string) => (src.match(/<line class="ln" /g) ?? []).length
+  // 24 hours at three-hour steps on the clock: eight, labelled on the hour.
+  const day = await source()
+  expect(markers(day)).toBe(8)
+  for (const label of day.match(/>(\d\d):(\d\d)</g) ?? []) expect(label).toMatch(/^>\d\d:00<$/)
+  expect((day.match(/>(\d\d):00</g) ?? []).length).toBeGreaterThanOrEqual(5)
+  await ui.press({ key: 'usage-week' })
+  // Seven midnights in seven days, each named by its weekday and date.
+  const week = await source()
+  expect(markers(week)).toBe(7)
+  expect((week.match(/>(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2}</g) ?? []).length).toBeGreaterThanOrEqual(4)
+  await ui.press({ key: 'usage-total' })
+  const total = await source()
+  expect(markers(total)).toBe(8)
+  expect(total).toContain('>now</text>')
+  await ui.unmount()
+})
+
+test('extras: the usage chart has dashed count lines at round steps, labelled at the left', async ($, on) => {
+  const { clock, end } = await crew($, on)
+  await clock.advance(60_000)
+  for (const id of ['a1', 'a2', 'a3', 'a4']) await end(id)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const src = String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Subagent usage'))?.props.source)
+  // Four at once: a line at each of 1 to 4, each labelled, and 0 at the base.
+  expect((src.match(/<line class="yl" /g) ?? []).length).toBe(4)
+  for (const v of ['0', '1', '2', '3', '4']) expect(src).toContain(`>${v}</text>`)
   await ui.unmount()
 })
