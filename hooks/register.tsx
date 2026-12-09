@@ -1323,7 +1323,7 @@ export const register: Register = (on, options) => {
 
     if (e.surface === 'desktop' && 'Svg' in ui) {
       const { Svg, Markdown } = ui
-      const W = Math.max(240, Math.min(900, (e.props.bodyColumns || 40) * 8 - 8 - PANE_GUTTER))
+      const W = Math.min(900, Math.max(120, (e.props.bodyColumns || 40) * 8 - 8 - PANE_GUTTER))
       const tc = isBusyNow ? totals(everyone, clockAt) : t
       const rate = sessionRate(everyone, clockAt)
       const avg = averageRate(tc)

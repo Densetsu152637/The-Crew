@@ -304,14 +304,28 @@ export const agentSvg = (W: number, a: AgentRun, at: number, titled = true, isTi
   if (a.round > 1) meta.push(`${s.round} ${a.round}`)
   if (a.status === 'failed') meta.push(s.failed)
   const barW = textW
+  // The role and model line keeps to the column too: the model gives way, then the role.
+  const role = fitText(roleLabel(a), 11, textW)
+  const metaRoom = textW - textWidth(`${role}  `, 11)
+  const metaFit = metaRoom > 12 ? fitText(meta.join('  ·  '), 11, metaRoom) : ''
   const progress = progressOf(a)
   const time = elapsed(a, at)
-  const usage = `${s.ctx} ${ctx}% · ${fmtTokens(a.contextTokens)}  ≈${fmtCost(a.costUsd)} · ${fmtRate(rateOf(a, at))}`
-  const stats = `${usage}  ${fmtTime(time)}`
+  const cost = `≈${fmtCost(a.costUsd)}`
+  const tokens = fmtTokens(a.contextTokens)
+  // The stats keep to the text column: when they are too wide, the rate goes first, then the tokens, then the context.
+  const usages = [
+    `${s.ctx} ${ctx}% · ${tokens}  ${cost} · ${fmtRate(rateOf(a, at))}`,
+    `${s.ctx} ${ctx}% · ${tokens}  ${cost}`,
+    `${s.ctx} ${ctx}%  ${cost}`,
+    cost,
+  ]
   const statsFont = `font-family="${FONT}" font-size="11" font-variant-numeric="tabular-nums"`
   // A running time counts by itself, after the usage; the two spaces before it are kept as a gap.
   const ticks = isTicking && time < CLOCK_MAX
   const clockW = ticks ? clockWidth(time, 11) + textWidth('  ', 11) : 0
+  const tailW = ticks ? clockW : textWidth(`  ${fmtTime(time)}`, 11)
+  const usage = usages.find(u => textWidth(u, 11) + tailW <= barW) ?? cost
+  const stats = `${usage}  ${fmtTime(time)}`
   const statsSvg = ticks
     ? `<text class="s" ${endText(2 + barW - clockW, 49)} ${statsFont}>${usage}</text>${clock(2 + barW, 49, 11, time, ` class="s" ${statsFont}`)}`
     : `<text class="s" ${endText(2 + barW, 49)} ${statsFont}>${stats}</text>`
@@ -325,7 +339,7 @@ export const agentSvg = (W: number, a: AgentRun, at: number, titled = true, isTi
     TW,
     66,
     `${titled ? `<text class="t" ${startText(2, 18)} font-family="${FONT}" font-size="13" font-weight="600">${xml(fitText(a.description || a.type, 13, textW))}</text>` : ''}
-<text ${startText(2, 34)} font-family="${FONT}" font-size="11"><tspan fill="${color}">${xml(roleLabel(a))}</tspan><tspan class="s">  ${xml(meta.join('  ·  '))}</tspan></text>
+<text ${startText(2, 34)} font-family="${FONT}" font-size="11"><tspan fill="${color}">${xml(role)}</tspan><tspan class="s">${metaFit ? `  ${xml(metaFit)}` : ""}</tspan></text>
 ${steps && stepsW > 30 ? `<text ${reason ? 'fill="#D0453F"' : 'class="t"'} ${startText(2, 49)} font-family="${FONT}" font-size="11" font-variant-numeric="tabular-nums">${xml(fitText(steps, 11, stepsW))}</text>` : ''}
 ${statsSvg}
 <rect class="k" x="2" y="55" width="${barW}" height="4" rx="2"/><rect${progress === null ? ' class="m"' : ''} x="2" y="55" width="${fillW}" height="4" rx="2"${progress === null ? '' : ` fill="${color}"`}/>
