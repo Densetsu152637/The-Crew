@@ -1280,15 +1280,17 @@ const usageSvg = (W: number, u: UsageChart, isNow: boolean): string => {
   // labels its end at the right ("now", or the dated end of a paged window); a label that would overlap the one
   // before it, or the end's, is left out, its marker kept.
   const markers = markersOf(u, isNow)
-  const ends = u.mode === 'total' ? '' : isNow ? s.now : axisLabel(u.end, u.mode, true)
+  // The right end's label is placed first, so no marker's label crowds it out: over the total, the last marker's.
+  const ends = u.mode === 'total' ? (markers.at(-1)?.label ?? '') : isNow ? s.now : axisLabel(u.end, u.mode, true)
+  const labelled = u.mode === 'total' ? markers.slice(0, -1) : markers
   const endLeft = ends ? W - pad - textWidth(ends, 10) - 6 : W
   let right = -Infinity
   const labels: string[] = []
-  for (const m of markers) {
+  for (const m of labelled) {
     const w = textWidth(m.label, 10)
     const mx = Math.min(W - pad, Math.max(left, x(m.t)))
     const from = m.anchor === 'start' ? mx : m.anchor === 'end' ? mx - w : mx - w / 2
-    if (from < right + 6 || (m.anchor !== 'end' && from + w > endLeft) || from < 0 || from + w > W) continue
+    if (from < right + 6 || from + w > endLeft || from < 0 || from + w > W) continue
     right = from + w
     const at = m.anchor === 'start' ? startText(mx, axisY) : m.anchor === 'end' ? endText(mx, axisY) : `x="${mx.toFixed(1)}" y="${axisY}" text-anchor="middle"`
     labels.push(`<text class="m" ${at} font-family="${FONT}" font-size="10">${xml(m.label)}</text>`)

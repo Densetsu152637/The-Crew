@@ -306,3 +306,18 @@ test('extras: the usage chart has dashed count lines at round steps, labelled at
   for (const v of ['0', '1', '2', '3', '4']) expect(src).toContain(`>${v}</text>`)
   await ui.unmount()
 })
+
+test('extras: on a narrow pane the total chart still ends on now', async ($, on) => {
+  const clock = await session($, on)
+  await sub($, 100)
+  await clock.advance(90_000)
+  await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
+  // Three days on, the total's labels are weekdays and times, wide for a narrow pane.
+  await clock.advance(3 * 24 * 3600_000)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: { ...pane, bodyColumns: 20 } })
+  await ui.press({ key: 'usage-total' })
+  const src = String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Subagent usage'))?.props.source)
+  expect(src).toContain('>now</text>')
+  expect((src.match(/<line class="ln" /g) ?? []).length).toBe(8)
+  await ui.unmount()
+})
