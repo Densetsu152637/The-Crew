@@ -2,6 +2,12 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+// The finished section opens on an overview; these tests read each finished run's own row.
+const showEach = async (ui: { findAll: (q: never) => Promise<{ props: { label?: unknown } }[]>; press: (q: never) => Promise<unknown> }) => {
+  const [done] = await ui.findAll({ type: 'Button', key: 'done' } as never)
+  if (done && String(done.props.label).startsWith('▸')) await ui.press({ key: 'done' } as never)
+}
+
 // Which subagents count as at work: the engine's agent list (`$.agent.list()`, AgentInfo.status) is the
 // word on it, a tool call in flight holds an agent at work, and one at work again goes first under Running.
 
@@ -66,6 +72,7 @@ const engine = async ($: Engine, on: On, initial: Listed[] = []) => {
 // The panel's subagent rows top to bottom as the desktop draws them (`title: state`), and the Running count.
 const panel = async ($: Engine) => {
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  await showEach(ui)
   const rows = (await ui.findAll({ type: 'Svg' }))
     .map(el => String(el.props.alt))
     .filter(alt => /, (running|finished)$/.test(alt) && !alt.startsWith('Main session:'))

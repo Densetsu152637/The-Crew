@@ -2,6 +2,12 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+// The finished section opens on an overview; these tests read each finished run's own row.
+const showEach = async (ui: { findAll: (q: never) => Promise<{ props: { label?: unknown } }[]>; press: (q: never) => Promise<unknown> }) => {
+  const [done] = await ui.findAll({ type: 'Button', key: 'done' } as never)
+  if (done && String(done.props.label).startsWith('▸')) await ui.press({ key: 'done' } as never)
+}
+
 const PLUGIN = 'the-crew'
 const NOW = Date.parse('2026-10-24T12:00:00Z')
 const pane = { title: '', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } as const
@@ -86,7 +92,7 @@ const COPY = {
     },
   ],
   root: null,
-  panel: { isCompact: false, isDoneCollapsed: false, viewing: 'g1' },
+  panel: { isCompact: false, isDoneOpen: false, viewing: 'g1' },
   threads: {
     a1: [
       { role: 'user', text: 'Check the build.', toolUses: [] },
@@ -103,6 +109,7 @@ test('keep: a finished subagent is copied to the store as telemetry, never its c
   await process($, on, 'sess-1', THREAD)
   await runSubagent($)
   const ui = await mount($)
+  await showEach(ui)
   await ui.press({ key: 'view-a1' })
   await $.turn.complete({ turnId: 'm1', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
   const copy = held.get('session:sess-1') as Copy
@@ -116,6 +123,7 @@ test('keep: a resumed session shows its subagents again, the run it ended in as 
   memoryStore(on, { 'session:sess-1': COPY, sessions: ['sess-1'] })
   await process($, on, 'sess-1', THREAD)
   const ui = await mount($)
+  await showEach(ui)
   expect((await ui.findAll({ type: 'Markdown' })).map(el => String(el.props.text))).toContain('The build is fine.')
   await ui.press({ key: 'back' })
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
@@ -128,6 +136,7 @@ test("keep: another session's copy is not shown", async ($, on) => {
   memoryStore(on, { 'session:sess-1': COPY, sessions: ['sess-1'] })
   await process($, on, 'sess-2', { deny: 'no agent a1' })
   const ui = await mount($)
+  await showEach(ui)
   expect((await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt)).some(a => a.startsWith('Side work'))).toBe(false)
 })
 
@@ -176,6 +185,7 @@ test('keep: a damaged row is let go alone; the rest of the copy comes back', asy
   await process($, on, 'sess-1', THREAD)
   const ui = await mount($)
   await ui.press({ key: 'back' })
+  await showEach(ui)
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   expect(alts.filter(a => a.startsWith('Side work')).length).toBe(2)
 })
@@ -198,6 +208,7 @@ test('keep: a folded copy draws one row for the earlier subagents, its totals in
   memoryStore(on, { 'session:sess-1': { ...COPY, shape: 2, panel: { ...COPY.panel, viewing: '' }, agents: [fold, ...COPY.agents] }, sessions: ['sess-1'] })
   await process($, on, 'sess-1', THREAD)
   const ui = await mount($)
+  await showEach(ui)
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   expect(alts.some(a => a.startsWith('9000 earlier subagents'))).toBe(true)
   expect(alts.some(a => a.startsWith('Side work'))).toBe(true)

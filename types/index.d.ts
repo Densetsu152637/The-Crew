@@ -59,7 +59,8 @@ export type AgentRun = {
 
 export type Panel = {
   isCompact: boolean
-  isDoneCollapsed: boolean
+  /** The finished section lists each run; closed (the default) it shows an overview of them. */
+  isDoneOpen?: boolean
   autoOpenedFor: string
   /** The run whose thread the desktop pane shows in place of the agents; '' for none. */
   viewing?: string

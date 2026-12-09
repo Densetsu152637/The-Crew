@@ -2,6 +2,12 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+// The finished section opens on an overview; these tests read each finished run's own row.
+const showEach = async (ui: { findAll: (q: never) => Promise<{ props: { label?: unknown } }[]>; press: (q: never) => Promise<unknown> }) => {
+  const [done] = await ui.findAll({ type: 'Button', key: 'done' } as never)
+  if (done && String(done.props.label).startsWith('▸')) await ui.press({ key: 'done' } as never)
+}
+
 const PLUGIN = 'the-crew'
 const NOW = Date.parse('2026-11-09T12:00:00Z')
 const pane = { title: '', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } as const
@@ -50,6 +56,7 @@ test('size: a session with many subagents stays within the tree bound and lists 
   await session($, on)
   await crowd($, 40, 30)
   const ui = await mount($)
+  await showEach(ui)
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
   // Every agent can still open its thread: drawn whole while the budget lasts, as one line after.
   expect((await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('view-'))).toHaveLength(40)
@@ -64,6 +71,7 @@ test('size: past even one-line rows, the rest are counted', { timeoutMs: 30_000 
   await session($, on)
   await crowd($, 200, 190)
   const ui = await mount($)
+  await showEach(ui)
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
   expect(await ui.find({ type: 'Text', text: /^\+\d+ more not shown$/ })).toBeDefined()
   await ui.unmount()
@@ -78,6 +86,7 @@ test('size: a long thread with many tool calls stays within the tree bound', asy
   await session($, on, thread)
   await crowd($, 1, 0)
   const ui = await mount($)
+  await showEach(ui)
   await ui.press({ key: 'view-a-t0' })
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
   const texts = (await ui.findAll({ type: 'Markdown' })).map(el => String(el.props.text))

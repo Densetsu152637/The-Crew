@@ -2,6 +2,12 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+// The finished section opens on an overview; these tests read each finished run's own row.
+const showEach = async (ui: { findAll: (q: never) => Promise<{ props: { label?: unknown } }[]>; press: (q: never) => Promise<unknown> }) => {
+  const [done] = await ui.findAll({ type: 'Button', key: 'done' } as never)
+  if (done && String(done.props.label).startsWith('▸')) await ui.press({ key: 'done' } as never)
+}
+
 const PLUGIN = 'the-crew'
 const NOW = Date.parse('2026-10-24T12:00:00Z')
 const pane = { title: '', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } as const
@@ -45,6 +51,7 @@ const finished = async ($: Engine, on: On, during?: () => Promise<unknown>) => {
 // The subagent's row as the desktop panel draws it: its alt names its state.
 const row = async ($: Engine, title = 'Side work') => {
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  await showEach(ui)
   const svgs = await ui.findAll({ type: 'Svg' })
   await ui.unmount()
   const alts = svgs.map(el => String(el.props.alt)).filter(alt => /: [A-Z]\w+ [\d.]+, (running|finished)$/.test(alt))
@@ -163,6 +170,7 @@ test('resume: past 200 subagents every row stays, and the first one reused shows
   }
   await $.turn.start({ text: 'Back to the first task', turnId: 'again', agentId: 'a-t0' } as never)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  await showEach(ui)
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   expect(alts).toContain('Back to the first task: Haiku 4.5, running')
   // Every agent still has its row, the oldest finished ones included.
@@ -183,6 +191,7 @@ test('resume: a message stored for a subagent with no row puts one up, running',
   await engine($, on, [{ id: 'lost', description: '', type: 'general-purpose', status: 'idle' }])
   await $.session.append({ agentId: 'lost', door: 'delivery', message: { type: 'user', content: [{ type: 'text', text: 'Pick this back up' }] } } as never)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  await showEach(ui)
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   expect(alts.some(a => a.startsWith('Pick this back up') && a.endsWith('running'))).toBe(true)
 })
@@ -192,6 +201,7 @@ test("resume: a loop the engine's list does not name (its own fork for compactio
   await $.turn.start({ text: 'Summarize the conversation so far.', turnId: 'f1', agentId: 'fork-1' } as never)
   await $.session.append({ agentId: 'fork-1', door: 'prompt', message: { type: 'user', content: [{ type: 'text', text: 'Summarize.' }] } } as never)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  await showEach(ui)
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   await ui.unmount()
   expect(alts.filter(a => /, (running|finished)$/.test(a))).toEqual([])

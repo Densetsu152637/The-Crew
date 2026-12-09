@@ -2,6 +2,12 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+// The finished section opens on an overview; these tests read each finished run's own row.
+const showEach = async (ui: { findAll: (q: never) => Promise<{ props: { label?: unknown } }[]>; press: (q: never) => Promise<unknown> }) => {
+  const [done] = await ui.findAll({ type: 'Button', key: 'done' } as never)
+  if (done && String(done.props.label).startsWith('▸')) await ui.press({ key: 'done' } as never)
+}
+
 const PLUGIN = 'the-crew'
 const PROGRESS = 'mcp__the-crew__progress'
 const NOW = Date.parse('2026-10-25T12:00:00Z')
@@ -88,6 +94,7 @@ test('perf: a finished or idle panel and bar draw no animation', async ($, on) =
 // The main session's row says how long it has run by the panel's `now`, which only the clock ticker and events move.
 const mainTime = async ($: Engine) => {
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  await showEach(ui)
   const row = (await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Main session:'))
   await ui.unmount()
   return timeOf(String(row?.props.source))
@@ -142,6 +149,7 @@ test("perf: on the desktop a running row's drawing holds for the minute while it
   await finish($)
   await $.agent.spawn({ ...SPAWN, tool_use_id: 't2', description: 'Second task' } as never)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  await showEach(ui)
   const source = async (title: string) =>
     String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith(`${title}:`))?.props.source)
   const header = async () => String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).includes('in ·'))?.props.source)
@@ -177,6 +185,7 @@ test('clock: each place starts where the elapsed time is in its cycle', async ($
   // 2:37.5 into the turn's session.
   await clock.advance(157_500)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  await showEach(ui)
   const row = String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Main session:'))?.props.source)
   await ui.unmount()
   expect(timeOf(row)).toBe('2:38')
@@ -224,6 +233,7 @@ const note = async ($: Engine, agentId: string, text: string) => {
 
 const thread = async ($: Engine) => {
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  await showEach(ui)
   await ui.press({ key: 'view-a1' })
   return ui
 }
@@ -342,6 +352,7 @@ test('rows: every image is in flow and has an alt', async ($, on) => {
   await $.agent.spawn({ ...SPAWN, tool_use_id: 't2', description: 'Other work' } as never)
   await finish($)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  await showEach(ui)
   const found: { alt: string; absolute: number }[] = []
   const walk = (node: unknown, absolute: number): void => {
     if (Array.isArray(node)) return node.forEach(n => walk(n, absolute))

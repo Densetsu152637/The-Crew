@@ -6,6 +6,11 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-09
+
+### Changed
+- **Finished subagents read as an overview.** The Finished section starts closed and shows, in place of a row per run: one line of totals (finished and failed counts, estimated cost, tokens in and out, summed agent time against the wall time it took, and the most runs at once), a timeline with a bar per run in its role's colour on one time axis, stacked where runs overlapped (a failed run is a red outline), and the longest and costliest runs by name. Failed runs stay listed as rows under it. The terminal draws the timeline as one line of activity blocks. **▸ Finished · N** opens the full list of rows as before. The panel state's `isDoneCollapsed` is replaced by `isDoneOpen`; a stored session's copy opens on the overview.
+
 ## [1.5.0] - 2026-12-09
 
 ### Added
