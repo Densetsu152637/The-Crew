@@ -6,8 +6,6 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
-### Fixed
-- **All sessions found no other session.** A stored copy now matches this project by its project root (the engine's, not the start event's folder), its path compared however it is written (slashes, a trailing separator, a Windows drive's case), and this session's copy records the root that way. When no other session of this project has been saved since 2.0, a note under the chart says so; copies saved before 2.0 name no folder and stay out. A read the store refused is no longer kept, so the next drawing reads again.
 
 ## [2.0.0] - 2026-12-09
 
@@ -37,6 +35,7 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 - `hooks/register.tsx` is split into pure modules (`format.ts`, `draw.ts`, `flow.ts`, `usage.ts`, `strip.ts`); behaviour is unchanged. The README's development notes name each module, and the live check's surfaces section cites modules and functions, not line numbers. Relative imports carry the `.ts` extension (`tsconfig.json` sets `allowImportingTsExtensions`), so Node can import the drawing modules directly.
 
 ### Fixed
+- **All sessions found no other session.** A stored copy now matches this project by its project root (the engine's, not the start event's folder), its path compared however it is written (slashes, a trailing separator, a Windows drive's case), and this session's copy records the root that way. When no other session of this project has been saved since 2.0, a note under the chart says so; copies saved before 2.0 name no folder and stay out. A read the store refused is no longer kept, so the next drawing reads again.
 - With **List** on, the "+N more not shown" count no longer includes runs the strip still draws; with `startCollapsed` off, a session start no longer reopens a panel the person had collapsed.
 - Narrow panes: drawings keep clear of the scroll bar at any width, and an agent row's stats always fit, the title giving way first.
 
