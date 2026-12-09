@@ -3,7 +3,7 @@ import type { AgentInfo, AgentStatus as HostStatus, EngineInterface, Register, S
 
 import type { AgentRun, Flow, Panel } from '../types'
 
-import { INDEX_KEY, fitSnapshot, hasTelemetry, jsonBytes, promote, readIndex, reviveSnapshot, snapshotKey, touchIndex } from './keep.ts'
+import { INDEX_KEY, fitSnapshot, hasTelemetry, jsonBytes, projectKey, promote, readIndex, reviveSnapshot, snapshotKey, touchIndex } from './keep.ts'
 import { recordRoots, resetArchiveScan, scanArchived } from './archive.ts'
 import type { Snapshot } from './keep.ts'
 import { CLAY, COSTUMES, crab, colorOf } from './crabs.ts'
@@ -345,29 +345,45 @@ const touchThread = (agentId: string | undefined): void => {
 const SAVE_MS = 2000
 const SAVED_KEYS = new Set(['flow', 'agents', 'root', 'panel'])
 let sessionId = ''
-// The session's working folder (from its start), stored with its copy so All sessions can find this project's.
+// The folder the session started in (its start event's), as projectKey writes it: the project when the engine
+// cannot say its root, and what a 2.0.0 copy stored.
 let sessionCwd = ''
+// The session's project root as projectKey writes it, asked of the engine (it moves with `/cd` or a worktree);
+// the folder it started in when the engine cannot say. Stored with its copy so All sessions can find this project's.
+async function projectRoot($: EngineInterface): Promise<string> {
+  try {
+    const root = projectKey(await $.session.root())
+    if (root) return root
+  } catch {
+    // An engine without the accessor: the start folder.
+  }
+  return sessionCwd
+}
 // Other stored sessions of this project, read for the usage chart's All sessions scope: once, when that scope is
-// first drawn, and again after the scope is chosen anew. `null` until read.
+// first drawn, and again after the scope is chosen anew. `null` until a read is complete.
 type OtherSessions = { runs: AgentRun[]; sessions: number; folded: number }
 let otherSessions: OtherSessions | null = null
 
-async function readOtherSessions($: EngineInterface): Promise<OtherSessions> {
-  const out: OtherSessions = { runs: [], sessions: 0, folded: 0 }
-  if (!sessionCwd) return out
+// Copies saved before 2.0 name no folder and stay out. `isComplete` is false when the project or the store
+// could not be read: the result is drawn but not kept, so the next drawing reads again.
+async function readOtherSessions($: EngineInterface): Promise<OtherSessions & { isComplete: boolean }> {
+  const out = { runs: [] as AgentRun[], sessions: 0, folded: 0, isComplete: false }
+  const keys = new Set([await projectRoot($), sessionCwd].filter(Boolean))
+  if (keys.size === 0) return out
   try {
     for (const e of readIndex(await $.store.get(INDEX_KEY))) {
       if (e.id === sessionId) continue
       const copy = reviveSnapshot(await $.store.get(snapshotKey(e.id)))
-      if (!copy || copy.cwd !== sessionCwd) continue
+      if (!copy?.cwd || !keys.has(projectKey(copy.cwd))) continue
       out.sessions++
       for (const a of copy.agents) {
         if (isFolded(a)) out.folded += a.folded ?? 0
         else out.runs.push(a)
       }
     }
+    out.isComplete = true
   } catch {
-    // An unreadable store charts what was read.
+    // An unreadable store charts what was read, and is read again.
   }
   return out
 }
@@ -439,6 +455,7 @@ async function saveSnapshot($: EngineInterface): Promise<void> {
   if (!sessionId) return
   try {
     const p: Panel = await read($, panel)
+    const project = await projectRoot($)
     const snapshot: Snapshot = {
       shape: 2,
       savedAt: await $.clock.now(),
@@ -446,7 +463,7 @@ async function saveSnapshot($: EngineInterface): Promise<void> {
       agents: await read($, agents),
       root: await read($, root),
       panel: { isCompact: p.isCompact, viewing: p.viewing ?? '' },
-      ...(sessionCwd ? { cwd: sessionCwd } : {}),
+      ...(project ? { cwd: project } : {}),
     }
     // A session with nothing on its panel takes no place in the store, so it never pushes a busy one out.
     if (!hasTelemetry(snapshot)) return
@@ -697,7 +714,7 @@ export const register: Register = (on, options) => {
     } catch {
       sessionId = ''
     }
-    sessionCwd = typeof e.cwd === 'string' ? e.cwd : ''
+    sessionCwd = typeof e.cwd === 'string' ? projectKey(e.cwd) : ''
     otherSessions = null
     // A panel with nothing on it yet starts collapsed when `startCollapsed` says so, else as it is; a resumed copy then sets its own.
     if (options.startCollapsed === 'on' && (await read($, agents)).length === 0 && (await read($, root)) === null) {
@@ -1254,8 +1271,13 @@ export const register: Register = (on, options) => {
     const usageBack = usageMode === 'total' ? 0 : (p.usageBack ?? 0)
     // All sessions adds this project's other stored sessions, read once and kept until the scope is chosen again.
     const isAllSessions = showChart && finished.length > 0 && p.usageScope === 'all'
-    if (isAllSessions && !otherSessions) otherSessions = await readOtherSessions($)
-    const others = isAllSessions && otherSessions ? otherSessions : { runs: [], sessions: 0, folded: 0 }
+    let others: OtherSessions = otherSessions ?? { runs: [], sessions: 0, folded: 0 }
+    if (isAllSessions && !otherSessions) {
+      const read = await readOtherSessions($)
+      others = read
+      if (read.isComplete) otherSessions = read
+    }
+    if (!isAllSessions) others = { runs: [], sessions: 0, folded: 0 }
     const usageRuns = others.runs.length ? [...list, ...others.runs] : list
     const usageScopeWord = isAllSessions ? `, ${others.sessions + 1} ${s.sessionsWord}` : ''
     // Earlier pages back only while a subagent started before the window shown.
@@ -1317,13 +1339,14 @@ export const register: Register = (on, options) => {
           {page < pages - 1 && <Button key={`${key}-next`} label={s.next} plain onPress={() => update($, panel, prev => ({ ...prev, stripPage: page + 1 }))} />}
         </Box>
       ) : null
-    // Under the chart in All sessions: runs folded out of stored copies have no span to chart.
-    const usageNote =
-      isAllSessions && others.folded > 0 ? (
-        <Text key="usage-note" dimColor wrap="truncate-end">
-          {`${others.folded} ${s.notCharted}`}
-        </Text>
-      ) : null
+    // Under the chart in All sessions: that no other session of this project was found, so the scope visibly
+    // answers; or how many runs folded out of stored copies have no span to chart.
+    const usageNoteText = !isAllSessions ? '' : others.sessions === 0 ? s.noOtherSessions : others.folded > 0 ? `${others.folded} ${s.notCharted}` : ''
+    const usageNote = usageNoteText ? (
+      <Text key="usage-note" dimColor wrap="truncate-end">
+        {usageNoteText}
+      </Text>
+    ) : null
     // The types in the window, as many as ran, in the chart's colours.
     const usageLegend = (u: UsageChart) => (
       <Text key="usage-legend" wrap="wrap">

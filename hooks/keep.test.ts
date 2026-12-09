@@ -32,9 +32,11 @@ const THREAD = [
 ]
 
 // A process of the session `sessionId`: subagent `a1` runs one turn and finishes. `messages` answers its thread.
-const process = async ($: Engine, on: On, sessionId: string, messages: unknown) => {
+// `at` places it in another folder: where it starts, and its project root.
+const process = async ($: Engine, on: On, sessionId: string, messages: unknown, at = { cwd: '/repo', root: '/repo' }) => {
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { LANG: 'en_US.UTF-8' })
+  on('session.root', () => ({ value: at.root }) as never)
   on('settings.read', async () => ({ value: {} }) as never)
   on('tool.register', (_$, e) => ({ value: { tool: `mcp__the-crew__${e.name}` } }))
   on('command.register', (_$, e) => ({ value: { command: e.name } }))
@@ -48,7 +50,7 @@ const process = async ($: Engine, on: On, sessionId: string, messages: unknown) 
   on('turn.step', async function* (_$, e) {
     return { turnId: e.turnId, index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: USAGE } as never
   })
-  await $.session.start({ source: 'resume', cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+  await $.session.start({ source: 'resume', cwd: at.cwd, surface: 'terminal', isInteractive: true } as never)
   return clock
 }
 
@@ -281,4 +283,72 @@ test('keep: the usage chart counts this project\'s stored sessions in All sessio
     await ui.unmount()
   }
   expect(others()).toEqual([1, 1, 1])
+})
+
+// A Windows project, `C:\Repo`, whose session starts in a subfolder of it.
+const WIN = { cwd: 'C:\\Repo\\src', root: 'C:\\Repo' }
+const stored = (agents: unknown[], cwd?: string) => ({
+  shape: 2, savedAt: NOW - 2_000_000, flow: null, root: null, panel: { isCompact: false, viewing: '' }, ...(cwd ? { cwd } : {}), agents,
+})
+const usageAlt = async (ui: { findAll: (q: never) => Promise<{ props: Record<string, unknown> }[]> }) =>
+  (await ui.findAll({ type: 'Svg' } as never)).map(el => String(el.props.alt)).find(alt => alt.startsWith('Subagent usage'))
+
+test('keep: All sessions matches this project\'s copies by project root, however its folder is written', async ($, on) => {
+  const held = memoryStore(on, {
+    'session:v2-slash': stored([otherRun('r1', 'explorer', 7_200_000, 5_400_000)], 'c:/repo/'),
+    'session:v2-raw': stored([otherRun('r2', 'critic', 6_000_000, 5_000_000)], 'C:\\Repo'),
+    'session:v2-far': stored([otherRun('r3', 'tester', 6_000_000, 5_000_000)], 'D:\\Other'),
+    // Saved before 2.0: no folder, so left out.
+    'session:old': stored([otherRun('r4', 'tester', 6_000_000, 5_000_000)]),
+    sessions: ['v2-slash', 'v2-raw', 'v2-far', 'old'],
+  })
+  await process($, on, 'sess-1', THREAD, WIN)
+  await runSubagent($)
+  const ui = await mount($)
+  await ui.press({ key: 'usage-scope-all' })
+  expect(await usageAlt(ui)).toBe('Subagent usage, Day, 3 sessions: 3 agents, max 2')
+  // This session's own copy carries its project root, written one way.
+  await $.turn.complete({ turnId: 'm1', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  expect((held.get('session:sess-1') as { cwd?: string }).cwd).toBe('c:/repo')
+})
+
+test('keep: an All sessions read the store refused is not kept: the next drawing reads again', async ($, on) => {
+  const held = new Map<string, unknown>(Object.entries({ 'session:v2': stored([otherRun('r1', 'explorer', 7_200_000, 5_400_000)], 'C:/Repo'), sessions: ['v2'] }))
+  let isRefusing = false
+  on('store.get', (_$, e) => {
+    if (isRefusing && e.key === 'sessions') throw new Error('store busy')
+    return { value: held.get(e.key) } as never
+  })
+  on('store.set', (_$, e) => {
+    held.set(e.key, JSON.parse(JSON.stringify(e.value)))
+    return { value: undefined } as never
+  })
+  on('store.delete', () => ({ value: undefined }) as never)
+  on('store.keys', () => ({ value: [...held.keys()] }) as never)
+  await process($, on, 'sess-1', THREAD, WIN)
+  await runSubagent($)
+  let ui = await mount($)
+  isRefusing = true
+  await ui.press({ key: 'usage-scope-all' })
+  expect(await usageAlt(ui)).toBe('Subagent usage, Day, 1 sessions: 1 agents, max 1')
+  await ui.unmount()
+  isRefusing = false
+  ui = await mount($)
+  expect(await usageAlt(ui)).toBe('Subagent usage, Day, 2 sessions: 2 agents, max 1')
+})
+
+test('keep: All sessions with no other session of this project saved says so under the chart', async ($, on) => {
+  memoryStore(on, {
+    'session:v2-far': stored([otherRun('r3', 'tester', 6_000_000, 5_000_000)], 'D:\\Other'),
+    'session:old': stored([otherRun('r4', 'tester', 6_000_000, 5_000_000)]),
+    sessions: ['v2-far', 'old'],
+  })
+  await process($, on, 'sess-1', THREAD, WIN)
+  await runSubagent($)
+  const ui = await mount($)
+  const note = /^No other session of this project saved since 2\.0$/
+  expect((await ui.findAll({ type: 'Text', text: note })).length).toBe(0)
+  await ui.press({ key: 'usage-scope-all' })
+  expect(await usageAlt(ui)).toBe('Subagent usage, Day, 1 sessions: 1 agents, max 1')
+  expect(await ui.find({ type: 'Text', text: note })).toBeDefined()
 })

@@ -22,8 +22,21 @@ export type Snapshot = {
   agents: AgentRun[]
   root: AgentRun | null
   panel: Pick<Panel, 'isCompact' | 'viewing'>
-  /** The working folder the session ran in, so the usage chart can gather a project's sessions; absent before 2.0. */
+  /** The session's project root (see projectKey), so the usage chart can gather a project's sessions; absent before 2.0. */
   cwd?: string
+}
+
+/**
+ * A project folder written one way, so copies of one project compare equal: forward slashes, no repeated or
+ * trailing separator, and a Windows path (a drive letter or `//server`) in lower case, as its file system ignores case.
+ */
+export function projectKey(path: string): string {
+  const p = path.trim().replace(/\\/g, '/')
+  if (!p) return ''
+  const lead = p.startsWith('//') ? '//' : p.startsWith('/') ? '/' : ''
+  let key = lead + p.slice(lead.length).replace(/\/+/g, '/').replace(/\/$/, '')
+  if (/^[a-zA-Z]:$/.test(key)) key += '/'
+  return lead === '//' || /^[a-zA-Z]:\//.test(key) ? key.toLowerCase() : key
 }
 
 /** One stored session in the index, most recently saved first: its id and its copy's size. */

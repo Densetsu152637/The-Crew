@@ -78,6 +78,7 @@ export const STRINGS = {
     allSessions: 'All sessions',
     sessionsWord: 'sessions',
     notCharted: 'earlier runs not charted',
+    noOtherSessions: 'No other session of this project saved since 2.0',
     day: 'Day',
     week: 'Week',
     total: 'Total',
