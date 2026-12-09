@@ -26,7 +26,7 @@ const THREAD = [
 ]
 
 const COPY = (id: string) => ({
-  shape: 2, savedAt: NOW, flow: null, root: null, panel: { isCompact: false, isDoneCollapsed: false, viewing: '' },
+  shape: 2, savedAt: NOW, flow: null, root: null, panel: { isCompact: false, viewing: '' },
   agents: [{ id: `g-${id}`, agentId: `a-${id}`, type: 'general-purpose', role: 'tester', description: `Work of ${id}`, model: 'claude-haiku-4-5', status: 'done',
     startedAt: NOW - 60_000, endedAt: NOW, contextTokens: 0, contextMax: 0, inputTokens: 10, outputTokens: 10, costUsd: 0.01, steps: 1, round: 1 }],
 })

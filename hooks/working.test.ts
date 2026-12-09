@@ -2,6 +2,12 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+// The finished section opens on an overview; these tests read each finished run's own row.
+const showEach = async (ui: { findAll: (q: never) => Promise<{ props: { label?: unknown } }[]>; press: (q: never) => Promise<unknown> }) => {
+  const [done] = await ui.findAll({ type: 'Button', key: 'done' } as never)
+  if (done && String(done.props.label).startsWith('▸')) await ui.press({ key: 'done' } as never)
+}
+
 // Which subagents count as at work: the engine's agent list (`$.agent.list()`, AgentInfo.status) is the
 // word on it, a tool call in flight holds an agent at work, and one at work again goes first under Running.
 
@@ -66,10 +72,16 @@ const engine = async ($: Engine, on: On, initial: Listed[] = []) => {
 // The panel's subagent rows top to bottom as the desktop draws them (`title: state`), and the Running count.
 const panel = async ($: Engine) => {
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
-  const rows = (await ui.findAll({ type: 'Svg' }))
-    .map(el => String(el.props.alt))
+  await showEach(ui)
+  const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
+  const drawn = alts
     .filter(alt => /, (running|finished)$/.test(alt) && !alt.startsWith('Main session:'))
     .map(alt => `${alt.slice(0, alt.indexOf(': '))}: ${alt.slice(alt.lastIndexOf(', ') + 2)}`)
+  // Finished runs not drawn as rows are in the finished strip, whose alt lists them: "2 agents: A: finished; B: finished".
+  const strip = alts.filter(alt => /^\d+ agents: /.test(alt) && !alt.includes('Main session:')).flatMap(alt => alt.replace(/^\d+ agents: /, '').split('; '))
+  const running = drawn.filter(r => r.endsWith(': running'))
+  // Rows under Running keep their order; finished ones, as highlights or in the strip, are listed by title.
+  const rows = [...running, ...[...drawn.filter(r => !r.endsWith(': running')), ...strip].sort()]
   const heading = (await ui.findAll({ text: /^Running · \d+$/ })).map(el => /Running · (\d+)/.exec(JSON.stringify(el))?.[1])[0]
   await ui.unmount()
   return { rows, running: Number(heading ?? 0) }
@@ -170,7 +182,7 @@ test('order: a finished subagent at work again goes first under Running, however
   status('a1', 'completed')
   await complete('a2')
   status('a2', 'completed')
-  expect((await panel($)).rows).toEqual(['Gamma: running', 'Beta: finished', 'Alpha: finished'])
+  expect((await panel($)).rows).toEqual(['Gamma: running', 'Alpha: finished', 'Beta: finished'])
 
   // A model request of its loop whose turn's start went unheard.
   const stream = ($.turn.step as (e: unknown) => AsyncIterable<unknown>)({ index: 0, messageCount: 1, turnId: 'again', model: 'claude-haiku-4-5', agentId: 'a1' })

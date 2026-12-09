@@ -20,7 +20,7 @@ export type Snapshot = {
   flow: Flow | null
   agents: AgentRun[]
   root: AgentRun | null
-  panel: Pick<Panel, 'isCompact' | 'isDoneCollapsed' | 'viewing'>
+  panel: Pick<Panel, 'isCompact' | 'viewing'>
 }
 
 /** One stored session in the index, most recently saved first: its id and its copy's size. */
@@ -184,7 +184,6 @@ export function reviveSnapshot(stored: unknown): Snapshot | undefined {
     root: root ? { ...root, status: root.status === 'running' ? 'idle' : root.status } : null,
     panel: {
       isCompact: panel.isCompact === true,
-      isDoneCollapsed: panel.isDoneCollapsed === true,
       viewing: typeof panel.viewing === 'string' ? panel.viewing : '',
     },
   }

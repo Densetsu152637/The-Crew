@@ -14,7 +14,7 @@ const session = (n: number, tokens: number, running = 0): Snapshot => ({
   savedAt: NOW,
   flow: null,
   root: null,
-  panel: { isCompact: false, isDoneCollapsed: true, viewing: '' },
+  panel: { isCompact: false, viewing: '' },
   agents: Array.from({ length: n }, (_, i): AgentRun => ({
     id: `g${i}`, agentId: `a${i}`, type: 'general-purpose', role: 'implementer', description: `Task number ${i} of a very long session`,
     model: 'claude-sonnet-5-5', status: i >= n - running ? 'running' : i % 50 === 0 ? 'failed' : 'done',

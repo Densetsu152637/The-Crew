@@ -2,6 +2,12 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+// The finished section opens on an overview; these tests read each finished run's own row.
+const showEach = async (ui: { findAll: (q: never) => Promise<{ props: { label?: unknown } }[]>; press: (q: never) => Promise<unknown> }) => {
+  const [done] = await ui.findAll({ type: 'Button', key: 'done' } as never)
+  if (done && String(done.props.label).startsWith('▸')) await ui.press({ key: 'done' } as never)
+}
+
 const PLUGIN = 'the-crew'
 const NOW = Date.parse('2026-11-09T12:00:00Z')
 const pane = { title: '', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } as const
@@ -50,22 +56,29 @@ test('size: a session with many subagents stays within the tree bound and lists 
   await session($, on)
   await crowd($, 40, 30)
   const ui = await mount($)
+  await showEach(ui)
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
-  // Every agent can still open its thread: drawn whole while the budget lasts, as one line after.
-  expect((await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('view-'))).toHaveLength(40)
   // The running ones come first and are drawn whole.
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   expect(alts).toContain('Task 39: a description of the work as long as the workflow writes them: Opus 5.5, running')
+  // Every agent is shown: running and highlighted runs as rows (each opening its thread), the rest in the finished strip.
+  const rows = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('view-')).length
+  const strip = Number(/^(\d+) agents: /.exec(alts.find(alt => /^\d+ agents: Task /.test(alt)) ?? '')?.[1] ?? 0)
+  expect(rows + strip).toBe(40)
   await ui.unmount()
 })
 
 // 200 spawns and 190 turn ends take several seconds on a slow machine, near the kit's 5 s default.
-test('size: past even one-line rows, the rest are counted', { timeoutMs: 30_000 } as never, async ($, on) => {
+test('size: a long session\'s finished runs fit one strip within the tree bound', { timeoutMs: 30_000 } as never, async ($, on) => {
   await session($, on)
   await crowd($, 200, 190)
   const ui = await mount($)
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
-  expect(await ui.find({ type: 'Text', text: /^\+\d+ more not shown$/ })).toBeDefined()
+  const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
+  const rows = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('view-')).length
+  const strip = Number(/^(\d+) agents: /.exec(alts.find(alt => /^\d+ agents: Task /.test(alt)) ?? '')?.[1] ?? 0)
+  expect(rows + strip).toBe(200)
+  expect(await ui.find({ type: 'Text', text: /more not shown/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -78,9 +91,24 @@ test('size: a long thread with many tool calls stays within the tree bound', asy
   await session($, on, thread)
   await crowd($, 1, 0)
   const ui = await mount($)
+  await showEach(ui)
   await ui.press({ key: 'view-a-t0' })
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
   const texts = (await ui.findAll({ type: 'Markdown' })).map(el => String(el.props.text))
   expect(texts.at(-1)?.startsWith('Step 299: ')).toBe(true)
+  await ui.unmount()
+})
+
+// Failed crabs carry a mark each, the costliest kind: hundreds of them, every costume, still within the bound.
+test('size: hundreds of failed subagents keep both strips within the tree bound', { timeoutMs: 90_000 } as never, async ($, on) => {
+  await session($, on)
+  await crowd($, 700, 0)
+  for (let i = 0; i < 700; i++) {
+    await $.turn.complete({ turnId: `s${i}`, agentId: `a-t${i}`, reason: 'error', answer: 'API Error: 529', durationMs: 1, isAborted: false } as never)
+  }
+  const ui = await mount($)
+  expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
+  await ui.press({ key: 'compact' })
+  expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
   await ui.unmount()
 })

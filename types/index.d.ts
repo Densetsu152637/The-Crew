@@ -50,6 +50,8 @@ export type AgentRun = {
   stepDone?: number
   stepTotal?: number
   stepNote?: string
+  /** Why a failed run failed, in a few words: an API error, an interruption, a refusal, the engine stopping it. */
+  failReason?: string
   /** On the one row that stands for subagents folded out of a large stored copy: how many, and how many failed. */
   folded?: number
   foldedFailed?: number
@@ -57,10 +59,11 @@ export type AgentRun = {
 
 export type Panel = {
   isCompact: boolean
-  isDoneCollapsed: boolean
   autoOpenedFor: string
   /** The run whose thread the desktop pane shows in place of the agents; '' for none. */
   viewing?: string
+  /** The cost-by-role breakdown under the header is open; not kept with a session's copy. */
+  isCostOpen?: boolean
 }
 
 declare module 'claude-code' {

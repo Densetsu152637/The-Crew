@@ -6,6 +6,63 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-09
+
+### Fixed
+- **The subagent timeline is back,** first in the Finished section (it was dropped in 1.7.0): every finished run as a bar on one time axis in its role's colour, a failed one as a red outline, stacked where runs overlapped. The terminal draws it as a line of activity blocks. Bars of one colour are now drawn as one path, so a long session's graph stays within the pane's size bound; a graph that would still crowd out the rows is left out.
+
+### Changed
+- **Figures read to fixed decimals.** Costs always show two decimals (`$4.21`, `$42.10`, `$421.00`, `$1.25k`); token counts past 999 show two decimals in their unit (`200.00k`, `12.35M`); Tokens/s and Avg tok/s, here and on every row, show one decimal (`0.0`, `83.4`, `1.2k`).
+- **Avg parallelism counts the main session,** so 1.0× means no parallelism and each subagent at work on average adds one.
+- **The header's tiles line up in columns.** All three rows share column widths, each column as wide as its widest tile needs.
+- **A run with several highlights** has one line per label, stacked over its row, in place of one line joining them that could run past the pane's edge.
+
+## [1.8.0] - 2026-12-09
+
+### Changed
+- **Header in three rows.** Cost, Input and Output; Time, Tokens/s and Avg tok/s; and, once a subagent ran, the subagents' counts: **Completed** (completed of finished, as `9/10`), **Peak subagents** (the most at work at once) and **Avg parallelism** (their summed time over the time from the first one's start to the last one's end). The counts that sat under the Finished section move here.
+- **Collapsed, a crab per agent.** The strip wraps to show every agent, the main session first and then the subagents in the order they started, in place of as many as one line held and a `+N`. Each costume is drawn once and reused for every run that wears it. Running crabs keep their pulsing mark, failed ones get a red one, and the `N running · N finished` note is gone.
+- **Finished section.** The expandable list and its toggle are removed. Under the highlighted runs, every other finished subagent is a crab in the same strip, in the order they started. Lines now divide the main session, the running subagents and the finished ones.
+- **The root's crown** is a pixel taller, with a blue, a ruby and a green gem on its spikes and white, purple and white jewels in its band. The jewels no longer blink, so they keep their colours; the sparkle still twinkles.
+
+### Removed
+- The panel state's `isDoneOpen` (from 1.6.0).
+
+## [1.7.0] - 2026-12-09
+
+### Changed
+- **The finished overview shows counts and standout runs.** Closed, the Finished section shows three tiles: Completed, Failed (in red when any did) and Peak at once. Under them, the runs that stand out are named, each over its own full row: **Longest agent**, **Most expensive agent**, **Most context used** and **Latest failure**. A run that stands out more than once is drawn once, under every label it earns. With a single finished run there is nothing to compare, so that run is drawn as a plain row. **▸ Finished · N** still opens the full list.
+- The overview no longer repeats the header's cost, tokens and time. The timeline and the one-line highlights are gone, and failed runs are no longer all listed in the overview: the latest one is named, and the full list holds the rest.
+
+## [1.6.1] - 2026-12-09
+
+### Changed
+- **The finished overview's figures are tiles.** In place of one line of text, the overview opens on a row of tiles drawn like the header's: Runs (failures noted in red), Cost, In / out, Agent time, Wall time, and Parallel (agent time over wall time, with the peak number of runs at once). The terminal labels each figure the same way. The header and the overview share one tile layout.
+
+### Fixed
+- In the desktop app, the panel's drawings stop 20 px short of the pane's right edge, so tiles, row marks and the timeline no longer run under the scroll bar or clip at the right.
+
+## [1.6.0] - 2026-12-09
+
+### Changed
+- **Finished subagents read as an overview.** The Finished section starts closed and shows, in place of a row per run: one line of totals (finished and failed counts, estimated cost, tokens in and out, summed agent time against the wall time it took, and the most runs at once), a timeline with a bar per run in its role's colour on one time axis, stacked where runs overlapped (a failed run is a red outline), and the longest and costliest runs by name. Failed runs stay listed as rows under it. The terminal draws the timeline as one line of activity blocks. **▸ Finished · N** opens the full list of rows as before. The panel state's `isDoneCollapsed` is replaced by `isDoneOpen`; a stored session's copy opens on the overview.
+
+## [1.5.0] - 2026-12-09
+
+### Added
+- **Avg tok/s**, a sixth header tile: the session's output tokens over its whole time, main session and subagents together. The terminal's summary line ends with the same `avg N tok/s`.
+- **Cost by role.** A **▸ Cost by role** control beside Collapse opens a list under the header: each role (the word under a row's title, `root` for the main session) with its number of runs, its estimated cost and its share of the total, costliest first. It is not kept with a session's copy.
+- **Why a run failed.** A failed subagent's row says why in place of its steps, in red: `API error`, `interrupted` or `refused`, followed by the turn's last line or the API's refusal explanation; one the engine stopped reads `stopped by the engine`. The one-line rows, the terminal rows and the row's alt text carry it too. `AgentRun` gains the optional `failReason`.
+- **Collapsed count.** Collapsed, the strip of crabs ends with `N running · N finished` (and `N failed` when any did), in the desktop app and the terminal.
+
+### Changed
+- Tokens/s in the header reads what runs now, and 0 when nothing does; before, it fell back to the session's lifetime average, so an idle session never read 0. The main session's row reads 0 between turns for the same reason. A finished subagent's row still shows its lifetime average.
+- Costs from $1000 read in thousands (`$1.25k`, `$12.3k`, `$123k`), and from $100 without cents (`$123`). Times from 24 hours read in days (`4d 06:12`) instead of `102:12:40`.
+
+### Fixed
+- Claude Fable 5.2 and Mythos 5.2 are priced at their own rates ($8 input, $40 output, $0.20 cache reads, $16 1-hour cache writes per million tokens). They were priced at the generic Fable rates, with cache reads at $1, so a long session's estimate could be several times too high.
+- The header's summary tiles size to their figures. Each tile is as wide as its figure or label needs and the pane's spare width is shared out evenly, so long figures no longer run past their tile; the figures shrink only when the pane is too narrow for all of them at a size, and are cut with an ellipsis only past the smallest.
+
 ## [1.4.0] - 2026-11-29
 
 ### Added
