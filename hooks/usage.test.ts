@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { DAY_MS, axisValues, fmtMetric, usageGutter, usageMarks, usageScale, usageText } from './usage.ts'
+import { DAY_MS, axisValues, fmtMetric, legendFigure, usageGutter, usageMarks, usageScale, usageText } from './usage.ts'
 import type { UsageChart, UsageMetric } from './usage.ts'
 
 const chart = (counts: number[], metric: UsageMetric, max = Math.max(0, ...counts), start = 0, end = DAY_MS): UsageChart => ({
@@ -23,7 +23,7 @@ test('usage: count lines never repeat a label, below a cent or a token, and a br
   // Under a cent every line would read $0.00: none is drawn.
   expect(axisValues(chart([0.004], 'cost'))).toEqual([])
   const cents = axisValues(chart([0.04], 'cost')).map(v => fmtMetric(v, 'cost'))
-  expect(cents).toEqual(['$0.01', '$0.02', '$0.03', '$0.04'])
+  expect(cents).toEqual(['≈$0.01', '≈$0.02', '≈$0.03', '≈$0.04'])
   expect(axisValues(chart([2], 'tokens'))).toEqual([1, 2])
   expect(axisValues(chart([0.5], 'tokens'))).toEqual([])
   expect(axisValues(chart([1], 'agents', Number.NaN))).toEqual([])
@@ -50,4 +50,12 @@ test('usage: the terminal marker line puts a | at each marker and labels that fi
   const narrow = usageMarks(chart(new Array<number>(8).fill(1), 'agents', 1, start, start + DAY_MS), false)
   expect(narrow).not.toMatch(/\d/)
   expect((narrow.match(/\|/g) ?? []).length).toBeGreaterThan(0)
+})
+
+test("usage: every cost figure carries ≈, in the legend and the terminal scale too", () => {
+  const u = chart([0.04, 2], "cost")
+  expect(fmtMetric(1.5, "cost")).toBe("≈$1.50")
+  expect(usageScale(u)).toMatch(/^≈\$/)
+  expect(usageGutter(u)).toBe(usageScale(u).length + 1)
+  expect(legendFigure(u.types[0]!, "cost")).toMatch(/^≈\$/)
 })
