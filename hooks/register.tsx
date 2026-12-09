@@ -117,16 +117,13 @@ const STRINGS = {
     refused: 'refused',
     stopped: 'stopped by the engine',
     failedCount: 'failed',
-    runs: 'Runs',
-    inOut: 'In / out',
-    agentTime: 'Agent time',
-    wallTime: 'Wall time',
-    parallel: 'Parallel',
-    peak: 'peak',
-    longest: 'Longest',
-    costliest: 'Costliest',
-    longestCostliest: 'Longest and costliest',
-    timeline: 'Timeline',
+    completed: 'Completed',
+    failedTile: 'Failed',
+    peakAtOnce: 'Peak at once',
+    longestAgent: 'Longest agent',
+    costliestAgent: 'Most expensive agent',
+    fullestAgent: 'Most context used',
+    latestFailure: 'Latest failure',
     tier: {
       light: 'light', medium: 'medium', careful: 'careful', heavy: 'heavy', fable: 'fable', other: 'other',
       root: 'root', manager: 'manager', explorer: 'explorer', implementer: 'implementer', validator: 'validator',
@@ -830,9 +827,9 @@ const runningCrabCss = (body: string): string => {
 // as wide as its figure or label (and note) needs; a long figure ("≈$1234.5", "12:34:56") widens its own tile,
 // and what room is left is shared out evenly. Bold figures run a little wider than `textWidth` reckons. The
 // figures shrink, through `sizes`, only when the pane cannot fit them. A tile with `clockMs` counts by itself
-// (see `clock`); one with a `note` carries it at the right of its label, in `noteColor` if given, while the
+// (see `clock`); one with a `color` draws its figure in it; one with a `note` carries it at the right of its label, in `noteColor` if given, while the
 // tile has room for both.
-type Tile = { k: string; v: string; note?: string; noteColor?: string; clockMs?: number }
+type Tile = { k: string; v: string; note?: string; noteColor?: string; color?: string; clockMs?: number }
 type TileLayout = { sizes: [number, number][]; height: number; labelY: number; figureY: number }
 
 const HEADER_TILES: TileLayout = { sizes: [[15, 11], [13, 11], [11, 9], [9, 8]], height: 40, labelY: 16, figureY: 33 }
@@ -866,7 +863,7 @@ const tileRow = (W: number, top: number, tiles: Tile[], layout: TileLayout): str
       const drawn =
         t.clockMs !== undefined
           ? clock(x + pad + clockWidth(t.clockMs, size), top + layout.figureY, size, t.clockMs, ` class="t" ${figure}`)
-          : `<text class="t" ${startText(x + pad, top + layout.figureY)} ${figure}>${xml(fitText(t.v, size, inner / 1.08))}</text>`
+          : `<text ${t.color ? `fill="${t.color}"` : 'class="t"'} ${startText(x + pad, top + layout.figureY)} ${figure}>${xml(fitText(t.v, size, inner / 1.08))}</text>`
       // Squeezed, a tile drops its note before its label gives way.
       const hasNote = Boolean(t.note) && inner - noteW(t, labelSize) >= textWidth(t.k, labelSize)
       const note = hasNote
@@ -1016,103 +1013,69 @@ const crewCount = (list: readonly AgentRun[]): string => {
   return [`${running} ${s.isRunning}`, `${finished} ${s.isFinished}`, ...(failed ? [`${failed} ${s.failedCount}`] : [])].join(' · ')
 }
 
-// --- the finished subagents' overview: what the per-row list says, in a glance.
+// --- the finished subagents' overview: their counts, then the runs that stand out, each drawn as its own row.
 
 // A run kept as one row carrying the totals of many (a folded copy) has no single span of its own.
 const isFolded = (a: AgentRun): boolean => (a.folded ?? 1) > 1
 
+// A run that stands out and what for ("Longest agent", "Most expensive agent"): one entry per run.
+type Highlight = { labels: string[]; a: AgentRun }
+
 type Overview = {
-  n: number
-  failed: AgentRun[]
-  cost: number
-  input: number
-  output: number
-  // Summed run time, and the wall time from the first start to the last end.
-  work: number
-  start: number
-  span: number
+  completed: number
+  failed: number
+  // Most runs at work at once.
   peak: number
-  // Each timed run with the lane its bar is drawn in; runs at the same time stack.
-  bars: { a: AgentRun; lane: number }[]
-  lanes: number
-  longest?: AgentRun
-  costliest?: AgentRun
+  highlights: Highlight[]
+  // With fewer than two runs to compare, the runs themselves, drawn as rows with no label.
+  rows: AgentRun[]
 }
 
-const MAX_LANES = 8
-
 const overviewOf = (list: readonly AgentRun[], at: number): Overview => {
+  const s = tr()
   let n = 0
-  let cost = 0
-  let input = 0
-  let output = 0
-  let work = 0
-  let longest: AgentRun | undefined
-  let costliest: AgentRun | undefined
+  let failed = 0
   const timed: AgentRun[] = []
   for (const a of list) {
     n += a.folded ?? 1
-    cost += a.costUsd
-    input += a.inputTokens || 0
-    output += a.outputTokens || 0
-    work += Math.max(0, elapsed(a, at))
-    if (isFolded(a)) continue
-    timed.push(a)
-    if (!longest || elapsed(a, at) > elapsed(longest, at)) longest = a
-    if (!costliest || a.costUsd > costliest.costUsd) costliest = a
+    if (a.status === 'failed') failed++
+    if (!isFolded(a)) timed.push(a)
   }
   const endOf = (a: AgentRun) => Math.max(a.startedAt, a.endedAt ?? at)
-  timed.sort((x, y) => x.startedAt - y.startedAt)
-  let start = Infinity
-  let end = -Infinity
-  // Lanes are filled first-fit; past MAX_LANES a bar goes to the lane that frees first.
-  const laneEnd: number[] = []
-  const bars = timed.map(a => {
-    start = Math.min(start, a.startedAt)
-    end = Math.max(end, endOf(a))
-    let lane = laneEnd.findIndex(e => e <= a.startedAt)
-    if (lane < 0 && laneEnd.length < MAX_LANES) lane = laneEnd.push(0) - 1
-    if (lane < 0) lane = laneEnd.indexOf(Math.min(...laneEnd))
-    laneEnd[lane] = endOf(a)
-    return { a, lane }
-  })
-  // Most runs at once: a sweep over starts and ends, an end before a start at the same moment.
+  // A sweep over starts and ends, an end before a start at the same moment.
   const marks = timed.flatMap(a => [[a.startedAt, 1], [endOf(a), -1]] as [number, number][]).sort((x, y) => x[0] - y[0] || x[1] - y[1])
   let peak = 0
   let live = 0
   for (const [, d] of marks) peak = Math.max(peak, (live += d))
-  return {
-    n,
-    failed: list.filter(a => a.status === 'failed'),
-    cost,
-    input,
-    output,
-    work,
-    start: timed.length ? start : 0,
-    span: timed.length ? end - start : 0,
-    peak,
-    bars,
-    lanes: laneEnd.length,
-    longest,
-    costliest,
+  // A run that ended as it started still ran.
+  if (timed.length && !peak) peak = 1
+  const highlights: Highlight[] = []
+  if (timed.length >= 2) {
+    // The run scoring highest, if any scores above 0; a run that stands out twice is drawn once, under both labels.
+    const top = (score: (a: AgentRun) => number): AgentRun | undefined =>
+      timed.reduce<AgentRun | undefined>((best, a) => (score(a) > 0 && (!best || score(a) > score(best)) ? a : best), undefined)
+    const add = (label: string, a: AgentRun | undefined) => {
+      if (!a) return
+      const h = highlights.find(x => x.a === a)
+      if (h) h.labels.push(label)
+      else highlights.push({ labels: [label], a })
+    }
+    add(s.longestAgent, top(a => elapsed(a, at)))
+    add(s.costliestAgent, top(a => a.costUsd))
+    add(s.fullestAgent, top(a => ctxOf(a)))
+    add(s.latestFailure, top(a => (a.status === 'failed' ? endOf(a) : 0)))
   }
+  return { completed: n - failed, failed, peak, highlights, rows: timed.length >= 2 ? [] : timed }
 }
 
-// The overview's figures as tiles: runs (failures noted in red), cost, tokens, the summed agent time, the wall
-// time it took, and how parallel it ran (agent time over wall time) with the most runs at once.
+// The overview's counts as tiles; failures in red when there are any.
 const overviewTiles = (o: Overview): Tile[] => {
   const s = tr()
-  const tiles: Tile[] = [
-    { k: s.runs, v: String(o.n), ...(o.failed.length ? { note: `${o.failed.length} ${s.failedCount}`, noteColor: '#D0453F' } : {}) },
-    { k: s.cost, v: '≈' + fmtCost(o.cost) },
-    { k: s.inOut, v: `${fmtTokens(o.input)} / ${fmtTokens(o.output)}` },
-    { k: s.agentTime, v: fmtTime(o.work) },
+  return [
+    { k: s.completed, v: String(o.completed) },
+    { k: s.failedTile, v: String(o.failed), ...(o.failed ? { color: '#D0453F' } : {}) },
+    { k: s.peakAtOnce, v: String(o.peak) },
   ]
-  if (o.span > 0) {
-    tiles.push({ k: s.wallTime, v: fmtTime(o.span) })
-    tiles.push({ k: s.parallel, v: `${(o.work / o.span).toFixed(1)}×`, ...(o.peak > 1 ? { note: `${s.peak} ${o.peak}` } : {}) })
-  }
-  return tiles
 }
 
 // The tiles as one line of words, for an alt and for the terminal.
@@ -1120,61 +1083,8 @@ const tilesText = (tiles: Tile[]): string => tiles.map(t => `${t.k} ${t.v}${t.no
 
 const overviewTilesSvg = (W: number, o: Overview): string => svg(W, OVERVIEW_TILES.height, tileRow(W, 0, overviewTiles(o), OVERVIEW_TILES))
 
-// "Longest: Fix the build (12:03) · Costliest: Review (≈$2.10)", or one run named once when it is both.
-const overviewHighlights = (o: Overview, at: number): string => {
-  const s = tr()
-  const { longest: l, costliest: c } = o
-  if (!l || o.bars.length < 2) return ''
-  const name = (a: AgentRun) => clip(a.description || a.type, 48)
-  // With no cost measured, the costliest run says nothing.
-  if (!c || c.costUsd <= 0) return `${s.longest}: ${name(l)} (${fmtTime(elapsed(l, at))})`
-  if (l === c) return `${s.longestCostliest}: ${name(l)} (${fmtTime(elapsed(l, at))}, ≈${fmtCost(l.costUsd)})`
-  return `${s.longest}: ${name(l)} (${fmtTime(elapsed(l, at))}) · ${s.costliest}: ${name(c)} (≈${fmtCost(c.costUsd)})`
-}
-
-const LANE_H = 6
-const LANE_GAP = 3
-const timelineHeight = (o: Overview): number => 6 + o.lanes * (LANE_H + LANE_GAP) + 14
-
-// The finished runs on one time axis, a bar each in its role's colour (a failed one a red outline), stacked where they overlapped.
-const timelineSvg = (W: number, o: Overview): string => {
-  const pad = 2
-  const inner = W - 2 * pad
-  const x = (t: number) => pad + (o.span ? ((t - o.start) / o.span) * inner : 0)
-  const bars = o.bars
-    .map(({ a, lane }) => {
-      const x0 = x(a.startedAt)
-      // A pixel short of its end, so runs back to back in one lane stay apart.
-      const w = Math.max(3, x(Math.max(a.startedAt, a.endedAt ?? a.startedAt)) - x0 - 1)
-      const y = 6 + lane * (LANE_H + LANE_GAP)
-      // A failed run is an outline: a role's own colour may be red too (critic).
-      if (a.status === 'failed') {
-        return `<rect x="${(x0 + 0.6).toFixed(1)}" y="${y + 0.6}" width="${Math.max(1, w - 1.2).toFixed(1)}" height="${LANE_H - 1.2}" rx="2" fill="none" stroke="#D0453F" stroke-width="1.2"/>`
-      }
-      return `<rect x="${x0.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${LANE_H}" rx="2" fill="${colorOf(roleOf(a))}"/>`
-    })
-    .join('')
-  const axisY = 6 + o.lanes * (LANE_H + LANE_GAP) + 10
-  return svg(
-    W,
-    timelineHeight(o),
-    `<rect class="tile" x="0" y="2" width="${W}" height="${o.lanes * (LANE_H + LANE_GAP) + 5}" rx="4"/>${bars}
-<text class="m" ${startText(pad, axisY)} font-family="${FONT}" font-size="10">0:00</text>
-<text class="m" ${endText(W - pad, axisY)} font-family="${FONT}" font-size="10" font-variant-numeric="tabular-nums">${fmtTime(o.span)}</text>`,
-  )
-}
-
-// The terminal's timeline: how many runs were at work across the span, one block character per column.
-const activityText = (o: Overview, width: number): string => {
-  if (!o.span || !o.bars.length) return ''
-  const blocks = ' ▁▂▃▄▅▆▇█'
-  const counts = Array.from({ length: width }, (_, i) => {
-    const t = o.start + ((i + 0.5) / width) * o.span
-    return o.bars.filter(({ a }) => a.startedAt <= t && (a.endedAt ?? a.startedAt) >= t).length
-  })
-  const top = Math.max(1, ...counts)
-  return counts.map(c => blocks[c ? Math.max(1, Math.round((c / top) * 8)) : 0]).join('')
-}
+// "Longest agent · Most expensive agent: ", the words before a highlighted run's name.
+const highlightLabel = (h: Highlight): string => `${h.labels.join(' · ')}: `
 
 // Collapsed, the header's tiles stay and the rows shrink to one strip of crabs.
 // `note` ("2 running · 5 finished") is drawn at the right, and the crabs take the room before it.
@@ -2240,10 +2150,9 @@ export const register: Register = (on, options) => {
       />
     )
     const breakdown = p.isCostOpen ? costByRole(everyone) : []
-    // Closed, the finished section is an overview: totals, a timeline, the standouts and any failures.
+    // Closed, the finished section is an overview: its counts, then the runs that stand out.
     const isOverview = finished.length > 0 && !p.isDoneOpen
     const overview = isOverview ? overviewOf(finished, at) : null
-    const highlights = overview ? overviewHighlights(overview, at) : ''
     const costLines = breakdown.map((g, i) => (
       <Text key={`cost-${i}`} dimColor wrap="truncate-end">
         {`  ${costLine(g, t.cost)}`}
@@ -2384,11 +2293,11 @@ export const register: Register = (on, options) => {
       // room for up to LITE_KEPT later agents as one-line rows; past that budget the rest are one-line rows,
       // and past even those, counted on one line. Planned tasks take what is left. Section counts stay whole.
       let room = TREE_CHARS - header.length - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
-      const timeline = overview && overview.bars.length ? memo.get(`o${JSON.stringify([W, overview.bars.map(({ a, lane }) => [a.startedAt, a.endedAt, a.status, roleOf(a), lane])])}`, () => timelineSvg(W, overview)) : ''
       const metrics = overview ? memo.get(`ot${JSON.stringify([W, overviewTiles(overview)])}`, () => overviewTilesSvg(W, overview)) : ''
-      room -= timeline.length + metrics.length + 1000
-      // Failures stay listed by name in the overview, as each needs a look.
-      const listed = [...running, ...(p.isDoneOpen ? finished : (overview?.failed ?? []))]
+      room -= metrics.length + 1000
+      // Closed, the finished runs drawn are the ones that stand out (or the one run there is).
+      const standouts = overview ? [...overview.rows, ...overview.highlights.map(h => h.a)] : []
+      const listed = [...running, ...(p.isDoneOpen ? finished : standouts)]
       const full = new Set<AgentRun>()
       const lite = new Set<AgentRun>()
       listed.forEach((a, i) => {
@@ -2431,14 +2340,13 @@ export const register: Register = (on, options) => {
       const row = (a: AgentRun, state: string) => (full.has(a) ? agentRow(a, state) : lite.has(a) ? liteRow(a) : null)
       const lines =
         1 + costLines.length + (isEmpty ? 1 : 0) + (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0) + (planned.length > 0 ? 1 : 0) + (hidden > 0 ? 1 : 0) +
-        (overview && highlights ? 1 : 0)
+        (overview ? overview.highlights.length : 0)
       const gridH =
         headerHeight(title) +
         (lines + lite.size) * LINE_H +
         ((main ? 1 : 0) + full.size) * 66 +
         shownPlanned.length * 46 +
-        (overview ? OVERVIEW_TILES.height : 0) +
-        (timeline && overview ? timelineHeight(overview) : 0)
+        (overview ? OVERVIEW_TILES.height : 0)
       lastDrawn = { gridH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
       return (
         <Box flexDirection="column">
@@ -2460,15 +2368,14 @@ export const register: Register = (on, options) => {
             {overview && metrics && (
               <Svg key="o-tiles" source={metrics} alt={tilesText(overviewTiles(overview))} width={W} height={OVERVIEW_TILES.height} />
             )}
-            {overview && timeline && (
-              <Svg key="o-time" source={timeline} alt={`${s.timeline}: ${overview.bars.length} ${s.agentsCount} over ${fmtTime(overview.span)}`} width={W} height={timelineHeight(overview)} />
-            )}
-            {highlights && (
-              <Text key="o-high" dimColor wrap="truncate-end">
-                {highlights}
-              </Text>
-            )}
-            {overview?.failed.map(a => row(a, s.isFinished))}
+            {overview?.rows.map(a => row(a, s.isFinished))}
+            {overview?.highlights.map(hl => [
+              <Text key={`hl-${hl.a.id}`} wrap="truncate-end">
+                <Text dimColor>{highlightLabel(hl)}</Text>
+                <Text bold>{hl.a.description || hl.a.type}</Text>
+              </Text>,
+              row(hl.a, s.isFinished),
+            ])}
             {planned.length > 0 && section('h-plan', `${s.planned} · ${planned.length}`)}
             {shownPlanned.map(pl => (
               <Svg key={`plan-${pl.n}`} source={plannedDrawing(pl)} alt={`${pl.n}. ${pl.title}: ${s.isPlanned}`} width={W} height={46} />
@@ -2561,24 +2468,21 @@ export const register: Register = (on, options) => {
                     <Text key={`ot-${i}`}>
                       {i ? <Text dimColor> · </Text> : null}
                       <Text dimColor>{t.k} </Text>
-                      <Text bold>{t.v}</Text>
+                      <Text bold color={t.color ? 'red' : undefined}>{t.v}</Text>
                       {t.note ? <Text color={t.noteColor ? 'red' : undefined} dimColor={!t.noteColor}>{` (${t.note})`}</Text> : null}
                     </Text>
                   ))}
                 </Text>
-                {overview.bars.length > 1 && (
-                  <Text color={ACCENT} wrap="truncate-end">
-                    {activityText(overview, Math.max(8, cols - 2))}
-                  </Text>
-                )}
-                {highlights && (
-                  <Text dimColor wrap="truncate-end">
-                    {highlights}
-                  </Text>
-                )}
               </Box>
             )}
-            {overview?.failed.map(row)}
+            {overview?.rows.map(row)}
+            {overview?.highlights.map(hl => [
+              <Text key={`hl-${hl.a.id}`} wrap="truncate-end">
+                <Text dimColor>{highlightLabel(hl)}</Text>
+                <Text bold>{hl.a.description || hl.a.type}</Text>
+              </Text>,
+              row(hl.a),
+            ])}
             {planned.length > 0 && <Text dimColor>{s.planned} · {planned.length}</Text>}
             {planned.map(pl => {
               const tier = pl.tier in TIER_COLOR ? pl.tier : 'other'

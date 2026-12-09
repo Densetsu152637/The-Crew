@@ -82,32 +82,83 @@ test('extras: collapsed, the panel counts its subagents by state', async ($, on)
   await ui.unmount()
 })
 
-test('extras: finished subagents read as an overview until the section is opened', async ($, on) => {
+test('extras: one finished subagent reads as counts and its own row, until the section is opened', async ($, on) => {
   const clock = await session($, on)
   await sub($, 100)
   await clock.advance(90_000)
   await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
-  const isRow = (alt: string) => /^Rated work: .*, finished$/.test(alt)
   const alts = async () => (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   expect((await ui.find({ type: 'Button', key: 'done' }))?.props.label).toBe('▸ Finished · 1')
-  // The figures are tiles: runs, cost, tokens in and out, agent time, wall time, and how parallel it ran.
-  const tiles = (await alts()).find(alt => alt.startsWith('Runs '))
-  expect(tiles).toMatch(/^Runs 1 · Cost ≈\$[\d.]+ · In \/ out \S+ \/ \S+ · Agent time 1:30 · Wall time 1:30 · Parallel 1\.0×$/)
-  expect((await alts()).some(alt => /^Timeline: 1 agents over 1:30$/.test(alt))).toBe(true)
-  expect((await alts()).some(isRow)).toBe(false)
+  // The counts only: cost, tokens and time are the header's.
+  expect(await alts()).toContain('Completed 1 · Failed 0 · Peak at once 1')
+  // With nothing to compare it with, the one run is drawn as it is, under no label.
+  expect((await alts()).some(alt => /^Rated work: .*, finished$/.test(alt))).toBe(true)
+  expect(await ui.find({ type: 'Text', text: /^Longest agent/ })).toBeUndefined()
   await ui.press({ key: 'done' })
-  expect((await alts()).some(isRow)).toBe(true)
-  expect((await alts()).some(alt => alt.startsWith('Runs '))).toBe(false)
+  expect((await alts()).some(alt => alt.startsWith('Completed '))).toBe(false)
+  expect((await alts()).some(alt => /^Rated work: .*, finished$/.test(alt))).toBe(true)
   await ui.unmount()
 })
 
-test('extras: a failed subagent stays listed in the overview', async ($, on) => {
+test('extras: a failed subagent is counted in red and its row says why', async ($, on) => {
   await session($, on)
   await $.turn.complete({ agentId: 'a1', reason: 'error', answer: 'API Error: 529 overloaded', usage: usage(0) } as never)
-  // The terminal labels each figure; the failures are noted beside the runs.
-  expect(await shows($, /^Runs 1 \(1 failed\) · Cost ≈/)).toBeDefined()
+  expect(await shows($, /^Completed 0 · Failed 1 · Peak at once 1$/)).toBeDefined()
   expect(await shows($, /API error: API Error: 529 overloaded/)).toBeDefined()
+})
+
+// Four workers a1-a4, spawned together; `work` bills one, `end` ends one.
+const crew = async ($: Engine, on: On) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.env(on, { LANG: 'en_US.UTF-8' })
+  on('settings.read', async () => ({ value: {} }) as never)
+  on('tool.register', (_$, e) => ({ value: { tool: `mcp__the-crew__${e.name}` } }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', async () => ({ cwd: '/repo' }) as never)
+  on('turn.complete', () => ({ text: '' }) as never)
+  on('turn.step', async function* (_$, e) {
+    return { turnId: e.turnId, index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: (e as { usage?: unknown }).usage ?? null } as never
+  })
+  let n = 0
+  on('agent.spawn', () => ({ model: MODEL, agentId: `a${++n}` }))
+  await $.session.start({ source: 'startup', cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+  for (const d of ['Long', 'Expensive', 'Broken', 'Plain']) {
+    await $.agent.spawn({ tool_use_id: d, prompt: 'p', description: d, subagentType: 'general-purpose', provider: 'engine', parentModel: MODEL, background: true, fork: false } as never)
+  }
+  const work = (id: string, out: number) => step($, { turnId: `t-${id}`, model: MODEL, agentId: id, usage: usage(out) })
+  const end = (id: string, reason = 'answer') =>
+    $.turn.complete({ agentId: id, reason, answer: reason === 'error' ? 'API Error: 529' : 'ok', usage: usage(0) } as never)
+  return { clock, work, end }
+}
+
+test('extras: the runs that stand out are named, each over its own row, and a run standing out twice is drawn once', async ($, on) => {
+  const { clock, work, end } = await crew($, on)
+  await work('a2', 500_000)
+  await work('a4', 10)
+  await clock.advance(30_000)
+  await end('a2')
+  await end('a4')
+  await clock.advance(30_000)
+  await end('a3', 'error')
+  await clock.advance(300_000)
+  await end('a1')
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'crew-agents', props: pane })
+    const labels = (await ui.findAll({ type: 'Text', text: /^(Longest agent|Most expensive agent|Most context used|Latest failure).*: \S/ })).map(el => el.text)
+    expect(labels[0]).toBe('Longest agent: Long')
+    // Most expensive and fullest are the same run: one line names both, and it is drawn once.
+    expect(labels[1]).toMatch(/^Most expensive agent( · Most context used)?: Expensive$/)
+    expect(labels[2]).toBe('Latest failure: Broken')
+    expect(labels).toHaveLength(3)
+    if (surface === 'desktop') {
+      const rows = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt)).filter(alt => /, finished$/.test(alt))
+      expect(rows.map(alt => alt.slice(0, alt.indexOf(':')))).toEqual(['Long', 'Expensive', 'Broken'])
+      expect((await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))).toContain('Completed 3 · Failed 1 · Peak at once 4')
+    }
+    await ui.unmount()
+  }
 })
 
 test('extras: desktop drawings leave a gutter at the right for the scroll bar', async ($, on) => {
@@ -117,17 +168,5 @@ test('extras: desktop drawings leave a gutter at the right for the scroll bar', 
   // 60 columns at 8 px less the pane's own 8 px: 472 px of body, of which 20 stay free.
   expect(widths.length).toBeGreaterThan(0)
   expect(Math.max(...widths)).toBeLessThanOrEqual(452)
-  await ui.unmount()
-})
-
-test('extras: on a narrow pane a tile drops its note before its label, and the alt keeps both', async ($, on) => {
-  const clock = await session($, on)
-  await clock.advance(5_000)
-  await $.turn.complete({ agentId: 'a1', reason: 'error', answer: 'API Error: 529 overloaded', usage: usage(0) } as never)
-  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: { ...pane, bodyColumns: 20 } })
-  const tiles = (await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Runs '))
-  expect(String(tiles?.props.alt)).toMatch(/^Runs 1 \(1 failed\) · /)
-  expect(String(tiles?.props.source)).not.toContain('1 failed')
-  expect(String(tiles?.props.source)).toMatch(/>Run[^<]*</)
   await ui.unmount()
 })

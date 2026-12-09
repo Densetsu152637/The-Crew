@@ -6,6 +6,12 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-09
+
+### Changed
+- **The finished overview shows counts and standout runs.** Closed, the Finished section shows three tiles: Completed, Failed (in red when any did) and Peak at once. Under them, the runs that stand out are named, each over its own full row: **Longest agent**, **Most expensive agent**, **Most context used** and **Latest failure**. A run that stands out more than once is drawn once, under every label it earns. With a single finished run there is nothing to compare, so that run is drawn as a plain row. **▸ Finished · N** still opens the full list.
+- The overview no longer repeats the header's cost, tokens and time. The timeline and the one-line highlights are gone, and failed runs are no longer all listed in the overview: the latest one is named, and the full list holds the rest.
+
 ## [1.6.1] - 2026-12-09
 
 ### Changed
