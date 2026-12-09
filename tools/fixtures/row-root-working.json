@@ -1,0 +1,34 @@
+{
+  "drawer": "row",
+  "width": 480,
+  "args": {
+    "run": {
+      "id": "root",
+      "type": "main",
+      "role": "root",
+      "description": "Main session",
+      "model": "claude-opus-5-5",
+      "effort": "xhigh",
+      "status": "running",
+      "startedAt": 1796792400000,
+      "contextTokens": 312000,
+      "contextMax": 1000000,
+      "inputTokens": 18400000,
+      "outputTokens": 212000,
+      "costUsd": 9.85,
+      "steps": 140,
+      "round": 1,
+      "rate": [
+        [
+          1796828360000,
+          2600
+        ],
+        [
+          1796828385000,
+          3100
+        ]
+      ]
+    },
+    "at": 1796828400000
+  }
+}

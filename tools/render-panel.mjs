@@ -16,7 +16,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const { headerSvg, agentSvg } = await import('../hooks/draw.ts')
+const { CRAB_COL, MARK_COL, headerSvg, agentSvg, agentCrabSvg, agentMarkSvg } = await import('../hooks/draw.ts')
 const { stripIcon, stripSvg } = await import('../hooks/strip.ts')
 const { usageOf, usageSvg } = await import('../hooks/usage.ts')
 
@@ -35,12 +35,26 @@ const FIXTURES = option('--fixtures') ?? join(ROOT, 'tools', 'fixtures')
 const OUT = option('--out') ?? join(ROOT, 'media', 'panel')
 const shown = path => (path.startsWith(ROOT) ? path.slice(ROOT.length + 1).replace(/\\/g, '/') : path)
 
+// A row as the pane lays it out: its three drawings (crab, text, status mark) side by side in one SVG.
+const at = (x, source) => source.replace('<svg ', `<svg x="${x}" `)
+const rowSvg = (w, run, now) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="66" viewBox="0 0 ${w} 66">${at(0, agentCrabSvg(run))}${at(CRAB_COL, agentSvg(w, run, now, true, false))}${at(w - MARK_COL, agentMarkSvg(run))}</svg>`
+
 // One call per drawer: (width, args) -> SVG source.
+//   header: { title, totals: { cost, input, output, time }, rate, avg, crew?: { finished, completed, peak, parallel } }
+//   row:    { run: AgentRun, at }
+//   strip:  { runs: AgentRun[], room? }
+//   usage:  { runs: AgentRun[], at, mode: day | week | total, back?, cols?, metric?: agents | cost | tokens }
+// The usage chart's columns default as the desktop pane picks them (the window's own, or one per 4 px in total).
 const DRAWERS = {
-  header: (w, a) => headerSvg(w, a.title, a.totals, a.rate, a.avg, false, a.crew ?? null),
-  row: (w, a) => agentSvg(w, a.run, a.at, true, false),
-  strip: (w, a) => stripSvg(w, a.runs.map(stripIcon), a.room).source,
-  usage: (w, a) => usageSvg(w, usageOf(a.runs, a.at, a.mode, a.back), a.isNow),
+  header: (w, a) => headerSvg(w, a.title ?? '', a.totals, a.rate, a.avg, false, a.crew ?? null),
+  row: (w, a) => rowSvg(w, a.run, a.at),
+  strip: (w, a) => stripSvg(w, a.runs.map(stripIcon), a.room ?? 60_000).source,
+  usage: (w, a) => {
+    const back = a.back ?? 0
+    const cols = a.cols ?? (a.mode === 'total' ? Math.max(24, Math.floor((w - 4) / 4)) : undefined)
+    return usageSvg(w, usageOf(a.runs, a.at, a.mode, back, cols, a.metric ?? 'agents'), back === 0)
+  },
 }
 
 const listing = (dir, ext) => {

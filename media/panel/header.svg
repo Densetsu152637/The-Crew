@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="136" viewBox="0 0 480 136"><style>.t{fill:#1f1f1f}.s{fill:#6b6b68}.tile{fill:#f4f3f0}@media (prefers-color-scheme: dark){.t{fill:#ececec}.s{fill:#a8a8a4}.tile{fill:#262625}}</style>
+<rect class="tile" x="0" y="0" width="140" height="40" rx="8"/>
+<text class="s" x="9" y="16" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="11">Cost (est.)</text>
+<text class="t" x="9" y="33" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="15" font-weight="600" font-variant-numeric="tabular-nums">≈$34.43</text><rect class="tile" x="146" y="0" width="166" height="40" rx="8"/>
+<text class="s" x="155" y="16" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="11">Input</text>
+<text class="t" x="155" y="33" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="15" font-weight="600" font-variant-numeric="tabular-nums">33.00M</text><rect class="tile" x="318" y="0" width="162" height="40" rx="8"/>
+<text class="s" x="327" y="16" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="11">Output</text>
+<text class="t" x="327" y="33" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="15" font-weight="600" font-variant-numeric="tabular-nums">690.00k</text><rect class="tile" x="0" y="46" width="140" height="40" rx="8"/>
+<text class="s" x="9" y="62" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="11">Time</text>
+<text class="t" x="9" y="79" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="15" font-weight="600" font-variant-numeric="tabular-nums">10:00:00</text><rect class="tile" x="146" y="46" width="166" height="40" rx="8"/>
+<text class="s" x="155" y="62" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="11">Tokens/s</text>
+<text class="t" x="155" y="79" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="15" font-weight="600" font-variant-numeric="tabular-nums">96</text><rect class="tile" x="318" y="46" width="162" height="40" rx="8"/>
+<text class="s" x="327" y="62" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="11">Avg tok/s</text>
+<text class="t" x="327" y="79" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="15" font-weight="600" font-variant-numeric="tabular-nums">41.0</text><rect class="tile" x="0" y="92" width="140" height="40" rx="8"/>
+<text class="s" x="9" y="108" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="11">Completed</text>
+<text class="t" x="9" y="125" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="15" font-weight="600" font-variant-numeric="tabular-nums">14/15</text><rect class="tile" x="146" y="92" width="166" height="40" rx="8"/>
+<text class="s" x="155" y="108" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="11">Peak subagents</text>
+<text class="t" x="155" y="125" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="15" font-weight="600" font-variant-numeric="tabular-nums">3</text><rect class="tile" x="318" y="92" width="162" height="40" rx="8"/>
+<text class="s" x="327" y="108" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="11">Avg parallelism</text>
+<text class="t" x="327" y="125" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif" font-size="15" font-weight="600" font-variant-numeric="tabular-nums">1.4×</text></svg>

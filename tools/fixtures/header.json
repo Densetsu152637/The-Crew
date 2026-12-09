@@ -1,0 +1,20 @@
+{
+  "drawer": "header",
+  "width": 480,
+  "args": {
+    "totals": {
+      "cost": 34.43,
+      "input": 33000000,
+      "output": 690000,
+      "time": 36000000
+    },
+    "rate": 96,
+    "avg": 41,
+    "crew": {
+      "finished": 15,
+      "completed": 14,
+      "peak": 3,
+      "parallel": 1.4
+    }
+  }
+}
