@@ -70,7 +70,7 @@ test('root: the totals keep input and output tokens apart', async ($, on) => {
   await mainTurn($)
   const ui = await terminal($)
   // Input is the prompt side with cache reads (10K + 190K); output is the 5K written.
-  expect(await ui.find({ type: 'Text', text: /^Cost ≈\$0\.18 · Input 200\.00k · Output 5\.00k$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Cost \(est\.\) ≈\$0\.18 · Input 200\.00k · Output 5\.00k$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^Time 1:05 · Tokens\/s 83 · / })).toBeDefined()
 })
 

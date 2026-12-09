@@ -106,7 +106,7 @@ test('launching a savvy-* agent no longer starts a flow', async ($, on) => {
   await $.tool.call({ tool: 'Agent', subagent_type: 'savvy-careful', description: 'Old style', prompt: 'Go.' } as never)
   // A flow puts its title at the head of the header (1.x's launch made one titled savvy-flow); there is none.
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
-  const header = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt)).find(alt => alt.includes('Cost '))
-  expect(header?.startsWith('Cost ')).toBe(true)
+  const header = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt)).find(alt => alt.includes('Estimated cost '))
+  expect(header?.startsWith('Estimated cost ')).toBe(true)
   await ui.unmount()
 })

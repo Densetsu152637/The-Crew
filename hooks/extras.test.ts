@@ -62,7 +62,7 @@ test('extras: a refused run gives the API explanation', async ($, on) => {
 test('extras: long times read in days and large costs in thousands', async ($, on) => {
   await session($, on, 100 * 3600_000 + 60_000) // the main session began 100 h 1 min ago
   await sub($, 250_000_000) // Haiku 4.5 at $5/M out: $1250
-  expect(await shows($, /^Cost ≈\$1\.25k · /)).toBeDefined()
+  expect(await shows($, /^Cost \(est\.\) ≈\$1\.25k · /)).toBeDefined()
   expect(await shows($, /^Time 4d 04:01 · /)).toBeDefined()
 })
 
@@ -179,13 +179,23 @@ test('extras: desktop drawings leave a gutter at the right for the scroll bar', 
   await ui.unmount()
 })
 
+test('extras: the cost reads as an estimate: the tile says Cost (est.), the alt says estimated cost', async ($, on) => {
+  await session($, on)
+  await sub($, 2_000_000)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const header = (await ui.findAll({ type: 'Svg' })).find(el => /estimated cost ≈\$/i.test(String(el.props.alt)))
+  expect(String(header?.props.alt)).toMatch(/^Estimated cost ≈\$[\d.]+k? · Input /)
+  expect(String(header?.props.source)).toContain('>Cost (est.)</text>')
+  await ui.unmount()
+})
+
 test('extras: the header tiles line up in columns from row to row', async ($, on) => {
   const clock = await session($, on)
   await sub($, 2_000_000)
   await clock.advance(90_000)
   await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
-  const header = String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Cost '))?.props.source)
+  const header = String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Estimated cost '))?.props.source)
   const tiles = [...header.matchAll(/<rect class="tile" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/g)].map(m => ({ x: m[1], y: Number(m[2]), w: m[3] }))
   const rows = [...new Set(tiles.map(t => t.y))].map(y => tiles.filter(t => t.y === y).map(t => `${t.x}+${t.w}`))
   expect(rows).toHaveLength(3)

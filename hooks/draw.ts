@@ -150,7 +150,8 @@ export const runningCrabCss = (body: string): string => {
 // figures shrink, through `sizes`, only when the pane cannot fit them. A tile with `clockMs` counts by itself
 // (see `clock`); one with a `color` draws its figure in it; one with a `note` carries it at the right of its label, in `noteColor` if given, while the
 // tile has room for both.
-export type Tile = { k: string; v: string; note?: string; noteColor?: string; color?: string; clockMs?: number }
+// `spoken`: the label the alt reads in place of `k`, where the drawn label is abbreviated.
+export type Tile = { k: string; v: string; spoken?: string; note?: string; noteColor?: string; color?: string; clockMs?: number }
 export type TileLayout = { sizes: [number, number][]; height: number; labelY: number; figureY: number }
 
 export const HEADER_TILES: TileLayout = { sizes: [[15, 11], [13, 11], [11, 9], [9, 8]], height: 40, labelY: 16, figureY: 33 }
@@ -244,7 +245,7 @@ export const headerRows = (t: ReturnType<typeof totals>, rate: number, avg: numb
   const s = tr()
   return [
     [
-      { k: s.cost, v: '≈' + fmtCost(t.cost) },
+      { k: s.cost, spoken: s.estimatedCost, v: '≈' + fmtCost(t.cost) },
       { k: s.input, v: fmtTokens(t.input) },
       { k: s.output, v: fmtTokens(t.output) },
     ],
@@ -283,8 +284,8 @@ export const headerHeight = (title: string, crew: CrewStats | null): number => {
   return (title ? 28 : 0) + rows * HEADER_TILES.height + (rows - 1) * HEADER_ROW_GAP + 4
 }
 
-// The header's tiles as words, for its alt and for the terminal: one line per row.
-export const headerLines = (rows: Tile[][]): string[] => rows.map(r => r.map(t => `${t.k} ${t.v}`).join(' · '))
+// The header's tiles as words, for its alt: one line per row, each label as spoken (`Estimated cost`).
+export const headerLines = (rows: Tile[][]): string[] => rows.map(r => r.map(t => `${t.spoken ?? t.k} ${t.v}`).join(' · '))
 
 // `titled: false` leaves the title out, for a row whose title is drawn as a pressable over it.
 // A row is three images side by side, in flow: the crab, the text, the status mark. Only the text
