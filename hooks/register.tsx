@@ -116,6 +116,7 @@ const STRINGS = {
     completed: 'Completed',
     peakSubagents: 'Peak subagents',
     avgParallel: 'Avg parallelism',
+    timeline: 'Timeline',
     longestAgent: 'Longest agent',
     costliestAgent: 'Most expensive agent',
     fullestAgent: 'Most context used',
@@ -1094,6 +1095,78 @@ const overviewOf = (list: readonly AgentRun[], at: number): Overview => {
     add(s.latestFailure, top(a => (a.status === 'failed' ? endOf(a) : 0)))
   }
   return { highlights, rows: timed.length >= 2 ? [] : timed }
+}
+
+// The finished runs on one time axis: each timed run with the lane its bar is drawn in, so runs at the same
+// time stack. Lanes are filled first-fit; past MAX_LANES a bar goes to the lane that frees first.
+type Timeline = { start: number; span: number; bars: { a: AgentRun; lane: number }[]; lanes: number }
+const MAX_LANES = 8
+
+const timelineOf = (list: readonly AgentRun[], at: number): Timeline => {
+  const timed = list.filter(a => !isFolded(a)).sort((x, y) => x.startedAt - y.startedAt)
+  const endOf = (a: AgentRun) => Math.max(a.startedAt, a.endedAt ?? at)
+  let start = Infinity
+  let end = -Infinity
+  const laneEnd: number[] = []
+  const bars = timed.map(a => {
+    start = Math.min(start, a.startedAt)
+    end = Math.max(end, endOf(a))
+    let lane = laneEnd.findIndex(e => e <= a.startedAt)
+    if (lane < 0 && laneEnd.length < MAX_LANES) lane = laneEnd.push(0) - 1
+    if (lane < 0) lane = laneEnd.indexOf(Math.min(...laneEnd))
+    laneEnd[lane] = endOf(a)
+    return { a, lane }
+  })
+  return { start: bars.length ? start : 0, span: bars.length ? end - start : 0, bars, lanes: laneEnd.length }
+}
+
+const LANE_H = 6
+const LANE_GAP = 3
+const timelineHeight = (o: Timeline): number => 6 + o.lanes * (LANE_H + LANE_GAP) + 14
+
+// A bar per run in its role's colour (a failed one a red outline), stacked where they overlapped. The bars of
+// one colour are one path, so a long session's graph stays small against the pane's tree bound.
+const timelineSvg = (W: number, o: Timeline): string => {
+  const pad = 2
+  const inner = W - 2 * pad
+  const x = (t: number) => pad + (o.span ? ((t - o.start) / o.span) * inner : 0)
+  const fills = new Map<string, string>()
+  let outlines = ''
+  for (const { a, lane } of o.bars) {
+    const x0 = x(a.startedAt)
+    // A pixel short of its end, so runs back to back in one lane stay apart.
+    const w = Math.max(3, x(Math.max(a.startedAt, a.endedAt ?? a.startedAt)) - x0 - 1)
+    const y = 6 + lane * (LANE_H + LANE_GAP)
+    // A failed run is an outline: a role's own colour may be red too (critic).
+    if (a.status === 'failed') outlines += `M${(x0 + 0.6).toFixed(1)} ${y + 0.6}h${Math.max(1, w - 1.2).toFixed(1)}v${LANE_H - 1.2}h-${Math.max(1, w - 1.2).toFixed(1)}z`
+    else {
+      const c = colorOf(roleOf(a))
+      fills.set(c, `${fills.get(c) ?? ''}M${x0.toFixed(1)} ${y}h${w.toFixed(1)}v${LANE_H}h-${w.toFixed(1)}z`)
+    }
+  }
+  const bars =
+    [...fills].map(([c, d]) => `<path fill="${c}" d="${d}"/>`).join('') +
+    (outlines ? `<path fill="none" stroke="#D0453F" stroke-width="1.2" d="${outlines}"/>` : '')
+  const axisY = 6 + o.lanes * (LANE_H + LANE_GAP) + 10
+  return svg(
+    W,
+    timelineHeight(o),
+    `<rect class="tile" x="0" y="2" width="${W}" height="${o.lanes * (LANE_H + LANE_GAP) + 5}" rx="4"/>${bars}
+<text class="m" ${startText(pad, axisY)} font-family="${FONT}" font-size="10">0:00</text>
+<text class="m" ${endText(W - pad, axisY)} font-family="${FONT}" font-size="10" font-variant-numeric="tabular-nums">${fmtTime(o.span)}</text>`,
+  )
+}
+
+// The terminal's timeline: how many runs were at work across the span, one block character per column.
+const activityText = (o: Timeline, width: number): string => {
+  if (!o.span || !o.bars.length) return ''
+  const blocks = ' ▁▂▃▄▅▆▇█'
+  const counts = Array.from({ length: width }, (_, i) => {
+    const t = o.start + ((i + 0.5) / width) * o.span
+    return o.bars.filter(({ a }) => a.startedAt <= t && (a.endedAt ?? a.startedAt) >= t).length
+  })
+  const top = Math.max(1, ...counts)
+  return counts.map(c => blocks[c ? Math.max(1, Math.round((c / top) * 8)) : 0]).join('')
 }
 
 // "Longest agent · Most expensive agent: ", the words before a highlighted run's name.
@@ -2190,6 +2263,8 @@ export const register: Register = (on, options) => {
     const overview = finished.length > 0 ? overviewOf(finished, at) : null
     const standouts = overview ? [...overview.rows, ...overview.highlights.map(hl => hl.a)] : []
     const rest = byStart(finished.filter(a => !standouts.includes(a)))
+    // First in the finished section: the finished runs on one time axis.
+    const timeline = finished.length > 0 ? timelineOf(finished, at) : null
     const crew = crewStats(list, at)
     const costLines = breakdown.map((g, i) => (
       <Text key={`cost-${i}`} dimColor wrap="truncate-end">
@@ -2337,6 +2412,13 @@ export const register: Register = (on, options) => {
       // room for up to LITE_KEPT later agents as one-line rows; past that budget the rest are one-line rows,
       // and past even those, counted on one line. Planned tasks take what is left. Section counts stay whole.
       let room = TREE_CHARS - header.length - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
+      const graph =
+        timeline && timeline.bars.length
+          ? memo.get(`tl${JSON.stringify([W, timeline.bars.map(({ a, lane }) => [a.startedAt, a.endedAt, a.status, roleOf(a), lane])])}`, () => timelineSvg(W, timeline))
+          : ''
+      // A graph that would take more than a third of what is left is not drawn: the rows come first.
+      const hasGraph = graph.length > 0 && graph.length <= room / 3
+      if (hasGraph) room -= graph.length
       // The finished runs drawn as rows are the ones that stand out (or the one run there is); the rest are a strip.
       const listed = [...running, ...standouts]
       const full = new Set<AgentRun>()
@@ -2394,7 +2476,8 @@ export const register: Register = (on, options) => {
         ((main ? 1 : 0) + full.size) * 66 +
         shownPlanned.length * 46 +
         dividers * 9 +
-        (restStrip?.height ?? 0)
+        (restStrip?.height ?? 0) +
+        (hasGraph && timeline ? timelineHeight(timeline) : 0)
       lastDrawn = { gridH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
       return (
         <Box flexDirection="column">
@@ -2414,6 +2497,9 @@ export const register: Register = (on, options) => {
             {running.map(a => row(a, s.isRunning))}
             {finished.length > 0 && divider('d-done')}
             {finished.length > 0 && section('h-done', s.finished)}
+            {hasGraph && timeline && (
+              <Svg key="timeline" source={graph} alt={`${s.timeline}: ${timeline.bars.length} ${s.agentsCount} over ${fmtTime(timeline.span)}`} width={W} height={timelineHeight(timeline)} />
+            )}
             {overview?.rows.map(a => row(a, s.isFinished))}
             {shownHighlights.map(hl => [
               <Text key={`hl-${hl.a.id}`} wrap="truncate-end">
@@ -2516,6 +2602,11 @@ export const register: Register = (on, options) => {
             {running.map(row)}
             {finished.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, 60))}</Text>}
             {finished.length > 0 && <Text dimColor>{s.finished}</Text>}
+            {timeline && timeline.bars.length > 1 && (
+              <Text color={ACCENT} wrap="truncate-end">
+                {activityText(timeline, Math.max(8, cols - 2))}
+              </Text>
+            )}
             {overview?.rows.map(row)}
             {overview?.highlights.map(hl => [
               <Text key={`hl-${hl.a.id}`} wrap="truncate-end">

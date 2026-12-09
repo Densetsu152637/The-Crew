@@ -155,10 +155,15 @@ test('extras: the runs that stand out are named, each over its own row, and a ru
       const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
       const rows = alts.filter(alt => /, finished$/.test(alt))
       expect(rows.map(alt => alt.slice(0, alt.indexOf(':')))).toEqual(['Long', 'Expensive', 'Broken'])
+      // The timeline of the finished runs comes first in the section, before the runs that stand out.
+      const graph = alts.findIndex(alt => alt === 'Timeline: 4 agents over 6:00')
+      expect(graph).toBeGreaterThan(-1)
+      expect(graph).toBeLessThan(alts.findIndex(alt => alt.startsWith('Long:')))
       // The run that stands out for nothing is a crab in the strip under them.
       expect(alts).toContain('1 agents: Plain: finished')
       expect(alts.some(alt => alt.endsWith('; Completed 3/4 · Peak subagents 4 · Avg parallelism 1.3×'))).toBe(true)
     }
+    if (surface === 'terminal') expect(await ui.find({ type: 'Text', text: /^[ ▁▂▃▄▅▆▇█]+$/ })).toBeDefined()
     await ui.unmount()
   }
 })
