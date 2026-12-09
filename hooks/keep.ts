@@ -1,4 +1,5 @@
 import type { AgentRun, AgentStatus, Flow, Panel } from '../types'
+import { IDLE_SPANS } from './format.ts'
 
 // What the panel keeps between runs of one session. The engine holds a plugin's state only for the
 // process, so a session resumed later would start with an empty panel; this is the copy that outlives
@@ -148,6 +149,7 @@ const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v)
 function reviveRow(v: unknown): AgentRun | undefined {
   if (!isObject(v) || typeof v.id !== 'string' || typeof v.startedAt !== 'number') return undefined
   const a = v as unknown as AgentRun
+  const spans = Array.isArray(a.idle) ? a.idle.filter(isSpan).slice(-IDLE_SPANS) : []
   return {
     ...a,
     type: typeof a.type === 'string' ? a.type : 'other',
@@ -161,8 +163,13 @@ function reviveRow(v: unknown): AgentRun | undefined {
     costUsd: num(a.costUsd),
     steps: num(a.steps),
     round: num(a.round),
+    idle: spans.length ? spans : undefined,
   }
 }
+
+// An idle span as stored: two finite times, the first before the second.
+const isSpan = (v: unknown): v is [number, number] =>
+  Array.isArray(v) && v.length === 2 && Number.isFinite(v[0]) && Number.isFinite(v[1]) && (v[0] as number) < (v[1] as number)
 
 /**
  * A stored snapshot as the panel resumes it: nothing runs in a process that has just started, so a run

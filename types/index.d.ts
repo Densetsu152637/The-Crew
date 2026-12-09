@@ -37,6 +37,8 @@ export type AgentRun = {
   endedAt?: number
   /** Time spent finished between runs of a reused agent, left out of its elapsed time. */
   idleMs?: number
+  /** The spans a reused run sat finished before it ran again, oldest first, at most 8 (the oldest merged past that). */
+  idle?: [number, number][]
   contextTokens: number
   contextMax: number
   /** Prompt-side tokens summed over requests, cache reads and writes included. */
