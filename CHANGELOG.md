@@ -16,6 +16,7 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 - **Usage chart metric.** **Agents** (default), **Cost** or **Tokens** (input + output), stacked by type: cost and tokens spread each run's amount evenly over its active time. The count axis and its gutter read in the metric's unit, and the legend gives each type's cost or tokens in the window. The panel state gains `usageMetric`.
 - **Open any finished run.** **▸ List** under the finished strip lists its runs as one-line rows, each name opening its thread; each crab in a strip shows its run's name and state on hover. The panel state gains `isStripList`.
 - **Settings**, each defaulting to today's behaviour: `defaultWindow` (`day`, `week`, `total`; the usage chart's window until one is chosen), `startCollapsed` (`off`, `on`; a new session's panel starts collapsed), and `showChart`, `showHighlights`, `showStrip` (`on`, `off`; each section of the finished runs can be left out, and runs the strip would draw are then counted).
+- **Terminal usage chart parity.** The line of blocks has its scale (the tallest column's figure, in the metric's unit) at its left and a marker line under it: a `|` at each of the desktop's markers, labelled where the label fits. A cost chart under a dollar now fills its tallest column, and count lines below a cent or a token are no longer drawn as repeated `$0.00` labels.
 
 ### Migration
 - Orchestrators reporting plans: send each task's `role` (the profile it will be delegated as) instead of `tier`.

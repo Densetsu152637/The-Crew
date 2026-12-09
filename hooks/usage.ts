@@ -97,12 +97,14 @@ export const axisLabel = (ms: number, mode: UsageWindow, isDated = false): strin
 export const usageHeight = USAGE_H + 20
 
 // The count axis's values: round steps (1, 2 or 5 times a power of ten, whole for agents), at most four lines.
+// A step finer than the unit's labels show (a cent, a token) is raised to it, so no two lines read the same.
 export const axisValues = (u: UsageChart): number[] => {
-  if (!u.max) return []
+  if (!(u.max > 0) || !Number.isFinite(u.max)) return []
   const raw = u.max / 4
   const pow = 10 ** Math.floor(Math.log10(raw))
   let step = [1, 2, 5, 10].map(m => m * pow).find(s => s >= raw) ?? 10 * pow
   if (u.metric === 'agents') step = Math.max(1, Math.round(step))
+  else step = Math.max(u.metric === 'cost' ? 0.01 : 1, step)
   const out: number[] = []
   for (let k = 1; k * step <= u.max * (1 + 1e-9); k++) out.push(k * step)
   return out
@@ -242,11 +244,39 @@ export const legendFigure = (t: UsageType, metric: UsageMetric): string => (metr
 export const legendLines = (u: UsageChart, W: number): number =>
   Math.max(1, Math.ceil(textWidth(u.types.map(t => `■ ${roleWord(t.role)} ${legendFigure(t, u.metric)}`).join('  '), 13) / W))
 
-// The terminal's chart: how many subagents were at work in each column, one block character per column.
+// The terminal's chart: how much was at work in each column, one block character per column, the tallest a full
+// block (a cost under a dollar included).
 export const usageText = (u: UsageChart): string => {
   const blocks = ' ▁▂▃▄▅▆▇█'
+  const top = u.max || 1
   return Array.from({ length: u.cols }, (_, c) => {
     const n = u.types.reduce((m, t) => m + (t.counts[c] ?? 0), 0)
-    return blocks[n ? Math.max(1, Math.round((n / Math.max(1, u.max)) * 8)) : 0]
+    return blocks[n ? Math.min(8, Math.max(1, Math.round((n / top) * 8))) : 0]
   }).join('')
+}
+
+// The terminal chart's scale: the tallest column's figure in the metric's unit, at the left of the blocks. The
+// gutter is its width and a space; the terminal takes it from its columns before asking for the chart's.
+export const usageScale = (u: UsageChart): string => fmtMetric(u.max, u.metric)
+export const usageGutter = (u: UsageChart): number => usageScale(u).length + 1
+
+// The terminal chart's marker line, under its blocks: a `|` at the column of each of the desktop's markers, and its
+// label after it, or before it where after runs into the next label or off the end (an end-anchored label always
+// before). A label that fits neither way is left out, its marker kept. `gutter` blanks lead the line, under the scale.
+export const usageMarks = (u: UsageChart, isNow: boolean, gutter = 0): string => {
+  const line = new Array<string>(u.cols).fill(' ')
+  const colOf = (t: number) => Math.min(u.cols - 1, Math.max(0, Math.floor(((t - u.start) / (u.end - u.start)) * u.cols)))
+  const markers = markersOf(u, isNow).map(m => ({ ...m, c: colOf(m.t) }))
+  for (const m of markers) line[m.c] = '|'
+  // Blank cells from `from` for `w`, with no other label's text touching either side.
+  const isLabel = (i: number) => i >= 0 && i < u.cols && line[i] !== ' ' && line[i] !== '|'
+  const fits = (from: number, w: number) =>
+    from >= 0 && from + w <= u.cols && line.slice(from, from + w).every(ch => ch === ' ') && !isLabel(from - 1) && !isLabel(from + w)
+  for (const m of markers) {
+    const w = m.label.length
+    const from = m.anchor !== 'end' && fits(m.c + 1, w) ? m.c + 1 : m.c - w
+    if (!fits(from, w)) continue
+    for (let i = 0; i < w; i++) line[from + i] = m.label[i]!
+  }
+  return ' '.repeat(gutter) + line.join('').trimEnd()
 }
