@@ -100,6 +100,8 @@ Costs are rough estimates from token counts and list prices (as of 2026-12-09), 
 
 ## Settings
 
+`defaultWindow`: `day` (default), `week` or `total`, the usage chart's window until you choose one. `startCollapsed`: `off` (default) or `on`, whether a new session's panel starts collapsed. `showChart`, `showHighlights`, `showStrip`: `on` (default) or `off`, to leave a section of the finished runs out (runs the strip would draw are then counted).
+
 `autoOpen`: `any` (default) or `off`. With `any` the panel also opens, once per session, when any subagent starts or a plan is reported; with `off` it opens only at session start (`openAtStart`) or on `/crew`.
 
 `openAtStart`: `on` (default) or `off`. With `on` the panel opens when a session starts (once per session, so closing it stays closed); with `off` it opens only per `autoOpen` or `/crew`.

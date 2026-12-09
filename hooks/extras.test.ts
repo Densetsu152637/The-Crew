@@ -366,3 +366,52 @@ test('extras: each crab in the finished strip names its run on hover, and List s
   expect((await ui.find({ type: 'Button', key: 'back' }))?.props.label).toBe('‹ Agents')
   await ui.unmount()
 })
+
+// Four finished runs, three of them standing out: the setup the section settings are read against.
+const crewDone = async ($: Engine, on: On) => {
+  const { clock, work, end } = await crew($, on)
+  await work('a2', 500_000)
+  await clock.advance(30_000)
+  for (const id of ['a2', 'a4', 'a1']) await end(id)
+  await end('a3', 'error')
+  return $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+}
+const alts = async (ui: { findAll: (q: never) => Promise<{ props: Record<string, unknown> }[]> }) =>
+  (await ui.findAll({ type: 'Svg' } as never)).map(el => String(el.props.alt))
+
+test('settings: defaultWindow opens the usage chart on its window', { options: { defaultWindow: 'week' } }, async ($, on) => {
+  const ui = await crewDone($, on)
+  expect((await alts(ui)).some(alt => alt.startsWith('Subagent usage, Week: '))).toBe(true)
+  expect((await ui.find({ type: 'Button', key: 'usage-week' }))?.props.label).toBe('[Week]')
+  await ui.unmount()
+})
+
+test('settings: startCollapsed on starts a new panel collapsed', { options: { startCollapsed: 'on' } }, async ($, on) => {
+  await session($, on)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  expect((await ui.find({ type: 'Button', key: 'compact' }))?.props.label).toBe('Expand')
+  expect((await alts(ui)).some(alt => alt.startsWith('2 agents: Main session'))).toBe(true)
+  await ui.unmount()
+})
+
+test('settings: showChart off leaves out the usage chart and its controls', { options: { showChart: 'off' } }, async ($, on) => {
+  const ui = await crewDone($, on)
+  expect((await alts(ui)).some(alt => alt.startsWith('Subagent usage'))).toBe(false)
+  expect(await ui.find({ type: 'Button', key: 'usage-day' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('settings: showHighlights off names no run; every finished run is in the strip', { options: { showHighlights: 'off' } }, async ($, on) => {
+  const ui = await crewDone($, on)
+  expect(await ui.find({ type: 'Text', text: /^(Longest agent|Most expensive agent|Latest failure): / })).toBeUndefined()
+  expect((await alts(ui)).some(alt => alt.startsWith('4 agents: '))).toBe(true)
+  await ui.unmount()
+})
+
+test('settings: showStrip off counts the runs it would draw', { options: { showStrip: 'off' } }, async ($, on) => {
+  const ui = await crewDone($, on)
+  expect((await alts(ui)).some(alt => /^\d+ agents: /.test(alt) && !alt.includes('Main session'))).toBe(false)
+  expect(await ui.find({ type: 'Button', key: 'strip-list' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^\+1 more not shown$/ })).toBeDefined()
+  await ui.unmount()
+})

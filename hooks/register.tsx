@@ -23,7 +23,6 @@ const flow = atom({ plugin: 'the-crew', key: 'flow' } as const, null)
 const agents = atom({ plugin: 'the-crew', key: 'agents' } as const, [])
 const panel = atom({ plugin: 'the-crew', key: 'panel' } as const, {
   isCompact: false,
-  usage: 'day' as const,
   usageBack: 0,
   autoOpenedFor: '',
   viewing: '',
@@ -684,6 +683,10 @@ export const register: Register = (on, options) => {
     }
     sessionCwd = typeof e.cwd === 'string' ? e.cwd : ''
     otherSessions = null
+    // A panel with nothing on it yet starts as `startCollapsed` says; a resumed copy then sets its own.
+    if ((await read($, agents)).length === 0 && (await read($, root)) === null) {
+      await update($, panel, prev => ({ ...prev, isCompact: options.startCollapsed === 'on' }))
+    }
     await loadSnapshot($)
     try {
       await promoteSession($)
@@ -1216,19 +1219,23 @@ export const register: Register = (on, options) => {
     )
     const breakdown = p.isCostOpen ? costByRole(everyone) : []
     // The finished section: the runs that stand out, each as its own row, then a strip of the rest.
-    const overview = finished.length > 0 ? overviewOf(finished, at) : null
+    // Settings: each section can be left out (`showChart`, `showHighlights`, `showStrip`).
+    const showChart = options.showChart !== 'off'
+    const showStrip = options.showStrip !== 'off'
+    const found = finished.length > 0 ? overviewOf(finished, at) : null
+    const overview = found && options.showHighlights === 'off' ? { ...found, highlights: [] } : found
     const standouts = overview ? [...overview.rows, ...overview.highlights.map(hl => hl.a)] : []
     const rest = byStart(finished.filter(a => !standouts.includes(a)))
     // First in the finished section: subagent usage over the chosen window, running ones included.
     // The chart ends at the time it is drawn, not at the panel's last tick: idle, that tick may be hours old.
     // Up to the next whole minute, so the drawing is reused within a minute and a run started now stays in it.
     const usageAt = finished.length > 0 ? Math.ceil(Math.max(at, await $.clock.now()) / 60_000) * 60_000 : at
-    const usageMode: UsageWindow = p.usage ?? 'day'
+    const usageMode: UsageWindow = p.usage ?? (options.defaultWindow === 'week' || options.defaultWindow === 'total' ? options.defaultWindow : 'day')
     const usageMetric: UsageMetric = p.usageMetric ?? 'agents'
     const metricWord = usageMetric === 'cost' ? `, ${s.costMetric}` : usageMetric === 'tokens' ? `, ${s.tokensMetric}` : ''
     const usageBack = usageMode === 'total' ? 0 : (p.usageBack ?? 0)
     // All sessions adds this project's other stored sessions, read once and kept until the scope is chosen again.
-    const isAllSessions = finished.length > 0 && p.usageScope === 'all'
+    const isAllSessions = showChart && finished.length > 0 && p.usageScope === 'all'
     if (isAllSessions && !otherSessions) otherSessions = await readOtherSessions($)
     const others = isAllSessions && otherSessions ? otherSessions : { runs: [], sessions: 0, folded: 0 }
     const usageRuns = others.runs.length ? [...list, ...others.runs] : list
@@ -1237,7 +1244,7 @@ export const register: Register = (on, options) => {
     const firstStart = Math.min(Infinity, ...usageRuns.filter(a => !isFolded(a)).map(a => a.startedAt))
     const hasEarlier = usageMode !== 'total' && usageAt - (usageBack + 1) * USAGE_COLS[usageMode][0] > firstStart
     const usageControls =
-      finished.length > 0 ? (
+      showChart && finished.length > 0 ? (
         <Box key="usage-controls" flexDirection="row" gap={2}>
           {(['day', 'week', 'total'] as const).map(m => (
             <Button
@@ -1442,7 +1449,7 @@ export const register: Register = (on, options) => {
       let room = TREE_CHARS - header.length - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
       // The chart takes at most a third of what is left: past that its columns are halved, coarser but whole, and
       // only one that still will not fit at a dozen columns is left out, with its controls.
-      let usage = finished.length > 0 ? usageOf(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined, usageMetric) : null
+      let usage = showChart && finished.length > 0 ? usageOf(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined, usageMetric) : null
       let graph = ''
       while (usage) {
         const u = usage
@@ -1475,13 +1482,13 @@ export const register: Register = (on, options) => {
         room -= cost
         shownPlanned.push(pl)
       }
-      const restStrip = rest.length
+      const restStrip = rest.length && showStrip
         ? JSON.parse(memo.get(`sf${JSON.stringify([W, room, rest.map(stripIcon)])}`, () => JSON.stringify(stripSvg(W, rest.map(stripIcon), room)))) as { source: string; height: number; shown: number }
         : null
       // Listed, the strip's runs follow it as one-line rows, each opening its thread, while the room lasts.
       const listRoom = room - (restStrip?.source.length ?? 0)
-      const stripList = p.isStripList && rest.length ? rest.slice(0, Math.max(0, Math.floor(listRoom / LITE_COST))) : []
-      const hidden = listed.length - full.size - lite.size + planned.length - shownPlanned.length + (p.isStripList ? rest.length - stripList.length : 0)
+      const stripList = p.isStripList && showStrip && rest.length ? rest.slice(0, Math.max(0, Math.floor(listRoom / LITE_COST))) : []
+      const hidden = listed.length - full.size - lite.size + planned.length - shownPlanned.length + (!showStrip ? rest.length : p.isStripList ? rest.length - stripList.length : 0)
       // One line per agent past the budget: its title (opening its thread) and its state in words.
       const liteRow = (a: AgentRun) => (
         <Box key={`lite-${a.id}`} flexDirection="row" gap={1}>
@@ -1506,7 +1513,7 @@ export const register: Register = (on, options) => {
       const lines =
         1 + costLines.length + (isEmpty ? 1 : 0) + (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0) + (planned.length > 0 ? 1 : 0) + (hidden > 0 ? 1 : 0) +
         shownHighlights.reduce((n, hl) => n + hl.labels.length, 0) +
-        (rest.length ? 1 : 0) +
+        (rest.length && showStrip ? 1 : 0) +
         stripList.length
       const dividers = (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0)
       const gridH =
@@ -1560,7 +1567,7 @@ export const register: Register = (on, options) => {
               row(hl.a, s.isFinished),
             ])}
             {restStrip && <Svg key="strip-done" source={restStrip.source} alt={`${rest.length} ${s.agentsCount}: ${stripAlt(rest)}`} width={W} height={restStrip.height} />}
-            {rest.length > 0 && (
+            {rest.length > 0 && showStrip && (
               <Button
                 key="strip-list"
                 label={`${p.isStripList ? '▾' : '▸'} ${s.listWord}`}
@@ -1663,7 +1670,7 @@ export const register: Register = (on, options) => {
             {finished.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, 60))}</Text>}
             {finished.length > 0 && <Text dimColor>{s.finished}</Text>}
             {usageControls}
-            {finished.length > 0 &&
+            {showChart && finished.length > 0 &&
               (() => {
                 const u = usageOf(usageRuns, usageAt, usageMode, usageBack, Math.max(8, cols - 2), usageMetric)
                 const label = usageBack === 0 && usageMode !== 'total' ? s.now : axisLabel(u.end, u.mode, true)
@@ -1688,7 +1695,8 @@ export const register: Register = (on, options) => {
               )),
               row(hl.a),
             ])}
-            {rest.length > 0 && (
+            {rest.length > 0 && !showStrip && <Text dimColor>{`+${rest.length} ${s.hidden}`}</Text>}
+            {rest.length > 0 && showStrip && (
               <Text wrap="wrap">
                 {rest.map(a => (
                   <Text key={`r-${a.id}`} color={a.status === 'failed' ? 'red' : colorOf(roleOf(a))}>

@@ -1,6 +1,6 @@
 {
   "name": "the-crew",
-  "version": "2.0.0-beta.6",
+  "version": "2.0.0-beta.7",
   "description": "Agents panel (/crew) with the main session's own row (model, effort, context, estimated cost, time) and a pixel-crab costume per workflow profile, plus the progress bar above the prompt. A fork of savvy-progress by johnnyvizz (MIT).",
   "author": {
     "name": "Densetsu152637",
@@ -23,6 +23,57 @@
       "type": "string",
       "title": "Open at start",
       "description": "on: the panel opens when a session starts. off: it opens only per autoOpen or /crew.",
+      "default": "on",
+      "options": [
+        "on",
+        "off"
+      ]
+    },
+    "defaultWindow": {
+      "type": "string",
+      "title": "Usage chart window",
+      "description": "The window the usage chart opens on: the last day, the last week, or the total.",
+      "default": "day",
+      "options": [
+        "day",
+        "week",
+        "total"
+      ]
+    },
+    "startCollapsed": {
+      "type": "string",
+      "title": "Start collapsed",
+      "description": "on: a new session's panel starts collapsed to its strip of crabs. off: it starts with every row.",
+      "default": "off",
+      "options": [
+        "off",
+        "on"
+      ]
+    },
+    "showChart": {
+      "type": "string",
+      "title": "Show the usage chart",
+      "description": "off: the finished section has no usage chart.",
+      "default": "on",
+      "options": [
+        "on",
+        "off"
+      ]
+    },
+    "showHighlights": {
+      "type": "string",
+      "title": "Show highlighted runs",
+      "description": "off: no run is named as the longest, most expensive and so on; every finished run is in the strip.",
+      "default": "on",
+      "options": [
+        "on",
+        "off"
+      ]
+    },
+    "showStrip": {
+      "type": "string",
+      "title": "Show the finished strip",
+      "description": "off: finished runs that are not highlighted are counted, not drawn.",
       "default": "on",
       "options": [
         "on",

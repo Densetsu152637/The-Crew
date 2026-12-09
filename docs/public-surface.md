@@ -82,6 +82,11 @@ For a built-in, the label under the title stays the agent type (for example `Exp
 | Option | Values | Default | Meaning |
 | --- | --- | --- | --- |
 | `autoOpen` | `any`, `off` | `any` | `any`: the panel opens, once per session, when any subagent starts or a plan is reported. `off`: it never opens on its own (`openAtStart` and `/crew` still open it). A stored value the option no longer lists (1.x's `savvy`) reads as `any`. |
+| `defaultWindow` | `day`, `week`, `total` | `day` | The usage chart's window until one is chosen in the panel. |
+| `startCollapsed` | `off`, `on` | `off` | `on`: a new session's panel starts collapsed. |
+| `showChart` | `on`, `off` | `on` | `off`: the finished section has no usage chart. |
+| `showHighlights` | `on`, `off` | `on` | `off`: no run is named as standing out; every finished run is in the strip. |
+| `showStrip` | `on`, `off` | `on` | `off`: finished runs that are not highlighted are counted, not drawn. |
 | `openAtStart` | `on`, `off` | `on` | `on`: the panel opens when a session starts (once per session). `off`: it opens only per `autoOpen` or `/crew`. |
 
 Removing an option, changing a default, or changing what a value means is major. Adding a value or a new option is minor. (`language` was removed in 0.14.1.)
