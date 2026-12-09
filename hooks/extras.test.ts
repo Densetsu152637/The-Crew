@@ -415,3 +415,47 @@ test('settings: showStrip off counts the runs it would draw', { options: { showS
   expect(await ui.find({ type: 'Text', text: /^\+1 more not shown$/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('settings: startCollapsed off leaves a collapsed panel with nothing on it collapsed at session start', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  mock.env(on, { LANG: 'en_US.UTF-8' })
+  on('settings.read', async () => ({ value: {} }) as never)
+  on('tool.register', (_$, e) => ({ value: { tool: `mcp__the-crew__${e.name}` } }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', async () => ({ cwd: '/repo' }) as never)
+  on('session.messages', () => ({ value: [] }) as never)
+  const mount = () => $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const ui = await mount()
+  await ui.press({ key: 'compact' })
+  expect((await ui.find({ type: 'Button', key: 'compact' }))?.props.label).toBe('Expand')
+  await ui.unmount()
+  await $.session.start({ source: 'startup', cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+  const again = await mount()
+  expect((await again.find({ type: 'Button', key: 'compact' }))?.props.label).toBe('Expand')
+  await again.unmount()
+})
+
+test('extras: List on does not count runs the strip draws as hidden', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  mock.env(on, { LANG: 'en_US.UTF-8' })
+  on('settings.read', async () => ({ value: {} }) as never)
+  on('tool.register', (_$, e) => ({ value: { tool: `mcp__the-crew__${e.name}` } }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', async () => ({ cwd: '/repo' }) as never)
+  on('session.messages', () => ({ value: [] }) as never)
+  on('turn.complete', () => ({ text: '' }) as never)
+  let n = 0
+  on('agent.spawn', () => ({ model: MODEL, agentId: `a${++n}` }))
+  await $.session.start({ source: 'startup', cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+  // Far more finished runs than the list has room for, all of them drawn as crabs in the strip.
+  for (let i = 1; i <= 160; i++) {
+    await $.agent.spawn({ tool_use_id: `t${i}`, prompt: 'p', description: `Run ${i}`, subagentType: 'general-purpose', provider: 'engine', parentModel: MODEL, background: true, fork: false } as never)
+    await $.turn.complete({ agentId: `a${i}`, reason: 'answer', answer: 'ok', usage: usage(0) } as never)
+  }
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  await ui.press({ key: 'strip-list' })
+  expect(await ui.find({ type: 'Text', text: /^\+\d+ more not shown$/ })).toBeUndefined()
+  await ui.unmount()
+})

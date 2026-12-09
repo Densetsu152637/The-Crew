@@ -26,6 +26,9 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 - Tokens/s, in the header and on every row, reads as a whole number rounded to the nearest (`83 tok/s`); Avg tok/s keeps one decimal.
 - `hooks/register.tsx` is split into pure modules (`format.ts`, `draw.ts`, `flow.ts`, `usage.ts`, `strip.ts`); behaviour is unchanged. Relative imports carry the `.ts` extension (`tsconfig.json` sets `allowImportingTsExtensions`), so Node can import the drawing modules directly.
 
+### Fixed
+- With **List** on, the "+N more not shown" count no longer includes runs the strip still draws; with `startCollapsed` off, a session start no longer reopens a panel the person had collapsed.
+
 ## [1.9.1] - 2026-12-09
 
 ### Changed
