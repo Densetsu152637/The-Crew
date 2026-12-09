@@ -3,7 +3,7 @@
 
 import type { AgentRun } from '../types'
 import { colorOf } from './crabs.ts'
-import { FONT, clip, costumeOf, fmtTokens, isFolded, roleOf, statusWord } from './format.ts'
+import { clip, costumeOf, fmtTokens, FONT, isFolded, roleOf, statusWord, xml } from './format.ts'
 import { GRID_TILE, endText, rowCrab, startText, svg } from './draw.ts'
 
 // A strip of crabs, one per run, in rows that wrap at the pane's width: collapsed, every agent; under the
@@ -11,13 +11,21 @@ import { GRID_TILE, endText, rowCrab, startText, svg } from './draw.ts'
 // every run that wears it, so a long session's strip stays small. A running crab has a pulsing mark, a failed
 // one a red one; a folded row carries how many it stands for. Past `room` (characters of the tree) or the
 // tallest drawing the engine takes, the rest are counted at the end.
-export type StripIcon = { k: string; c: string; status: string; count?: number; dim?: boolean }
+// `title` is what a pointer over the crab shows: the run's name and state.
+export type StripIcon = { k: string; c: string; status: string; count?: number; dim?: boolean; title?: string }
 export const STRIP_CELL = 36
 export const STRIP_ROW = 32
 // What one crab adds to the tree, serialized: its placement, then a mark or a count when it has one.
-export const iconChars = (ic: StripIcon): number => 70 + (ic.status === 'running' || ic.status === 'failed' ? 80 : 0) + (ic.count ? 200 : 0)
+export const iconChars = (ic: StripIcon): number =>
+  70 + (ic.status === 'running' || ic.status === 'failed' ? 80 : 0) + (ic.count ? 200 : 0) + (ic.title ? xml(ic.title).length + 30 : 0)
 
-export const stripIcon = (a: AgentRun): StripIcon => ({ k: costumeOf(a), c: colorOf(roleOf(a)), status: a.status, ...(isFolded(a) ? { count: a.folded } : {}) })
+export const stripIcon = (a: AgentRun): StripIcon => ({
+  k: costumeOf(a),
+  c: colorOf(roleOf(a)),
+  status: a.status,
+  title: `${a.description || a.type}: ${statusWord(a.status)}`,
+  ...(isFolded(a) ? { count: a.folded } : {}),
+})
 
 export const stripSvg = (W: number, icons: StripIcon[], room: number): { source: string; height: number; shown: number } => {
   const perRow = Math.max(1, Math.floor((W + STRIP_CELL - 33) / STRIP_CELL))
@@ -47,7 +55,8 @@ export const stripSvg = (W: number, icons: StripIcon[], room: number): { source:
             ? `<circle cx="${x + 32}" cy="${y + 4}" r="3" fill="#D0453F"/>`
             : ''
       const count = ic.count ? `<text class="s" ${endText(x + 34, y + 30)} font-family="${FONT}" font-size="9">${fmtTokens(ic.count)}</text>` : ''
-      return `<use href="#k-${ic.k}${ic.dim ? '-d' : ''}" x="${x}" y="${y}"/>${mark}${count}`
+      const use = `href="#k-${ic.k}${ic.dim ? '-d' : ''}" x="${x}" y="${y}"`
+      return `${ic.title ? `<use ${use}><title>${xml(ic.title)}</title></use>` : `<use ${use}/>`}${mark}${count}`
     })
     .join('')
   const [mx, my] = at(shown.length)

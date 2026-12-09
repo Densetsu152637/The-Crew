@@ -1478,7 +1478,10 @@ export const register: Register = (on, options) => {
       const restStrip = rest.length
         ? JSON.parse(memo.get(`sf${JSON.stringify([W, room, rest.map(stripIcon)])}`, () => JSON.stringify(stripSvg(W, rest.map(stripIcon), room)))) as { source: string; height: number; shown: number }
         : null
-      const hidden = listed.length - full.size - lite.size + planned.length - shownPlanned.length
+      // Listed, the strip's runs follow it as one-line rows, each opening its thread, while the room lasts.
+      const listRoom = room - (restStrip?.source.length ?? 0)
+      const stripList = p.isStripList && rest.length ? rest.slice(0, Math.max(0, Math.floor(listRoom / LITE_COST))) : []
+      const hidden = listed.length - full.size - lite.size + planned.length - shownPlanned.length + (p.isStripList ? rest.length - stripList.length : 0)
       // One line per agent past the budget: its title (opening its thread) and its state in words.
       const liteRow = (a: AgentRun) => (
         <Box key={`lite-${a.id}`} flexDirection="row" gap={1}>
@@ -1502,7 +1505,9 @@ export const register: Register = (on, options) => {
       const shownHighlights = overview ? overview.highlights.filter(hl => full.has(hl.a) || lite.has(hl.a)) : []
       const lines =
         1 + costLines.length + (isEmpty ? 1 : 0) + (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0) + (planned.length > 0 ? 1 : 0) + (hidden > 0 ? 1 : 0) +
-        shownHighlights.reduce((n, hl) => n + hl.labels.length, 0)
+        shownHighlights.reduce((n, hl) => n + hl.labels.length, 0) +
+        (rest.length ? 1 : 0) +
+        stripList.length
       const dividers = (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0)
       const gridH =
         headerH +
@@ -1555,6 +1560,15 @@ export const register: Register = (on, options) => {
               row(hl.a, s.isFinished),
             ])}
             {restStrip && <Svg key="strip-done" source={restStrip.source} alt={`${rest.length} ${s.agentsCount}: ${stripAlt(rest)}`} width={W} height={restStrip.height} />}
+            {rest.length > 0 && (
+              <Button
+                key="strip-list"
+                label={`${p.isStripList ? '▾' : '▸'} ${s.listWord}`}
+                plain
+                onPress={() => update($, panel, prev => ({ ...prev, isStripList: !prev.isStripList }))}
+              />
+            )}
+            {stripList.map(liteRow)}
             {planned.length > 0 && section('h-plan', `${s.planned} · ${planned.length}`)}
             {shownPlanned.map(pl => (
               <Svg key={`plan-${pl.n}`} source={plannedDrawing(pl)} alt={`${pl.n}. ${pl.title}: ${s.isPlanned}`} width={W} height={46} />

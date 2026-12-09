@@ -122,6 +122,7 @@ const crew = async ($: Engine, on: On) => {
   })
   let n = 0
   on('agent.spawn', () => ({ model: MODEL, agentId: `a${++n}` }))
+  on('session.messages', () => ({ value: [] }) as never)
   await $.session.start({ source: 'startup', cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
   for (const d of ['Long', 'Expensive', 'Broken', 'Plain']) {
     await $.agent.spawn({ tool_use_id: d, prompt: 'p', description: d, subagentType: 'general-purpose', provider: 'engine', parentModel: MODEL, background: true, fork: false } as never)
@@ -337,5 +338,31 @@ test('extras: the usage chart stacks agents, estimated cost or tokens, labelled 
   expect(await ui.find({ type: 'Text', text: /generalist \$10\.00/ })).toBeDefined()
   await ui.press({ key: 'usage-metric-tokens' })
   expect(String((await chart())?.props.alt)).toMatch(/^Subagent usage, Day, Tokens: 1 agents, max 2\.00M, each run spread evenly over its time$/)
+  await ui.unmount()
+})
+
+test('extras: each crab in the finished strip names its run on hover, and List shows the strip\'s runs as rows', async ($, on) => {
+  const { clock, work, end } = await crew($, on)
+  await work('a2', 500_000)
+  await clock.advance(30_000)
+  for (const id of ['a2', 'a4', 'a1']) await end(id)
+  await end('a3', 'error')
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const strip = (await ui.findAll({ type: 'Svg' })).find(el => /^\d+ agents: /.test(String(el.props.alt)) && !String(el.props.alt).includes('Main session'))
+  // Every crab in the strip carries its run's name and state, as the strip's alt lists them.
+  const listed = String(strip?.props.alt).replace(/^\d+ agents: /, '').split('; ')
+  expect(listed.length).toBeGreaterThan(0)
+  for (const run of listed) expect(String(strip?.props.source)).toContain(`<title>${run}</title>`)
+  expect((await ui.find({ type: 'Button', key: 'strip-list' }))?.props.label).toBe('▸ List')
+  await ui.press({ key: 'strip-list' })
+  expect((await ui.find({ type: 'Button', key: 'strip-list' }))?.props.label).toBe('▾ List')
+  // Each listed run is a one-line row whose name opens its thread.
+  const names = listed.map(run => run.slice(0, run.lastIndexOf(': ')))
+  const buttons = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label))
+  for (const name of names) expect(buttons).toContain(name)
+  // Pressing one opens its thread in place of the agents.
+  const first = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label) === names[0])
+  await ui.press({ key: String(first?.key) })
+  expect((await ui.find({ type: 'Button', key: 'back' }))?.props.label).toBe('‹ Agents')
   await ui.unmount()
 })

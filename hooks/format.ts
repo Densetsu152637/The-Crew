@@ -66,6 +66,7 @@ export const STRINGS = {
     avgParallel: 'Avg parallelism',
     usage: 'Subagent usage',
     thisSession: 'This session',
+    listWord: 'List',
     agentsMetric: 'Agents',
     costMetric: 'Cost',
     tokensMetric: 'Tokens',

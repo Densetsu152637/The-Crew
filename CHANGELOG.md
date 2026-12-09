@@ -14,6 +14,7 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 ### Added
 - **Usage chart scope.** **This session** (default) or **All sessions**: every stored session of this project (same working folder) counted with this one. Runs folded out of large stored copies have no span to chart and are counted in a note under it. Session copies now record their working folder; copies saved before 2.0 have none and are left out of All sessions. The panel state gains `usageScope`.
 - **Usage chart metric.** **Agents** (default), **Cost** or **Tokens** (input + output), stacked by type: cost and tokens spread each run's amount evenly over its active time. The count axis and its gutter read in the metric's unit, and the legend gives each type's cost or tokens in the window. The panel state gains `usageMetric`.
+- **Open any finished run.** **▸ List** under the finished strip lists its runs as one-line rows, each name opening its thread; each crab in a strip shows its run's name and state on hover. The panel state gains `isStripList`.
 
 ### Migration
 - Orchestrators reporting plans: send each task's `role` (the profile it will be delegated as) instead of `tier`.

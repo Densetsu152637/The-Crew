@@ -73,6 +73,8 @@ export type Panel = {
   usageScope?: 'session' | 'all'
   /** What the usage chart stacks: agents (the default), estimated cost, or tokens (input + output). */
   usageMetric?: 'agents' | 'cost' | 'tokens'
+  /** The finished strip's runs are listed as one-line rows, each opening its thread. */
+  isStripList?: boolean
 }
 
 declare module 'claude-code' {
