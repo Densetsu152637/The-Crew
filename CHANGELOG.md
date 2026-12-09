@@ -22,6 +22,7 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 - Users with `autoOpen: savvy`: nothing to do (it reads as `any`); set `off` to keep the panel shut.
 
 ### Changed
+- The usage chart leaves out the time a reused subagent sat finished; rows keep up to 8 such spans (`idle`).
 - Tokens/s, in the header and on every row, reads as a whole number rounded to the nearest (`83 tok/s`); Avg tok/s keeps one decimal.
 - `hooks/register.tsx` is split into pure modules (`format.ts`, `draw.ts`, `flow.ts`, `usage.ts`, `strip.ts`); behaviour is unchanged. Relative imports carry the `.ts` extension (`tsconfig.json` sets `allowImportingTsExtensions`), so Node can import the drawing modules directly.
 

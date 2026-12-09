@@ -71,3 +71,13 @@ test('scale: the index keeps sessions by size, not count, and always the one bei
   // The shape-1 index, a list of ids, still reads.
   expect(touchIndex(['x', 'y'], 'x', 10).index.map(e => e.id)).toEqual(['x', 'y'])
 })
+
+test('keep: a stored idle list revives with its valid spans only, and a malformed one revives without it', () => {
+  const row = { id: 'g1', startedAt: 1, status: 'done' }
+  const revive = (idle: unknown) => reviveSnapshot({ shape: 2, savedAt: 5, agents: [{ ...row, idle }] })!.agents[0]!.idle
+  expect(revive([[1, 2], [10, 20]])).toEqual([[1, 2], [10, 20]])
+  expect(revive([[1, 2], [5, 3], ['a', 9], [1], null, [4, Infinity], [10, 20]])).toEqual([[1, 2], [10, 20]])
+  expect(revive('soon')).toBeUndefined()
+  expect(revive([[5, 3]])).toBeUndefined()
+  expect(revive(Array.from({ length: 12 }, (_, i) => [i * 2, i * 2 + 1]))).toHaveLength(8)
+})

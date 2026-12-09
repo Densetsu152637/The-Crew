@@ -25,7 +25,7 @@ const SPAWN = {
 }
 
 // The engine beneath the plugin: subagent `a1` has run one turn and finished; `during` runs inside that turn.
-const finished = async ($: Engine, on: On, during?: () => Promise<unknown>) => {
+const finished = async ($: Engine, on: On, during?: (clock: ReturnType<typeof mock.clock>) => Promise<unknown>) => {
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { LANG: 'en_US.UTF-8' })
   on('settings.read', async () => ({ value: {} }) as never)
@@ -43,7 +43,7 @@ const finished = async ($: Engine, on: On, during?: () => Promise<unknown>) => {
   await $.agent.spawn(SPAWN as never)
   const stream = ($.turn.step as (e: unknown) => AsyncIterable<unknown>)({ index: 0, messageCount: 1, turnId: 's1', model: 'claude-haiku-4-5', agentId: 'a1' })
   for await (const _ of stream) void _
-  await during?.()
+  await during?.(clock)
   await $.turn.complete({ turnId: 's1', agentId: 'a1', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
   return clock
 }
@@ -209,4 +209,24 @@ test("resume: a loop the engine's list does not name (its own fork for compactio
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   await ui.unmount()
   expect(alts.filter(a => /, (running|finished)$/.test(a))).toEqual([])
+})
+
+// The terminal panel's usage chart: one block character per column.
+const chartText = async ($: Engine) => {
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const text = await ui.find({ type: 'Text', text: /^[ ▁▂▃▄▅▆▇█]+$/ })
+  await ui.unmount()
+  return String(text?.text ?? '')
+}
+
+test('resume: the usage chart leaves out the hour a reused subagent sat finished', async ($, on) => {
+  // It works for twenty minutes, sits finished for an hour, then works twenty minutes more.
+  const clock = await finished($, on, c => c.advance(1_200_000))
+  expect((await chartText($)).trim().length).toBeGreaterThan(0)
+  await clock.advance(3_600_000)
+  await $.turn.start({ text: 'again', turnId: 's2', agentId: 'a1' } as never)
+  await clock.advance(1_200_000)
+  await $.turn.complete({ turnId: 's2', agentId: 'a1', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  // Work, a gap where it sat finished (an hour spans more than two of the day's columns), work again.
+  expect(await chartText($)).toMatch(/[▁▂▃▄▅▆▇█] +[▁▂▃▄▅▆▇█]/)
 })

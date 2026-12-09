@@ -3,7 +3,7 @@
 
 import type { AgentRun } from '../types'
 import { colorOf } from './crabs.ts'
-import { FONT, fmtCost, fmtTokens, isFolded, roleOf, textWidth, roleWord, tr, xml } from './format.ts'
+import { FONT, activeSpans, fmtCost, fmtTokens, isFolded, roleOf, textWidth, roleWord, tr, xml } from './format.ts'
 import { endText, startText, svg } from './draw.ts'
 
 // Subagent usage over a window of time: the window cut into columns, and in each column how many subagents of
@@ -43,28 +43,35 @@ export const usageOf = (list: readonly AgentRun[], at: number, mode: UsageWindow
   const step = (end - start) / cols
   const by = new Map<string, UsageType>()
   for (const a of timed) {
-    const s0 = a.startedAt
-    const e0 = Math.max(s0 + 1, a.endedAt ?? at)
+    // A reused run counts only while it was at work: the spans it sat finished are left out.
+    const spans = activeSpans(a, at)
+    const active = spans.reduce((n, [s0, e0]) => n + (e0 - s0), 0)
     // The window includes its end, now: a run that started this moment is in it.
-    if (e0 <= start || s0 > end) continue
+    const inWindow = spans.filter(([s0, e0]) => e0 > start && s0 <= end)
+    if (!inWindow.length) continue
     const role = roleOf(a)
     const g = by.get(role) ?? { role, color: colorOf(role), counts: new Array<number>(cols).fill(0), runs: 0, total: 0 }
     g.runs++
-    // Every column the run overlaps, from the one it starts in to the one it ends in.
-    const c0 = Math.min(cols - 1, Math.max(0, Math.floor((s0 - start) / step)))
-    const c1 = Math.max(c0, Math.min(cols - 1, Math.ceil((e0 - start) / step) - 1))
-    // Cost and tokens: the run's whole amount over its whole span, each column taking the share of the run it holds.
+    // Cost and tokens: the run's whole amount over its active time, each column taking the share of it it holds.
     const amount = metric === 'cost' ? a.costUsd : metric === 'tokens' ? (a.inputTokens || 0) + (a.outputTokens || 0) : 0
-    for (let c = c0; c <= c1; c++) {
-      if (metric === 'agents') {
-        g.counts[c]!++
-        continue
+    const counted = new Set<number>()
+    for (const [s0, e0] of inWindow) {
+      // Every column the span overlaps, from the one it starts in to the one it ends in.
+      const c0 = Math.min(cols - 1, Math.max(0, Math.floor((s0 - start) / step)))
+      const c1 = Math.max(c0, Math.min(cols - 1, Math.ceil((e0 - start) / step) - 1))
+      for (let c = c0; c <= c1; c++) {
+        if (metric === 'agents') {
+          // A run is one agent in a column however many of its spans touch it.
+          if (!counted.has(c)) g.counts[c]!++
+          counted.add(c)
+          continue
+        }
+        const from = Math.max(s0, start + c * step)
+        const to = Math.min(e0, start + (c + 1) * step)
+        const share = (amount * Math.max(0, to - from)) / active
+        g.counts[c]! += share
+        g.total += share
       }
-      const from = Math.max(s0, start + c * step)
-      const to = Math.min(e0, start + (c + 1) * step)
-      const share = (amount * Math.max(0, to - from)) / (e0 - s0)
-      g.counts[c]! += share
-      g.total += share
     }
     if (metric === 'agents') g.total = g.runs
     by.set(role, g)

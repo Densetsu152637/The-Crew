@@ -265,6 +265,36 @@ export const fmtTime = (ms: number): string => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
+// At most this many idle spans are kept on a run; past it the two oldest merge into one.
+export const IDLE_SPANS = 8
+
+// A run's idle spans with one more added, kept to IDLE_SPANS.
+export const withIdle = (idle: readonly [number, number][] | undefined, span: [number, number]): [number, number][] => {
+  const out = [...(idle ?? []), span]
+  while (out.length > IDLE_SPANS) {
+    const [a, b] = out
+    out.splice(0, 2, [a![0], b![1]])
+  }
+  return out
+}
+
+// The spans a run was at work: from its start to its end (or `at`), less the spans it sat finished.
+export const activeSpans = (a: AgentRun, at: number): [number, number][] => {
+  const s0 = a.startedAt
+  const e0 = Math.max(s0 + 1, a.endedAt ?? at)
+  const out: [number, number][] = []
+  let from = s0
+  for (const [i0, i1] of [...(a.idle ?? [])].sort((x, y) => x[0] - y[0])) {
+    const lo = Math.max(from, i0)
+    const hi = Math.min(e0, i1)
+    if (hi <= lo) continue
+    if (lo > from) out.push([from, lo])
+    from = hi
+  }
+  if (e0 > from) out.push([from, e0])
+  return out.length ? out : [[s0, e0]]
+}
+
 export const elapsed = (a: AgentRun, at: number): number => (a.endedAt ?? Math.max(at, a.startedAt)) - a.startedAt - (a.idleMs ?? 0)
 
 // Output tokens per second. A running run is read over a rolling window of its recent steps (`rate`:
