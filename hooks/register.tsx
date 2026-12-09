@@ -452,19 +452,28 @@ const modelName = (id: string): string => {
 
 const norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
-// Past 999, two decimals in the unit: "999", "1.20k", "12.35M", "2.34B".
-const fmtTokens = (n: number): string =>
-  n >= 1e12 ? `${(n / 1e12).toFixed(2)}T` : n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(2)}k` : `${Math.round(n)}`
+// Past 999, two decimals in the unit: "999", "1.20k", "12.35M", "2.34B". The unit is chosen after rounding, so
+// 999,999 reads "1.00M", not "1000.00k".
+const TOKEN_UNITS: [number, string][] = [[1e3, 'k'], [1e6, 'M'], [1e9, 'B'], [1e12, 'T']]
+const fmtTokens = (n: number): string => {
+  if (Math.round(n) < 1e3) return `${Math.round(n)}`
+  for (const [u, unit] of TOKEN_UNITS) {
+    const v = (n / u).toFixed(2)
+    if (Number(v) < 1e3 || unit === 'T') return `${v}${unit}`
+  }
+  return `${n}`
+}
 
 // Tokens per second, one decimal: "0.0 tok/s", "42.0 tok/s", "1.2k tok/s"; `unit: false` leaves the unit to a label.
 const fmtRate = (n: number, unit = true): string => {
   const v = Number.isFinite(n) && n > 0 ? n : 0
-  const num = v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : v.toFixed(1)
+  // Chosen after rounding: 999.96 reads "1.0k", not "1000.0".
+  const num = Number(v.toFixed(1)) >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : v.toFixed(1)
   return unit ? `${num} tok/s` : num
 }
 
 // Always two decimals: "$4.21", "$42.10", "$421.00"; past $1000 in thousands, "$1.23k", "$12.35k".
-const fmtCost = (usd: number): string => (usd >= 1e3 ? `$${(usd / 1e3).toFixed(2)}k` : `$${usd.toFixed(2)}`)
+const fmtCost = (usd: number): string => (Number(usd.toFixed(2)) >= 1e3 ? `$${(usd / 1e3).toFixed(2)}k` : `$${usd.toFixed(2)}`)
 
 const fmtTime = (ms: number): string => {
   const s = Math.max(0, Math.round(ms / 1000))
