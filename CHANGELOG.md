@@ -16,6 +16,7 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 - **Usage chart metric.** **Agents** (default), **Cost** or **Tokens** (input + output), stacked by type: cost and tokens spread each run's amount evenly over its active time. The count axis and its gutter read in the metric's unit, and the legend gives each type's cost or tokens in the window. The panel state gains `usageMetric`.
 - **Open any finished run.** **▸ List** under the finished strip lists its runs as one-line rows, each name opening its thread; each crab in a strip shows its run's name and state on hover. The panel state gains `isStripList`.
 - **Settings**, each defaulting to today's behaviour: `defaultWindow` (`day`, `week`, `total`; the usage chart's window until one is chosen), `startCollapsed` (`off`, `on`; a new session's panel starts collapsed), and `showChart`, `showHighlights`, `showStrip` (`on`, `off`; each section of the finished runs can be left out, and runs the strip would draw are then counted).
+- **Panel gallery.** The README shows the panel's header, rows (the crowned main session, a running, a failed and a finished subagent), the finished strip and the usage chart (Day, Week, Total; Agents, Cost, Tokens) as drawings rendered from fixtures in `tools/fixtures/` by `node tools/render-panel.mjs` into `media/panel/`, in place of screenshots. CI and the release checklist run its `--check`, so the drawings follow the code.
 - **Terminal usage chart parity.** The line of blocks has its scale (the tallest column's figure, in the metric's unit) at its left and a marker line under it: a `|` at each of the desktop's markers, labelled where the label fits. A cost chart under a dollar now fills its tallest column, and count lines below a cent or a token are no longer drawn as repeated `$0.00` labels.
 
 ### Migration
@@ -23,9 +24,10 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 - Users with `autoOpen: savvy`: nothing to do (it reads as `any`); set `off` to keep the panel shut.
 
 ### Changed
+- **Costs read as estimates.** The header's cost tile is labelled **Cost (est.)** and its alt text reads `Estimated cost`; every cost figure keeps its `≈`. The price table is dated (2026-12-09) and each listed model has a cost test.
 - The usage chart leaves out the time a reused subagent sat finished; rows keep up to 8 such spans (`idle`).
 - Tokens/s, in the header and on every row, reads as a whole number rounded to the nearest (`83 tok/s`); Avg tok/s keeps one decimal.
-- `hooks/register.tsx` is split into pure modules (`format.ts`, `draw.ts`, `flow.ts`, `usage.ts`, `strip.ts`); behaviour is unchanged. Relative imports carry the `.ts` extension (`tsconfig.json` sets `allowImportingTsExtensions`), so Node can import the drawing modules directly.
+- `hooks/register.tsx` is split into pure modules (`format.ts`, `draw.ts`, `flow.ts`, `usage.ts`, `strip.ts`); behaviour is unchanged. The README's development notes name each module, and the live check's surfaces section cites modules and functions, not line numbers. Relative imports carry the `.ts` extension (`tsconfig.json` sets `allowImportingTsExtensions`), so Node can import the drawing modules directly.
 
 ### Fixed
 - With **List** on, the "+N more not shown" count no longer includes runs the strip still draws; with `startCollapsed` off, a session start no longer reopens a panel the person had collapsed.

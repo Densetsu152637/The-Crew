@@ -21,7 +21,8 @@ export const PROFILE_TAG = /\bProfile:\s*([a-z-]+)/i
 export const STRINGS = {
   en: {
     pane: 'Agents',
-    cost: 'Cost',
+    cost: 'Cost (est.)',
+    estimatedCost: 'Estimated cost',
     input: 'Input',
     output: 'Output',
     rate: 'Tokens/s',

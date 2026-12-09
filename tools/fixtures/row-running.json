@@ -1,0 +1,41 @@
+{
+  "drawer": "row",
+  "width": 480,
+  "args": {
+    "run": {
+      "id": "a11",
+      "agentId": "a11",
+      "type": "doctrine:implementer",
+      "role": "implementer",
+      "description": "Render the panel fixtures",
+      "model": "claude-sonnet-5-5",
+      "status": "running",
+      "startedAt": 1796827560000,
+      "contextTokens": 128000,
+      "contextMax": 200000,
+      "inputTokens": 880000,
+      "outputTokens": 31000,
+      "costUsd": 0.95,
+      "steps": 12,
+      "round": 1,
+      "stepDone": 3,
+      "stepTotal": 5,
+      "stepNote": "writing fixtures",
+      "rate": [
+        [
+          1796828350000,
+          1800
+        ],
+        [
+          1796828370000,
+          2100
+        ],
+        [
+          1796828390000,
+          1500
+        ]
+      ]
+    },
+    "at": 1796828400000
+  }
+}

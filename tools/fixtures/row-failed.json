@@ -1,0 +1,26 @@
+{
+  "drawer": "row",
+  "width": 480,
+  "args": {
+    "run": {
+      "id": "a7",
+      "agentId": "a7",
+      "type": "doctrine:implementer",
+      "role": "implementer",
+      "description": "Fix the review findings",
+      "model": "claude-sonnet-5-5",
+      "status": "failed",
+      "startedAt": 1796817600000,
+      "endedAt": 1796818320000,
+      "contextTokens": 60000,
+      "contextMax": 200000,
+      "inputTokens": 700000,
+      "outputTokens": 14000,
+      "costUsd": 0.7,
+      "steps": 12,
+      "round": 1,
+      "failReason": "API error: overloaded"
+    },
+    "at": 1796828400000
+  }
+}

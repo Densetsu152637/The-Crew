@@ -89,6 +89,8 @@ For a built-in, the label under the title stays the agent type (for example `Exp
 | `showStrip` | `on`, `off` | `on` | `off`: finished runs that are not highlighted are counted, not drawn. |
 | `openAtStart` | `on`, `off` | `on` | `on`: the panel opens when a session starts (once per session). `off`: it opens only per `autoOpen` or `/crew`. |
 
+A changed option applies after the plugin reloads (`/reload-plugins` or a new session).
+
 Removing an option, changing a default, or changing what a value means is major. Adding a value or a new option is minor. (`language` was removed in 0.14.1.)
 
 ## Not public
@@ -96,8 +98,8 @@ Removing an option, changing a default, or changing what a value means is major.
 These can change in any release, and nothing outside the mod should read or rely on them:
 
 - Session state keys (`the-crew.agents`, `the-crew.flow`, `the-crew.now`, `the-crew.panel`, `the-crew.root`, `the-crew.threadRows`) and the contract in `types/index.d.ts`.
-- The SVG markup, element keys, button labels and layout of the panel, the band and the thread view.
-- Costume art, colours, animations and their timings; the gallery images in `media/costumes`.
+- The SVG markup, alt text, element keys, button and tile labels (such as `Cost (est.)`) and layout of the panel, the band and the thread view.
+- Costume art, colours, animations and their timings; the gallery images in `media/costumes` and the panel drawings in `media/panel` (rendered from `tools/fixtures/`).
 - The cost estimate, its price table, and the figures shown.
 - Whether and when the panel opens beyond the options above; the text of tool results after the leading `ok` or `ignored`; transcript, debug and error wording.
 - Everything under `hooks/`, `tools/` and `types/vendor/`, and the tests.

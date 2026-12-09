@@ -12,6 +12,34 @@ A Claude Code mod: a live panel of your crew (the main session plus every subage
 
 Everything else works as in savvy-progress: running, finished and planned subagents with model, effort, task progress, context, estimated cost and time; the progress bar for orchestrated flows.
 
+## Panel gallery
+
+Drawings of the desktop panel, rendered from the fixtures in `tools/fixtures/` by the same code the panel runs (they stand in for screenshots; see [Development](#development)). Figures with `≈` are estimates.
+
+The header: cost, tokens, time and rates, and the subagents' counts.
+
+<img src="media/panel/header.svg" alt="Panel header: Cost (est.), Input, Output; Time, Tokens/s, Avg tok/s; Completed, Peak subagents, Avg parallelism">
+
+Rows: the main session, crowned, between turns and during a turn; a running subagent with its reported steps; a failed one saying why; a finished one.
+
+<img src="media/panel/row-root.svg" alt="The main session's row, crowned, between turns"><br>
+<img src="media/panel/row-root-working.svg" alt="The main session's row during a turn"><br>
+<img src="media/panel/row-running.svg" alt="A running implementer at step 3 of 5"><br>
+<img src="media/panel/row-failed.svg" alt="A failed implementer: API error: overloaded"><br>
+<img src="media/panel/row-done.svg" alt="A finished architect">
+
+The finished strip: one crab per run in the order they started, a failed one with a red mark.
+
+<img src="media/panel/strip.svg" alt="The finished strip of crabs">
+
+The usage chart over a day, a week and the whole time (Agents), then a day by Cost and by Tokens.
+
+<img src="media/panel/usage-day.svg" alt="Usage chart, Day, Agents"><br>
+<img src="media/panel/usage-week.svg" alt="Usage chart, Week, Agents"><br>
+<img src="media/panel/usage-total.svg" alt="Usage chart, Total, Agents"><br>
+<img src="media/panel/usage-day-cost.svg" alt="Usage chart, Day, Cost"><br>
+<img src="media/panel/usage-day-tokens.svg" alt="Usage chart, Day, Tokens">
+
 ## Costume gallery
 
 Every crab the mod ships, as it looks while its agent runs (`prefers-reduced-motion` stops the animation). The images are generated from the drawing code; see [Development](#development).
@@ -61,7 +89,7 @@ the-crew uses its own names throughout (`/crew`, the `crew-agents` pane, `mcp__t
 
 - `/crew` shows or hides the panel; `/crew open` opens it, or brings it forward, without toggling.
 - With the default `autoOpen: any`, the panel opens by itself once per session when a subagent starts, and whenever a flow reports a plan.
-- The header's tiles come in three rows: the session's estimated cost, input and output tokens; its time, Tokens/s (what runs now; 0 when nothing does) and Avg tok/s (output over the session's whole time); and, once a subagent ran, Completed (completed of finished subagents), Peak subagents (the most at work at once) and Avg parallelism (how many agents were at work on average from the first subagent's start to the last one's end, the main session counted, so 1.0× is none). The rows share their columns, each as wide as its widest tile needs. Costs show two decimals, token counts past 999 two decimals in their unit, and rates one decimal.
+- The header's tiles come in three rows: the session's cost (labelled **Cost (est.)**, and read as `Estimated cost` by the header's alt text), input and output tokens; its time, Tokens/s (what runs now; 0 when nothing does) and Avg tok/s (output over the session's whole time); and, once a subagent ran, Completed (completed of finished subagents), Peak subagents (the most at work at once) and Avg parallelism (how many agents were at work on average from the first subagent's start to the last one's end, the main session counted, so 1.0× is none). The rows share their columns, each as wide as its widest tile needs. Costs show two decimals, token counts past 999 two decimals in their unit, and rates one decimal.
 - **▸ Cost by role** beside Collapse lists each role's runs, cost and share of the total, costliest first.
 - Lines divide the main session, the running subagents and the finished ones. Under Finished, a usage chart comes first: the last day (or **Week**, or **Total**) cut into columns, each stacking every subagent at work in it by type, with **‹ Earlier** and **Later ›** to page back and forward, **This session** or **All sessions** (every stored session of this project) to choose whose runs it counts, **Agents**, **Cost** or **Tokens** to choose what it stacks, markers on its time axis (every three hours in a day, each midnight in a week, eight over the total), dashed count lines at round steps and a legend of the types in the window; the terminal draws it as a line of blocks with the tallest column's figure at its left and a marker line under it (a `|` at each marker, labelled where the label fits). Then the runs that stand out (longest, most expensive, most context used, latest failure) are each named over their own row, one line per label when a run stands out more than once; every other finished subagent is a crab in a strip below them, in the order they started, a failed one with a red mark; hovering a crab names its run, and **▸ List** lists the strip's runs as rows whose names open their threads.
 - A failed subagent's row says why (`API error`, `interrupted`, `refused`, with the last line or the API's explanation). Collapsed, the header stays and every agent becomes a crab in one strip that wraps: the main session first, then the subagents in the order they started. Only in very long sessions, past what the panel can draw, are the rest counted as `+N`. Each costume is drawn once and placed again for each run that wears it, so a long session's strip stays small.
@@ -126,7 +154,17 @@ Changes go to the **`experimental`** branch; `main` is the release branch and ta
 
 The `CI` workflow (`.github/workflows/ci.yml`) installs the pinned CLI with npm and runs `claude plugin validate .`, `claude plugin test .`, `tsc -p .` and the costume check on every push to `main` or `experimental` and every pull request. None of them calls the model API.
 
-The code is split by concern: `hooks/register.tsx` registers the hooks and keeps the panel's state; `hooks/format.ts` (words, roles, prices, formats), `hooks/draw.ts` (the panel's drawings), `hooks/flow.ts` (the progress flow and its band), `hooks/usage.ts` (the usage chart) and `hooks/strip.ts` (the crab strip) are pure, so tools can import them. The crab drawings live in `hooks/crabs.ts` (pixel grids, `COSTUMES`, `CRAB_CSS`). After changing a costume, regenerate the gallery images with Node 22.18 or later, which runs the TypeScript directly:
+The code is split by concern. All but `register.tsx` and `archive.ts` are pure (they import nothing that runs the engine), so tools can import them:
+
+- `hooks/format.ts`: words and figures: the strings table, roles and costumes, `PRICES` and cost, token, time and rate formats.
+- `hooks/draw.ts`: the panel's drawings: the header's tiles, an agent's row, planned rows, the overview and the clock.
+- `hooks/flow.ts`: the orchestrated flow the progress tool reports, its band above the prompt and its planned tasks.
+- `hooks/usage.ts`: the usage chart: its window, columns stacked by type in the chosen metric, axes, and the terminal's blocks, scale and marker line.
+- `hooks/strip.ts`: the strip of crabs, each costume drawn once and placed for every run that wears it.
+- `hooks/keep.ts`: the session's copy in the plugin store (sizes, folding, the index) that a resumed session reads back.
+- `hooks/register.tsx`: registers the hooks, tools, `/crew` and the panes, keeps the panel's state and lays out the desktop and terminal panels.
+
+The crab drawings live in `hooks/crabs.ts` (pixel grids, `COSTUMES`, `CRAB_CSS`), and `hooks/archive.ts` lets go of archived sessions' copies. After changing a costume, regenerate the gallery images with Node 22.18 or later, which runs the TypeScript directly:
 
 ```
 node tools/render-costumes.mjs          # writes media/costumes/<costume>.svg, one per COSTUMES entry
@@ -135,7 +173,14 @@ node tools/render-costumes.mjs --check  # exits 1 when an image is missing, stal
 
 The test harness cannot read files, so the `Costumes` GitHub Actions workflow (`.github/workflows/costumes.yml`) and the `CI` workflow run the `--check` on every push to `main` or `experimental` and every pull request.
 
-The gallery images are generated, but there is no script for a screenshot of the panel: any panel screenshot is taken by hand in the desktop app (see [docs/live-check.md](docs/live-check.md)).
+The [panel gallery](#panel-gallery) is rendered the same way, from `tools/fixtures/<name>.json` (a drawer, `header`, `row`, `strip` or `usage`, a width and the drawer's input, with fixed times so the output does not change from run to run) into `media/panel/<name>.svg`. After changing a drawer, rerun it and commit the result:
+
+```
+node tools/render-panel.mjs          # writes media/panel/<name>.svg for each fixture
+node tools/render-panel.mjs --check  # exits 1 when a drawing is missing, stale or has no fixture
+```
+
+The `Costumes` workflow runs this `--check` too. The live panel itself is checked by hand in the desktop app (see [docs/live-check.md](docs/live-check.md)).
 
 ## Credits and licence
 
