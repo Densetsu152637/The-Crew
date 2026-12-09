@@ -77,6 +77,8 @@ export type Panel = {
   usageMetric?: 'agents' | 'cost' | 'tokens'
   /** The finished strip's runs are listed as one-line rows, each opening its thread. */
   isStripList?: boolean
+  /** Which page of the finished strip (or its list, or the collapsed strip) is shown; 0 is the first. */
+  stripPage?: number
 }
 
 declare module 'claude-code' {

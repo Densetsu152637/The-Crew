@@ -1,0 +1,142 @@
+import type { On } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+import { TREE_CHARS } from './draw.ts'
+
+// A long session's finished runs page instead of being cut: the strip, its list and the collapsed strip
+// each hold what fits the tree, with Previous and Next to reach the rest.
+
+const PLUGIN = 'the-crew'
+const NOW = Date.parse('2026-12-01T12:00:00Z')
+const pane = { title: '', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } as const
+type Ui = Awaited<ReturnType<typeof mount>>
+
+const session = async ($: Engine, on: On) => {
+  mock.clock(on, { now: NOW })
+  mock.env(on, { LANG: 'en_US.UTF-8' })
+  on('settings.read', async () => ({ value: {} }) as never)
+  on('tool.register', (_$, e) => ({ value: { tool: `mcp__the-crew__${e.name}` } }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', async () => ({ cwd: '/repo' }) as never)
+  on('agent.spawn', (_$, e) => ({ model: 'claude-opus-5-5', agentId: `a-${e.tool_use_id}` }))
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }) as never)
+  on('session.messages', () => ({ value: [] }) as never)
+  await $.session.start({ source: 'startup', cwd: '/repo', surface: 'desktop', isInteractive: true } as never)
+  await $.turn.start({ turnId: 'm1', text: 'go' } as never)
+}
+
+const PROFILES = ['implementer', 'explorer', 'tester', 'critic', 'researcher', 'debugger', 'auditor', 'navigator']
+// `count` finished subagents of mixed profiles.
+const finished = async ($: Engine, count: number) => {
+  for (let i = 0; i < count; i++) {
+    await $.agent.spawn({
+      tool_use_id: `t${i}`,
+      prompt: `Role: leaf; Profile: ${PROFILES[i % PROFILES.length]}`,
+      description: `Task ${i}: a description of the work as long as the workflow writes them`,
+      subagentType: 'general-purpose',
+      provider: { plugin: 'engine', tier: 'core' },
+      parentModel: 'claude-opus-5-5',
+      background: true,
+      fork: false,
+    } as never)
+  }
+  for (let i = 0; i < count; i++) {
+    await $.turn.complete({ turnId: `s${i}`, agentId: `a-t${i}`, reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  }
+}
+
+const mount = ($: Engine) => $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+// The finished strip's alt starts with a subagent's name; the collapsed strip's with the main session.
+const strip = async (ui: Ui, of: RegExp) => (await ui.findAll({ type: 'Svg' })).find(el => of.test(String(el.props.alt)))
+const DONE = /^\d+ agents: Task /
+const ALL = /^\d+ agents: /
+// The runs a strip draws, each crab titled with its run's name and state ("Task 3: …: finished").
+const named = (source: string): string[] => [...source.matchAll(/<title>([^<]*)<\/title>/g)].map(m => String(m[1]).slice(0, String(m[1]).lastIndexOf(': ')))
+const pageLabel = async (ui: Ui) => (await ui.find({ type: 'Text', text: /^\d+–\d+ of \d+$/ })) !== undefined
+
+// Calls `each` on every page from the one shown, pressing Next until there is none; returns how many pages.
+const eachPage = async (ui: Ui, each: () => Promise<void>): Promise<number> => {
+  let pages = 1
+  for (;;) {
+    expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_CHARS)
+    await each()
+    if (!(await ui.find({ type: 'Button', key: 'strip-pages-next' }))) return pages
+    await ui.press({ key: 'strip-pages-next' })
+    pages++
+  }
+}
+
+test('page: 400 finished runs page through the strip and its list, with no "+N" and every run reached', { timeoutMs: 120_000 } as never, async ($, on) => {
+  await session($, on)
+  await finished($, 400)
+  const ui = await mount($)
+  // The runs drawn as rows (the ones that stand out), then every page of the strip.
+  const seen = new Set((await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('view-')).map(b => String(b.key).slice(5)))
+  const runs = new Set<string>()
+  const pages = await eachPage(ui, async () => {
+    const el = await strip(ui, DONE)
+    expect(String(el?.props.source)).not.toMatch(/>\+\d+<\/text>/)
+    for (const name of named(String(el?.props.source))) runs.add(name)
+    expect(await pageLabel(ui)).toBe(true)
+  })
+  expect(pages).toBeGreaterThan(1)
+  expect(seen.size + runs.size).toBe(400)
+  // The last page ends the count, has no Next and goes back with Previous.
+  expect(await ui.find({ type: 'Text', text: /^\d+–(\d+) of \1$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'strip-pages-prev' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /more not shown/ })).toBeUndefined()
+
+  // List on opens on its first page, its rows in place of the strip, and pages through every run.
+  await ui.press({ key: 'strip-list' })
+  expect(await strip(ui, DONE)).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^1–\d+ of \d+$/ })).toBeDefined()
+  const listed = new Set<string>()
+  const listPages = await eachPage(ui, async () => {
+    const lite = (await ui.findAll({ type: 'Box' })).filter(b => String(b.key).startsWith('lite-'))
+    expect(lite.length).toBeGreaterThan(0)
+    for (const b of lite) listed.add(String(b.key).slice(5))
+  })
+  expect(listPages).toBeGreaterThan(1)
+  expect(listed.size).toBe(runs.size)
+  expect(seen.size + listed.size).toBe(400)
+  // List off returns to the strip's first page.
+  await ui.press({ key: 'strip-list' })
+  expect(await ui.find({ type: 'Text', text: /^1–\d+ of \d+$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('page: the collapsed strip pages too, the main session on its first page', { timeoutMs: 120_000 } as never, async ($, on) => {
+  await session($, on)
+  await finished($, 400)
+  const ui = await mount($)
+  await ui.press({ key: 'strip-pages-next' })
+  await ui.press({ key: 'compact' })
+  // Collapsing opens on the first page, whatever page the finished strip was on.
+  expect(named(String((await strip(ui, ALL))?.props.source))[0]).toBe('Main session')
+  const runs = new Set<string>()
+  const pages = await eachPage(ui, async () => {
+    const el = await strip(ui, ALL)
+    expect(String(el?.props.source)).not.toMatch(/>\+\d+<\/text>/)
+    for (const name of named(String(el?.props.source))) runs.add(name)
+  })
+  expect(pages).toBeGreaterThan(1)
+  expect(runs.size).toBe(401)
+  await ui.unmount()
+})
+
+test('page: the usage chart\'s controls are three rows: window and paging, metric, scope', async ($, on) => {
+  await session($, on)
+  await finished($, 3)
+  const ui = await mount($)
+  const keysIn = async (key: string) => {
+    const box = await ui.find({ type: 'Box', key })
+    return [...JSON.stringify(box).matchAll(/"key":"(usage-[a-z-]+)"/g)].map(m => String(m[1])).filter(k => k !== key)
+  }
+  expect(await keysIn('usage-window')).toEqual(['usage-day', 'usage-week', 'usage-total'])
+  expect(await keysIn('usage-metrics')).toEqual(['usage-metric-agents', 'usage-metric-cost', 'usage-metric-tokens'])
+  expect(await keysIn('usage-scopes')).toEqual(['usage-scope-session', 'usage-scope-all'])
+  expect((await keysIn('usage-controls')).filter(k => ['usage-window', 'usage-metrics', 'usage-scopes'].includes(k))).toEqual(['usage-window', 'usage-metrics', 'usage-scopes'])
+  await ui.unmount()
+})
