@@ -7,14 +7,14 @@ import { INDEX_KEY, fitSnapshot, hasTelemetry, jsonBytes, promote, readIndex, re
 import { recordRoots, resetArchiveScan, scanArchived } from './archive.ts'
 import type { Snapshot } from './keep.ts'
 import { CLAY, COSTUMES, crab, colorOf } from './crabs.ts'
-import { PROFILES, PROFILE_TAG, ROOT_ID, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, roleWord, totals, tr, windowOf, withIdle } from './format.ts'
+import { PROFILES, PROFILE_TAG, ROOT_ID, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, jsonChars, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, roleWord, totals, tr, windowOf, withIdle } from './format.ts'
 import type { Usage } from './format.ts'
 import { CRAB_COL, DESKTOP_MS, LINE_H, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, costByRole, costLine, crewStats, ctxBar, gridSvg, gridTiles, headerHeight, headerLines, headerRows, headerSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
 import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
 import type { Planned, ProgressInput } from './flow.ts'
 import { USAGE_COLS, axisLabel, legendLines, usageHeight, usageOf, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure } from './usage.ts'
 import type { UsageChart, UsageWindow, UsageMetric } from './usage.ts'
-import { stripAlt, stripIcon, stripPages, stripSvg } from './strip.ts'
+import { stripAlt, stripIcon, stripPages, stripRoom, stripSvg } from './strip.ts'
 
 // the-crew: a fork of johnnyvizz's savvy-progress (MIT) that adds the main
 // session's own row and a costume per workflow profile. Every namespace below
@@ -39,8 +39,14 @@ const COMMAND = 'crew'
 const PANE = 'crew-agents'
 // The usage chart's controls: its window and paging, its metric, its scope, a row each.
 const USAGE_CONTROL_ROWS = 3
+// What those controls add to the tree, at most.
+const USAGE_CONTROLS_COST = 1500
 // What a strip's page controls add to the tree, at most: kept out of the room the page itself takes.
 const PAGER_COST = 800
+// What the rows above the finished strip leave it, at least: room for its first STRIP_FLOOR crabs, or, listed,
+// LIST_FLOOR rows. Many running agents would otherwise leave a crab or two a page.
+const STRIP_FLOOR = 24
+const LIST_FLOOR = 6
 // A finished run reused (resumed by a message, a turn started in its loop) is running
 // again: its totals stay, and the time it sat finished is left out of its elapsed time.
 const reactivated = (a: AgentRun, at: number): AgentRun =>
@@ -1388,7 +1394,7 @@ export const register: Register = (on, options) => {
 
       // What a row adds to the serialized tree: its three drawings, their alts and the elements around them.
       const rowCost = (a: AgentRun, view: boolean): number =>
-        crabDrawing(a).length + agentDrawing(W, a, !view).length + markDrawing(a).length + 3 * a.description.length + 600
+        jsonChars(crabDrawing(a)) + jsonChars(agentDrawing(W, a, !view)) + jsonChars(markDrawing(a)) + 3 * a.description.length + 600
 
       // A subagent's row: pressing its title opens its thread in the pane, in place
       // of the agents (the desktop app keeps its main view to itself). Neither an
@@ -1462,7 +1468,7 @@ export const register: Register = (on, options) => {
         const runs = [...(main ? [main] : []), ...byStart(list)]
         const icons = [...runs.map(stripIcon), ...planned.map(pl => ({ k: Object.hasOwn(COSTUMES, pl.role) ? pl.role : 'other', c: colorOf(pl.role || 'other'), status: 'planned', dim: true }))]
         // Past what one strip holds, the strip pages; the main session, first, is always on the first page.
-        const compactRoom = TREE_CHARS - header.length - 4000 - PAGER_COST
+        const compactRoom = TREE_CHARS - jsonChars(header) - 4000 - PAGER_COST
         const key = JSON.stringify([W, compactRoom, icons])
         const starts = JSON.parse(memo.get(`scp${key}`, () => JSON.stringify(stripPages(W, icons, compactRoom)))) as number[]
         const page = Math.min(p.stripPage ?? 0, starts.length - 1)
@@ -1484,7 +1490,7 @@ export const register: Register = (on, options) => {
       // Rows are drawn in order (running, then finished newest first) while the tree budget lasts, keeping
       // room for up to LITE_KEPT later agents as one-line rows; past that budget the rest are one-line rows,
       // and past even those, counted on one line. Planned tasks take what is left. Section counts stay whole.
-      let room = TREE_CHARS - header.length - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
+      let room = TREE_CHARS - jsonChars(header) - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
       // The chart takes at most a third of what is left: past that its columns are halved, coarser but whole, and
       // only one that still will not fit at a dozen columns is left out, with its controls.
       let usage = showChart && finished.length > 0 ? usageOf(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined, usageMetric) : null
@@ -1497,9 +1503,18 @@ export const register: Register = (on, options) => {
       }
       // A graph that would take more than a third of what is left is not drawn: the rows come first.
       const hasGraph = graph.length > 0 && graph.length <= room / 3
-      if (hasGraph) room -= graph.length
+      if (hasGraph) room -= jsonChars(graph) + USAGE_CONTROLS_COST
       // The finished runs drawn as rows are the ones that stand out (or the one run there is); the rest are a strip.
       const listed = [...running, ...standouts]
+      // The runs not drawn as rows keep a floor of the room, whatever the rows above them take: enough for the
+      // strip's first STRIP_FLOOR crabs or LIST_FLOOR of its listed rows, and the page controls.
+      const isListed = Boolean(p.isStripList) && showStrip && rest.length > 0
+      const restIcons = showStrip && !isListed ? rest.map(stripIcon) : []
+      const floor =
+        showStrip && rest.length > 0
+          ? PAGER_COST + (isListed ? LIST_FLOOR * LITE_COST : Number(memo.get(`sfl${JSON.stringify([W, restIcons.slice(0, STRIP_FLOOR)])}`, () => String(stripRoom(W, restIcons.slice(0, STRIP_FLOOR))))))
+          : 0
+      room -= floor
       const full = new Set<AgentRun>()
       const lite = new Set<AgentRun>()
       listed.forEach((a, i) => {
@@ -1522,9 +1537,8 @@ export const register: Register = (on, options) => {
       }
       // The runs not drawn as rows: a strip of crabs, or listed, one-line rows each opening its thread, in place
       // of the strip. Either pages past what the room left holds, so every run is on one page.
+      room += floor
       const pageRoom = room - PAGER_COST
-      const isListed = Boolean(p.isStripList) && showStrip && rest.length > 0
-      const restIcons = showStrip && !isListed ? rest.map(stripIcon) : []
       const restKey = JSON.stringify([W, pageRoom, restIcons])
       const perList = Math.max(1, Math.floor(pageRoom / LITE_COST))
       const restStarts: number[] = isListed
