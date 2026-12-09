@@ -42,6 +42,7 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 ## [1.8.1] - 2026-12-09
 
 ### Fixed
+- Narrow panes: drawings keep clear of the scroll bar at any width, and an agent row's stats always fit, the title giving way first.
 - **The subagent timeline is back,** first in the Finished section (it was dropped in 1.7.0): every finished run as a bar on one time axis in its role's colour, a failed one as a red outline, stacked where runs overlapped. The terminal draws it as a line of activity blocks. Bars of one colour are now drawn as one path, so a long session's graph stays within the pane's size bound; a graph that would still crowd out the rows is left out.
 
 ### Changed

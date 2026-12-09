@@ -1,6 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
+import { textWidth } from './format.ts'
 
 // The finished section opens on an overview; these tests read each finished run's own row.
 const showEach = async (ui: { findAll: (q: never) => Promise<{ props: { label?: unknown } }[]>; press: (q: never) => Promise<unknown> }) => {
@@ -114,3 +115,42 @@ test('size: hundreds of failed subagents keep both strips within the tree bound'
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
   await ui.unmount()
 })
+
+// The desktop keeps every drawing clear of the pane's right edge (the scroll bar's gutter), and a row's stats inside its text column.
+for (const columns of [20, 30, 40, 60]) {
+  test(`size: at ${columns} columns every drawing is inside the gutter and each row's stats fit its column`, async ($, on) => {
+    await session($, on)
+    await crowd($, 2, 1)
+    const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: { ...pane, bodyColumns: columns } })
+    await showEach(ui)
+    const svgs = await ui.findAll({ type: 'Svg' })
+    expect(svgs.length).toBeGreaterThan(0)
+    for (const el of svgs) expect(Number(el.props.width)).toBeLessThanOrEqual(columns * 8 - 28)
+    // No text in any drawing runs past its own width.
+    for (const el of svgs) {
+      for (const m of String(el.props.source).matchAll(/<text ([^>]*)>(.*?)<\/text>/g)) {
+        const attrs = m[1] ?? ''
+        const x = Number(/ ?x="([-\d.]+)"/.exec(attrs)?.[1])
+        const size = Number(/font-size="([\d.]+)"/.exec(attrs)?.[1] ?? 11)
+        const width = textWidth((m[2] ?? '').replace(/<[^>]*>/g, ''), size)
+        const anchor = /text-anchor="(\w+)"/.exec(attrs)?.[1]
+        const left = anchor === 'end' ? x - width : anchor === 'middle' ? x - width / 2 : x
+        expect(left).toBeGreaterThanOrEqual(-0.5)
+        expect(left + width).toBeLessThanOrEqual(Number(el.props.width) + 0.5)
+      }
+    }
+    let rows = 0
+    for (const el of svgs) {
+      const src = String(el.props.source)
+      const m = /<text class="s" x="([\d.]+)" y="49" text-anchor="end"[^>]*font-size="11"[^>]*>([^<]*)<\/text>/.exec(src)
+      if (!m) continue
+      rows++
+      const x = Number(m[1])
+      expect(x - textWidth(m[2] ?? '', 11)).toBeGreaterThanOrEqual(0)
+      expect(x).toBeLessThanOrEqual(Number(el.props.width))
+    }
+    // The main session's row, the running agent's and the finished one's.
+    expect(rows).toBeGreaterThanOrEqual(2)
+    await ui.unmount()
+  })
+}
