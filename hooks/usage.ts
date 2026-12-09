@@ -3,7 +3,7 @@
 
 import type { AgentRun } from '../types'
 import { colorOf } from './crabs.ts'
-import { FONT, isFolded, roleOf, textWidth, roleWord, tr, xml } from './format.ts'
+import { FONT, fmtCost, fmtTokens, isFolded, roleOf, textWidth, roleWord, tr, xml } from './format.ts'
 import { endText, startText, svg } from './draw.ts'
 
 // Subagent usage over a window of time: the window cut into columns, and in each column how many subagents of
@@ -11,13 +11,21 @@ import { endText, startText, svg } from './draw.ts'
 // a week 7 days in 2-hour ones, each paged back `back` windows from now; total runs from the first subagent's
 // start to now. Every agent at work in a column is counted, so a burst of any size shows whole.
 export type UsageWindow = 'day' | 'week' | 'total'
-export type UsageChart = { mode: UsageWindow; start: number; end: number; cols: number; types: { role: string; color: string; counts: number[]; runs: number }[]; max: number }
+// What a column stacks: the agents at work in it, or their estimated cost or tokens (input + output), each run's
+// spread evenly over its active time.
+export type UsageMetric = 'agents' | 'cost' | 'tokens'
+export type UsageType = { role: string; color: string; counts: number[]; runs: number; total: number }
+export type UsageChart = { mode: UsageWindow; metric: UsageMetric; start: number; end: number; cols: number; types: UsageType[]; max: number }
+
+// A figure in the metric's unit: a count, a cost or a number of tokens.
+export const fmtMetric = (v: number, metric: UsageMetric): string =>
+  metric === 'cost' ? fmtCost(v) : metric === 'tokens' ? fmtTokens(v) : String(Math.round(v))
 export const DAY_MS = 24 * 3600_000
 export const USAGE_COLS: Record<Exclude<UsageWindow, 'total'>, [ms: number, cols: number]> = { day: [DAY_MS, 96], week: [7 * DAY_MS, 84] }
 export const USAGE_H = 64
 
 // `wanted` overrides the window's own number of columns: the terminal asks for its width, the desktop for fewer to fit.
-export const usageOf = (list: readonly AgentRun[], at: number, mode: UsageWindow, back: number, wanted?: number): UsageChart => {
+export const usageOf = (list: readonly AgentRun[], at: number, mode: UsageWindow, back: number, wanted?: number, metric: UsageMetric = 'agents'): UsageChart => {
   const timed = list.filter(a => !isFolded(a))
   let start: number
   let end: number
@@ -33,26 +41,39 @@ export const usageOf = (list: readonly AgentRun[], at: number, mode: UsageWindow
     cols = wanted ?? n
   }
   const step = (end - start) / cols
-  const by = new Map<string, { role: string; color: string; counts: number[]; runs: number }>()
+  const by = new Map<string, UsageType>()
   for (const a of timed) {
     const s0 = a.startedAt
     const e0 = Math.max(s0 + 1, a.endedAt ?? at)
     // The window includes its end, now: a run that started this moment is in it.
     if (e0 <= start || s0 > end) continue
     const role = roleOf(a)
-    const g = by.get(role) ?? { role, color: colorOf(role), counts: new Array<number>(cols).fill(0), runs: 0 }
+    const g = by.get(role) ?? { role, color: colorOf(role), counts: new Array<number>(cols).fill(0), runs: 0, total: 0 }
     g.runs++
     // Every column the run overlaps, from the one it starts in to the one it ends in.
     const c0 = Math.min(cols - 1, Math.max(0, Math.floor((s0 - start) / step)))
     const c1 = Math.max(c0, Math.min(cols - 1, Math.ceil((e0 - start) / step) - 1))
-    for (let c = c0; c <= c1; c++) g.counts[c]!++
+    // Cost and tokens: the run's whole amount over its whole span, each column taking the share of the run it holds.
+    const amount = metric === 'cost' ? a.costUsd : metric === 'tokens' ? (a.inputTokens || 0) + (a.outputTokens || 0) : 0
+    for (let c = c0; c <= c1; c++) {
+      if (metric === 'agents') {
+        g.counts[c]!++
+        continue
+      }
+      const from = Math.max(s0, start + c * step)
+      const to = Math.min(e0, start + (c + 1) * step)
+      const share = (amount * Math.max(0, to - from)) / (e0 - s0)
+      g.counts[c]! += share
+      g.total += share
+    }
+    if (metric === 'agents') g.total = g.runs
     by.set(role, g)
   }
   // The type with the most runs at the bottom of each stack.
   const types = [...by.values()].sort((x, y) => y.runs - x.runs || x.role.localeCompare(y.role))
   let max = 0
   for (let c = 0; c < cols; c++) max = Math.max(max, types.reduce((n, t) => n + (t.counts[c] ?? 0), 0))
-  return { mode, start, end, cols, types, max }
+  return { mode, metric, start, end, cols, types, max }
 }
 
 // A moment as the axis labels it: the clock time in a day, the weekday and date in a week.
@@ -68,16 +89,31 @@ export const axisLabel = (ms: number, mode: UsageWindow, isDated = false): strin
 
 export const usageHeight = USAGE_H + 20
 
-// The count axis: dashed lines across the chart, over its bars, at round counts (a step of 1, 2 or 5 times a
-// power of ten, at most four lines), each labelled in the gutter at the left, and 0 at the base.
+// The count axis's values: round steps (1, 2 or 5 times a power of ten, whole for agents), at most four lines.
+export const axisValues = (u: UsageChart): number[] => {
+  if (!u.max) return []
+  const raw = u.max / 4
+  const pow = 10 ** Math.floor(Math.log10(raw))
+  let step = [1, 2, 5, 10].map(m => m * pow).find(s => s >= raw) ?? 10 * pow
+  if (u.metric === 'agents') step = Math.max(1, Math.round(step))
+  const out: number[] = []
+  for (let k = 1; k * step <= u.max * (1 + 1e-9); k++) out.push(k * step)
+  return out
+}
+
+// The gutter at the chart's left holds the axis's widest label.
+export const gutterOf = (u: UsageChart): number =>
+  Math.max(24, Math.ceil(Math.max(0, ...axisValues(u).map(v => textWidth(fmtMetric(v, u.metric), 10)))) + 8)
+
+// The count axis: dashed lines across the chart, over its bars, at the axis's values, each labelled in the gutter
+// at the left in the metric's unit, and 0 at the base.
 export const countAxis = (u: UsageChart, x0: number, x1: number): string => {
   if (!u.max) return ''
-  let step = 1
-  for (let k = 1; u.max / step > 4; k++) step = [1, 2, 5][k % 3]! * 10 ** Math.floor(k / 3)
   const unit = (USAGE_H - 4) / u.max
-  const label = (v: number, y: number) => `<text class="s" ${endText(x0 - 4, y + 3.5)} font-family="${FONT}" font-size="10" font-variant-numeric="tabular-nums">${v}</text>`
+  const label = (v: number, y: number) =>
+    `<text class="s" ${endText(x0 - 4, y + 3.5)} font-family="${FONT}" font-size="10" font-variant-numeric="tabular-nums">${xml(v ? fmtMetric(v, u.metric) : '0')}</text>`
   let out = label(0, USAGE_H + 2)
-  for (let v = step; v <= u.max; v += step) {
+  for (const v of axisValues(u)) {
     const y = (USAGE_H + 2 - v * unit).toFixed(1)
     out += `<line class="yl" x1="${x0}" y1="${y}" x2="${x1}" y2="${y}" stroke-width="1" stroke-dasharray="3 3" opacity=".75"/>${label(v, Number(y))}`
   }
@@ -122,7 +158,7 @@ export const markersOf = (u: UsageChart, isNow: boolean): Marker[] => {
 export const usageSvg = (W: number, u: UsageChart, isNow: boolean): string => {
   const pad = 2
   // A gutter at the left for the count axis's labels.
-  const left = 24
+  const left = gutterOf(u)
   const inner = W - left - pad
   const cw = inner / u.cols
   const gap = cw > 3 ? 1 : 0
@@ -192,9 +228,12 @@ ${labels.join('')}${ends ? `<text class="m" ${endText(W - pad, axisY)} font-fami
   )
 }
 
+// A type's figure in the legend: its runs, or its cost or tokens in the window.
+export const legendFigure = (t: UsageType, metric: UsageMetric): string => (metric === 'agents' ? String(t.runs) : fmtMetric(t.total, metric))
+
 // How many lines the legend wraps to at the pane's width.
 export const legendLines = (u: UsageChart, W: number): number =>
-  Math.max(1, Math.ceil(textWidth(u.types.map(t => `■ ${roleWord(t.role)} ${t.runs}`).join('  '), 13) / W))
+  Math.max(1, Math.ceil(textWidth(u.types.map(t => `■ ${roleWord(t.role)} ${legendFigure(t, u.metric)}`).join('  '), 13) / W))
 
 // The terminal's chart: how many subagents were at work in each column, one block character per column.
 export const usageText = (u: UsageChart): string => {

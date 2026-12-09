@@ -12,8 +12,8 @@ import type { Usage } from './format.ts'
 import { CRAB_COL, DESKTOP_MS, LINE_H, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, costByRole, costLine, crewStats, ctxBar, gridSvg, gridTiles, headerHeight, headerLines, headerRows, headerSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
 import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
 import type { Planned, ProgressInput } from './flow.ts'
-import { USAGE_COLS, axisLabel, legendLines, usageHeight, usageOf, usageSvg, usageText } from './usage.ts'
-import type { UsageChart, UsageWindow } from './usage.ts'
+import { USAGE_COLS, axisLabel, legendLines, usageHeight, usageOf, usageSvg, usageText, fmtMetric, legendFigure } from './usage.ts'
+import type { UsageChart, UsageWindow, UsageMetric } from './usage.ts'
 import { stripAlt, stripIcon, stripSvg } from './strip.ts'
 
 // the-crew: a fork of johnnyvizz's savvy-progress (MIT) that adds the main
@@ -1224,6 +1224,8 @@ export const register: Register = (on, options) => {
     // Up to the next whole minute, so the drawing is reused within a minute and a run started now stays in it.
     const usageAt = finished.length > 0 ? Math.ceil(Math.max(at, await $.clock.now()) / 60_000) * 60_000 : at
     const usageMode: UsageWindow = p.usage ?? 'day'
+    const usageMetric: UsageMetric = p.usageMetric ?? 'agents'
+    const metricWord = usageMetric === 'cost' ? `, ${s.costMetric}` : usageMetric === 'tokens' ? `, ${s.tokensMetric}` : ''
     const usageBack = usageMode === 'total' ? 0 : (p.usageBack ?? 0)
     // All sessions adds this project's other stored sessions, read once and kept until the scope is chosen again.
     const isAllSessions = finished.length > 0 && p.usageScope === 'all'
@@ -1251,6 +1253,14 @@ export const register: Register = (on, options) => {
           {usageBack > 0 && (
             <Button key="usage-later" label={s.later} plain onPress={() => update($, panel, prev => ({ ...prev, usageBack: Math.max(0, (prev.usageBack ?? 0) - 1) }))} />
           )}
+          {(['agents', 'cost', 'tokens'] as const).map(m => (
+            <Button
+              key={`usage-metric-${m}`}
+              label={m === usageMetric ? `[${s[`${m}Metric` as const]}]` : s[`${m}Metric` as const]}
+              plain
+              onPress={() => update($, panel, prev => ({ ...prev, usageMetric: m }))}
+            />
+          ))}
           {(['session', 'all'] as const).map(sc => (
             <Button
               key={`usage-scope-${sc}`}
@@ -1278,7 +1288,7 @@ export const register: Register = (on, options) => {
           <Text key={`lg-${t.role}`}>
             {i ? '  ' : ''}
             <Text color={t.color}>■</Text>
-            <Text dimColor>{` ${roleWord(t.role)} ${t.runs}`}</Text>
+            <Text dimColor>{` ${roleWord(t.role)} ${legendFigure(t, u.metric)}`}</Text>
           </Text>
         ))}
       </Text>
@@ -1432,13 +1442,13 @@ export const register: Register = (on, options) => {
       let room = TREE_CHARS - header.length - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
       // The chart takes at most a third of what is left: past that its columns are halved, coarser but whole, and
       // only one that still will not fit at a dozen columns is left out, with its controls.
-      let usage = finished.length > 0 ? usageOf(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined) : null
+      let usage = finished.length > 0 ? usageOf(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined, usageMetric) : null
       let graph = ''
       while (usage) {
         const u = usage
         graph = memo.get(`us${JSON.stringify([W, u.mode, u.start, u.types, usageBack === 0])}`, () => usageSvg(W, u, usageBack === 0))
         if (graph.length <= room / 3 || u.cols <= 12) break
-        usage = usageOf(usageRuns, usageAt, usageMode, usageBack, Math.floor(u.cols / 2))
+        usage = usageOf(usageRuns, usageAt, usageMode, usageBack, Math.floor(u.cols / 2), usageMetric)
       }
       // A graph that would take more than a third of what is left is not drawn: the rows come first.
       const hasGraph = graph.length > 0 && graph.length <= room / 3
@@ -1527,7 +1537,7 @@ export const register: Register = (on, options) => {
               <Svg
                 key="usage"
                 source={graph}
-                alt={`${s.usage}, ${s[usage.mode]}${usageScopeWord}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${usage.max}`}
+                alt={`${s.usage}, ${s[usage.mode]}${metricWord}${usageScopeWord}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${fmtMetric(usage.max, usage.metric)}${usage.metric === 'agents' ? '' : `, ${s.evenSpread}`}`}
                 width={W}
                 height={usageHeight}
               />
@@ -1641,14 +1651,14 @@ export const register: Register = (on, options) => {
             {usageControls}
             {finished.length > 0 &&
               (() => {
-                const u = usageOf(usageRuns, usageAt, usageMode, usageBack, Math.max(8, cols - 2))
+                const u = usageOf(usageRuns, usageAt, usageMode, usageBack, Math.max(8, cols - 2), usageMetric)
                 const label = usageBack === 0 && usageMode !== 'total' ? s.now : axisLabel(u.end, u.mode, true)
                 return [
                   <Text key="usage-chart" color={ACCENT} wrap="truncate-end">
                     {usageText(u)}
                   </Text>,
                   <Text key="usage-axis" dimColor wrap="truncate-end">
-                    {`${axisLabel(u.start, u.mode, usageBack > 0)} → ${label} · ${s.maxWord} ${u.max}`}
+                    {`${axisLabel(u.start, u.mode, usageBack > 0)} → ${label} · ${s.maxWord} ${fmtMetric(u.max, u.metric)}`}
                   </Text>,
                   usageLegend(u),
                   usageNote,

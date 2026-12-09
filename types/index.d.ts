@@ -71,6 +71,8 @@ export type Panel = {
   usageBack?: number
   /** Whose runs the usage chart counts: this session's (the default) or every stored session of this project. */
   usageScope?: 'session' | 'all'
+  /** What the usage chart stacks: agents (the default), estimated cost, or tokens (input + output). */
+  usageMetric?: 'agents' | 'cost' | 'tokens'
 }
 
 declare module 'claude-code' {

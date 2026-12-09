@@ -321,3 +321,21 @@ test('extras: on a narrow pane the total chart still ends on now', async ($, on)
   expect((src.match(/<line class="ln" /g) ?? []).length).toBe(8)
   await ui.unmount()
 })
+
+test('extras: the usage chart stacks agents, estimated cost or tokens, labelled in each metric\'s unit', async ($, on) => {
+  const clock = await session($, on)
+  await sub($, 2_000_000) // Haiku 4.5 at $5/M out: $10
+  await clock.advance(90_000)
+  await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const chart = async () => (await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Subagent usage'))
+  expect(String((await chart())?.props.alt)).toBe('Subagent usage, Day: 1 agents, max 1')
+  await ui.press({ key: 'usage-metric-cost' })
+  // The run's 90 s sit in one 15-minute column, so it holds the whole of its cost.
+  expect(String((await chart())?.props.alt)).toBe('Subagent usage, Day, Cost: 1 agents, max $10.00, each run spread evenly over its time')
+  expect(String((await chart())?.props.source)).toMatch(/>\$\d+\.\d\d</)
+  expect(await ui.find({ type: 'Text', text: /generalist \$10\.00/ })).toBeDefined()
+  await ui.press({ key: 'usage-metric-tokens' })
+  expect(String((await chart())?.props.alt)).toMatch(/^Subagent usage, Day, Tokens: 1 agents, max 2\.00M, each run spread evenly over its time$/)
+  await ui.unmount()
+})
