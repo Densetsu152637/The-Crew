@@ -3,7 +3,7 @@
 
 import type { AgentRun } from '../types'
 import { colorOf } from './crabs.ts'
-import { clip, costumeOf, fmtTokens, FONT, isFolded, roleOf, statusWord, xml } from './format.ts'
+import { clip, costumeOf, fmtTokens, FONT, isFolded, jsonChars, roleOf, statusWord, xml } from './format.ts'
 import { GRID_TILE, endText, rowCrab, svg } from './draw.ts'
 
 // A strip of crabs, one per run, in rows that wrap at the pane's width: collapsed, every agent; under the
@@ -14,10 +14,6 @@ import { GRID_TILE, endText, rowCrab, svg } from './draw.ts'
 export type StripIcon = { k: string; c: string; status: string; count?: number; dim?: boolean; title?: string }
 export const STRIP_CELL = 36
 export const STRIP_ROW = 32
-// What one crab adds to the tree, serialized: its placement, then a mark or a count when it has one.
-export const iconChars = (ic: StripIcon): number =>
-  70 + (ic.status === 'running' || ic.status === 'failed' ? 80 : 0) + (ic.count ? 200 : 0) + (ic.title ? xml(ic.title).length + 30 : 0)
-
 export const stripIcon = (a: AgentRun): StripIcon => ({
   k: costumeOf(a),
   c: colorOf(roleOf(a)),
@@ -35,22 +31,59 @@ const def = (id: string): string => {
   return d
 }
 
-// How many of `icons`, from the first, one strip holds: crabs are placed while the room lasts, each costume's
-// drawing costed with the first crab that wears it, and the drawing no taller than the engine takes. At least one.
+// One crab of a strip, the `i`th: its costume placed in its cell with its title, then a mark or a count when it has one.
+const placed = (ic: StripIcon, i: number, perRow: number): string => {
+  const x = (i % perRow) * STRIP_CELL
+  const y = Math.floor(i / perRow) * STRIP_ROW
+  const mark =
+    ic.status === 'running'
+      ? `<circle class="live" cx="${x + 32}" cy="${y + 4}" r="3" fill="${ic.c}"/>`
+      : ic.status === 'failed'
+        ? `<circle cx="${x + 32}" cy="${y + 4}" r="3" fill="#D0453F"/>`
+        : ''
+  const count = ic.count ? `<text class="s" ${endText(x + 34, y + 30)} font-family="${FONT}" font-size="9">${fmtTokens(ic.count)}</text>` : ''
+  const use = `href="#k-${kindOf(ic)}" x="${x}" y="${y}"`
+  return `${ic.title ? `<use ${use}><title>${xml(ic.title)}</title></use>` : `<use ${use}/>`}${mark}${count}`
+}
+
+// The alt (`stripAlt`) names every titled crab, "Build it: finished; ", up to ALT_CLIP characters.
+const ALT_CLIP = 4000
+
+// How many of `icons`, from the first, one strip holds: crabs are placed while the room lasts, each costed as
+// drawn and escaped in the tree, with its name in the alt and its costume's drawing with the first crab that
+// wears it; the drawing no taller than the engine takes. At least one.
 export const stripFit = (W: number, icons: readonly StripIcon[], room: number): number => {
   let left = room - 400
-  const cellsMax = Math.floor(GRID_TILE / STRIP_ROW) * perRowOf(W)
+  const perRow = perRowOf(W)
+  const cellsMax = Math.floor(GRID_TILE / STRIP_ROW) * perRow
   const kinds = new Set<string>()
+  // The alt so far, raw and escaped; past the clip it is at most ALT_CLIP characters and their escaping.
+  let altRaw = 0
+  let altEsc = 0
+  const altCost = () => Math.min(altEsc, ALT_CLIP + altEsc - altRaw)
   let fit = 0
   while (fit < icons.length && fit < cellsMax) {
     const ic = icons[fit]!
-    const cost = iconChars(ic) + (kinds.has(kindOf(ic)) ? 0 : def(kindOf(ic)).length)
+    const before = altCost()
+    if (ic.title) {
+      altRaw += ic.title.length + 2
+      altEsc += jsonChars(ic.title) + 2
+    }
+    const cost = jsonChars(placed(ic, fit, perRow)) + altCost() - before + (kinds.has(kindOf(ic)) ? 0 : jsonChars(def(kindOf(ic))))
     if (left - cost < 0) break
     left -= cost
     kinds.add(kindOf(ic))
     fit++
   }
   return Math.min(icons.length, Math.max(1, fit))
+}
+
+// The room a strip of all of `icons` takes, at most the engine's tallest drawing: what `stripFit` charges for them.
+export const stripRoom = (W: number, icons: readonly StripIcon[]): number => {
+  let room = 400
+  const all = Math.min(icons.length, Math.floor(GRID_TILE / STRIP_ROW) * perRowOf(W))
+  while (stripFit(W, icons, room) < all) room += 250
+  return room
 }
 
 // Where each page of a strip starts: every page holds what `stripFit` lets it, so every crab is on one page.
@@ -67,23 +100,9 @@ export const stripSvg = (W: number, icons: readonly StripIcon[], room: number): 
   const cells = shown.length
   const height = Math.max(1, Math.ceil(cells / perRow)) * STRIP_ROW
   const defs = [...new Set(shown.map(kindOf))].map(def).join('')
-  const at = (i: number) => [(i % perRow) * STRIP_CELL, Math.floor(i / perRow) * STRIP_ROW] as const
-  const body = shown
-    .map((ic, i) => {
-      const [x, y] = at(i)
-      const mark =
-        ic.status === 'running'
-          ? `<circle class="live" cx="${x + 32}" cy="${y + 4}" r="3" fill="${ic.c}"/>`
-          : ic.status === 'failed'
-            ? `<circle cx="${x + 32}" cy="${y + 4}" r="3" fill="#D0453F"/>`
-            : ''
-      const count = ic.count ? `<text class="s" ${endText(x + 34, y + 30)} font-family="${FONT}" font-size="9">${fmtTokens(ic.count)}</text>` : ''
-      const use = `href="#k-${ic.k}${ic.dim ? '-d' : ''}" x="${x}" y="${y}"`
-      return `${ic.title ? `<use ${use}><title>${xml(ic.title)}</title></use>` : `<use ${use}/>`}${mark}${count}`
-    })
-    .join('')
+  const body = shown.map((ic, i) => placed(ic, i, perRow)).join('')
   return { source: svg(W, height, `<defs>${defs}</defs>${body}`), height, shown: shown.length }
 }
 
 // The runs a strip shows, in words: "Build it: finished; Check docs: failed".
-export const stripAlt = (runs: readonly AgentRun[]): string => clip(runs.map(a => `${a.description || a.type}: ${statusWord(a.status)}`).join('; '), 4000)
+export const stripAlt = (runs: readonly AgentRun[]): string => clip(runs.map(a => `${a.description || a.type}: ${statusWord(a.status)}`).join('; '), ALT_CLIP)

@@ -111,6 +111,9 @@ export const FONT = "-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',s
 export const xml = (s: string): string =>
   s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
 
+// What `s` takes in the pane's tree, which carries it as a JSON string: its quotes and backslashes escaped.
+export const jsonChars = (s: string): number => JSON.stringify(s).length - 2
+
 export const clip = (s: string, max: number): string => (s.length > max ? s.slice(0, Math.max(1, max - 1)) + '…' : s)
 
 // CJK, fullwidth forms and emoji advance about 1em; at 0.56em a Chinese title was sized at half its width and the bar drew over it.

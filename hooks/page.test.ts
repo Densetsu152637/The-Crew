@@ -28,8 +28,8 @@ const session = async ($: Engine, on: On) => {
 }
 
 const PROFILES = ['implementer', 'explorer', 'tester', 'critic', 'researcher', 'debugger', 'auditor', 'navigator']
-// `count` finished subagents of mixed profiles.
-const finished = async ($: Engine, count: number) => {
+// `count` subagents of mixed profiles, the first `done` of them finished and the rest still running.
+const finished = async ($: Engine, count: number, done = count) => {
   for (let i = 0; i < count; i++) {
     await $.agent.spawn({
       tool_use_id: `t${i}`,
@@ -42,7 +42,7 @@ const finished = async ($: Engine, count: number) => {
       fork: false,
     } as never)
   }
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < done; i++) {
     await $.turn.complete({ turnId: `s${i}`, agentId: `a-t${i}`, reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
   }
 }
@@ -139,4 +139,66 @@ test('page: the usage chart\'s controls are three rows: window and paging, metri
   expect(await keysIn('usage-scopes')).toEqual(['usage-scope-session', 'usage-scope-all'])
   expect((await keysIn('usage-controls')).filter(k => ['usage-window', 'usage-metrics', 'usage-scopes'].includes(k))).toEqual(['usage-window', 'usage-metrics', 'usage-scopes'])
   await ui.unmount()
+})
+
+// What the pane's tree takes, as the engine is sent it.
+const treeOf = async (ui: Ui) => JSON.stringify(await ui.drawn()).length
+// How many runs the strip's page shows, from its label "1–24 of 160".
+const onPage = async (ui: Ui) => {
+  const label = await ui.find({ type: 'Text', text: /^\d+–\d+ of \d+$/ })
+  const [, from, to] = JSON.stringify(label).match(/(\d+)–(\d+) of \d+/) ?? []
+  return Number(to) - Number(from) + 1
+}
+
+test('page: with a few running, every page of the strip and of its list stays in the tree budget', { timeoutMs: 120_000 } as never, async ($, on) => {
+  await session($, on)
+  await finished($, 153, 150)
+  const ui = await mount($)
+  // eachPage checks each page's whole tree against TREE_CHARS; the strip's alt names only its page's runs.
+  const runs = new Set<string>()
+  await eachPage(ui, async () => {
+    const el = await strip(ui, DONE)
+    const names = named(String(el?.props.source))
+    expect(String(el?.props.alt)).toMatch(new RegExp(`^${names.length} agents: ${names[0]}: finished`))
+    for (const name of names) runs.add(name)
+  })
+  expect(runs.size).toBeGreaterThan(100)
+  await ui.press({ key: 'strip-list' })
+  expect(await eachPage(ui, async () => {})).toBeGreaterThan(1)
+  await ui.unmount()
+})
+
+test('page: many running agents leave the finished strip a page of crabs, not one or two', { timeoutMs: 120_000 } as never, async ($, on) => {
+  await session($, on)
+  await finished($, 200, 160)
+  const ui = await mount($)
+  expect(await treeOf(ui)).toBeLessThan(TREE_CHARS)
+  const crabs = named(String((await strip(ui, DONE))?.props.source)).length
+  expect(crabs).toBeGreaterThanOrEqual(15)
+  expect(await onPage(ui)).toBe(crabs)
+  // Listed, its page holds several rows.
+  await ui.press({ key: 'strip-list' })
+  expect(await treeOf(ui)).toBeLessThan(TREE_CHARS)
+  expect(await onPage(ui)).toBeGreaterThanOrEqual(5)
+  await ui.unmount()
+})
+
+const collapsedPages = async ($: Engine, on: On, done: number) => {
+  await session($, on)
+  await finished($, 300, done)
+  const ui = await mount($)
+  await ui.press({ key: 'compact' })
+  const runs = new Set<string>()
+  // eachPage checks each page's whole tree against TREE_CHARS.
+  await eachPage(ui, async () => {
+    for (const name of named(String((await strip(ui, ALL))?.props.source))) runs.add(name)
+  })
+  expect(runs.size).toBe(301)
+  await ui.unmount()
+}
+test('page: every page of the collapsed strip of 300 runs stays in the tree budget', { timeoutMs: 120_000 } as never, async ($, on) => {
+  await collapsedPages($, on, 300)
+})
+test('page: every page of the collapsed strip stays in the tree budget with agents running', { timeoutMs: 120_000 } as never, async ($, on) => {
+  await collapsedPages($, on, 260)
 })
