@@ -155,8 +155,8 @@ test('extras: the runs that stand out are named, each over its own row, and a ru
       const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
       const rows = alts.filter(alt => /, finished$/.test(alt))
       expect(rows.map(alt => alt.slice(0, alt.indexOf(':')))).toEqual(['Long', 'Expensive', 'Broken'])
-      // The timeline of the finished runs comes first in the section, before the runs that stand out.
-      const graph = alts.findIndex(alt => alt === 'Timeline: 4 agents over 6:00')
+      // The usage chart comes first in the section, before the runs that stand out: the last day, all four counted.
+      const graph = alts.findIndex(alt => alt === 'Subagent usage, Day: 4 agents, max 4')
       expect(graph).toBeGreaterThan(-1)
       expect(graph).toBeLessThan(alts.findIndex(alt => alt.startsWith('Long:')))
       // The run that stands out for nothing is a crab in the strip under them.
@@ -190,5 +190,31 @@ test('extras: the header tiles line up in columns from row to row', async ($, on
   expect(rows).toHaveLength(3)
   expect(rows[1]).toEqual(rows[0])
   expect(rows[2]).toEqual(rows[0])
+  await ui.unmount()
+})
+
+test('extras: the usage chart switches between day, week and total, and pages back and forward', async ($, on) => {
+  const clock = await session($, on)
+  await sub($, 100)
+  await clock.advance(90_000)
+  await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const chart = async () => (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt)).find(alt => alt.startsWith('Subagent usage'))
+  const label = async (key: string) => (await ui.find({ type: 'Button', key }))?.props.label
+  expect(await chart()).toBe('Subagent usage, Day: 1 agents, max 1')
+  expect(await label('usage-day')).toBe('[Day]')
+  expect(await label('usage-later')).toBeUndefined()
+  // A day back: nothing ran then, and a way forward appears.
+  await ui.press({ key: 'usage-earlier' })
+  expect(await chart()).toBe('Subagent usage, Day: 0 agents, max 0')
+  expect(await label('usage-later')).toBe('Later ›')
+  await ui.press({ key: 'usage-later' })
+  expect(await chart()).toBe('Subagent usage, Day: 1 agents, max 1')
+  await ui.press({ key: 'usage-week' })
+  expect(await chart()).toBe('Subagent usage, Week: 1 agents, max 1')
+  // Total has no pages.
+  await ui.press({ key: 'usage-total' })
+  expect(await chart()).toBe('Subagent usage, Total: 1 agents, max 1')
+  expect(await label('usage-earlier')).toBeUndefined()
   await ui.unmount()
 })

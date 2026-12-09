@@ -15,6 +15,8 @@ const flow = atom({ plugin: 'the-crew', key: 'flow' } as const, null)
 const agents = atom({ plugin: 'the-crew', key: 'agents' } as const, [])
 const panel = atom({ plugin: 'the-crew', key: 'panel' } as const, {
   isCompact: false,
+  usage: 'day' as const,
+  usageBack: 0,
   autoOpenedFor: '',
   viewing: '',
 })
@@ -116,7 +118,14 @@ const STRINGS = {
     completed: 'Completed',
     peakSubagents: 'Peak subagents',
     avgParallel: 'Avg parallelism',
-    timeline: 'Timeline',
+    usage: 'Subagent usage',
+    day: 'Day',
+    week: 'Week',
+    total: 'Total',
+    earlier: '‹ Earlier',
+    later: 'Later ›',
+    now: 'now',
+    maxWord: 'max',
     longestAgent: 'Longest agent',
     costliestAgent: 'Most expensive agent',
     fullestAgent: 'Most context used',
@@ -900,7 +909,8 @@ const crewStats = (list: readonly AgentRun[], at: number): CrewStats | null => {
     }
     // A folded row has no single span of its own: it counts toward the runs, not the time.
     if (isFolded(a)) continue
-    const e = Math.max(a.startedAt, a.endedAt ?? at)
+    // A run lasts at least a moment, so runs that started together count together, as the usage chart counts them.
+    const e = Math.max(a.startedAt + 1, a.endedAt ?? at)
     work += Math.max(0, elapsed(a, at))
     start = Math.min(start, a.startedAt)
     end = Math.max(end, e)
@@ -1108,76 +1118,126 @@ const overviewOf = (list: readonly AgentRun[], at: number): Overview => {
   return { highlights, rows: timed.length >= 2 ? [] : timed }
 }
 
-// The finished runs on one time axis: each timed run with the lane its bar is drawn in, so runs at the same
-// time stack. Lanes are filled first-fit; past MAX_LANES a bar goes to the lane that frees first.
-type Timeline = { start: number; span: number; bars: { a: AgentRun; lane: number; end: number }[]; lanes: number }
-const MAX_LANES = 8
+// Subagent usage over a window of time: the window cut into columns, and in each column how many subagents of
+// each type were at work at any moment of it, stacked by type. A day looks back 24 hours in 15-minute columns,
+// a week 7 days in 2-hour ones, each paged back `back` windows from now; total runs from the first subagent's
+// start to now. Every agent at work in a column is counted, so a burst of any size shows whole.
+type UsageWindow = 'day' | 'week' | 'total'
+type UsageChart = { mode: UsageWindow; start: number; end: number; cols: number; types: { role: string; color: string; counts: number[]; runs: number }[]; max: number }
+const DAY_MS = 24 * 3600_000
+const USAGE_COLS: Record<Exclude<UsageWindow, 'total'>, [ms: number, cols: number]> = { day: [DAY_MS, 96], week: [7 * DAY_MS, 84] }
+const USAGE_H = 64
 
-const timelineOf = (list: readonly AgentRun[], at: number): Timeline => {
-  const timed = list.filter(a => !isFolded(a)).sort((x, y) => x.startedAt - y.startedAt)
-  const endOf = (a: AgentRun) => Math.max(a.startedAt, a.endedAt ?? at)
-  let start = Infinity
-  let end = -Infinity
-  const laneEnd: number[] = []
-  const bars = timed.map(a => {
-    start = Math.min(start, a.startedAt)
-    end = Math.max(end, endOf(a))
-    let lane = laneEnd.findIndex(e => e <= a.startedAt)
-    if (lane < 0 && laneEnd.length < MAX_LANES) lane = laneEnd.push(0) - 1
-    if (lane < 0) lane = laneEnd.indexOf(Math.min(...laneEnd))
-    laneEnd[lane] = endOf(a)
-    return { a, lane, end: endOf(a) }
-  })
-  return { start: bars.length ? start : 0, span: bars.length ? end - start : 0, bars, lanes: laneEnd.length }
+const usageOf = (list: readonly AgentRun[], at: number, mode: UsageWindow, back: number, totalCols = 96): UsageChart => {
+  const timed = list.filter(a => !isFolded(a))
+  let start: number
+  let end: number
+  let cols: number
+  if (mode === 'total') {
+    start = Math.min(at, ...timed.map(a => a.startedAt))
+    end = Math.max(at, start + 1)
+    cols = totalCols
+  } else {
+    const [ms, n] = USAGE_COLS[mode]
+    end = at - back * ms
+    start = end - ms
+    cols = n
+  }
+  const step = (end - start) / cols
+  const by = new Map<string, { role: string; color: string; counts: number[]; runs: number }>()
+  for (const a of timed) {
+    const s0 = a.startedAt
+    const e0 = Math.max(s0 + 1, a.endedAt ?? at)
+    // The window includes its end, now: a run that started this moment is in it.
+    if (e0 <= start || s0 > end) continue
+    const role = roleOf(a)
+    const g = by.get(role) ?? { role, color: colorOf(role), counts: new Array<number>(cols).fill(0), runs: 0 }
+    g.runs++
+    // Every column the run overlaps, from the one it starts in to the one it ends in.
+    const c0 = Math.min(cols - 1, Math.max(0, Math.floor((s0 - start) / step)))
+    const c1 = Math.max(c0, Math.min(cols - 1, Math.ceil((e0 - start) / step) - 1))
+    for (let c = c0; c <= c1; c++) g.counts[c]!++
+    by.set(role, g)
+  }
+  // The type with the most runs at the bottom of each stack.
+  const types = [...by.values()].sort((x, y) => y.runs - x.runs || x.role.localeCompare(y.role))
+  let max = 0
+  for (let c = 0; c < cols; c++) max = Math.max(max, types.reduce((n, t) => n + (t.counts[c] ?? 0), 0))
+  return { mode, start, end, cols, types, max }
 }
 
-const LANE_H = 6
-const LANE_GAP = 3
-const timelineHeight = (o: Timeline): number => 6 + o.lanes * (LANE_H + LANE_GAP) + 14
+// A moment as the axis labels it: the clock time in a day, the weekday and date in a week.
+const two = (n: number) => String(n).padStart(2, '0')
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const axisLabel = (ms: number, mode: UsageWindow): string => {
+  const d = new Date(ms)
+  const clockTime = `${two(d.getHours())}:${two(d.getMinutes())}`
+  return mode === 'day' ? clockTime : mode === 'week' ? `${WEEKDAYS[d.getDay()]} ${d.getDate()}` : `${WEEKDAYS[d.getDay()]} ${clockTime}`
+}
 
-// A bar per run in its role's colour (a failed one a red outline), stacked where they overlapped. The bars of
-// one colour are one path, so a long session's graph stays small against the pane's tree bound.
-const timelineSvg = (W: number, o: Timeline): string => {
+const usageHeight = USAGE_H + 20
+
+// The stacked columns, one path per type; the tallest stack's count at the top left as the chart's scale (a column
+// counts every run at work at any moment of it, so it can exceed the exact peak in the header), the window's ends
+// on the axis.
+const usageSvg = (W: number, u: UsageChart, isNow: boolean): string => {
   const pad = 2
   const inner = W - 2 * pad
-  const x = (t: number) => pad + (o.span ? ((t - o.start) / o.span) * inner : 0)
-  const fills = new Map<string, string>()
-  let outlines = ''
-  for (const { a, lane, end } of o.bars) {
-    const x0 = x(a.startedAt)
-    // A pixel short of its end, so runs back to back in one lane stay apart.
-    const w = Math.max(3, x(end) - x0 - 1)
-    const y = 6 + lane * (LANE_H + LANE_GAP)
-    // A failed run is an outline: a role's own colour may be red too (critic).
-    if (a.status === 'failed') outlines += `M${(x0 + 0.6).toFixed(1)} ${y + 0.6}h${Math.max(1, w - 1.2).toFixed(1)}v${LANE_H - 1.2}h-${Math.max(1, w - 1.2).toFixed(1)}z`
-    else {
-      const c = colorOf(roleOf(a))
-      fills.set(c, `${fills.get(c) ?? ''}M${x0.toFixed(1)} ${y}h${w.toFixed(1)}v${LANE_H}h-${w.toFixed(1)}z`)
-    }
-  }
-  const bars =
-    [...fills].map(([c, d]) => `<path fill="${c}" d="${d}"/>`).join('') +
-    (outlines ? `<path fill="none" stroke="#D0453F" stroke-width="1.2" d="${outlines}"/>` : '')
-  const axisY = 6 + o.lanes * (LANE_H + LANE_GAP) + 10
+  const cw = inner / u.cols
+  const gap = cw > 3 ? 1 : 0
+  const unit = u.max ? (USAGE_H - 4) / u.max : 0
+  const base = new Array<number>(u.cols).fill(USAGE_H + 2)
+  // A type's segments in neighbouring columns that sit at the same height merge into one block, so a long run
+  // is one shape, not one per column: the chart stays small however many agents ran.
+  const paths = u.types
+    .map(t => {
+      let d = ''
+      let from = -1
+      let at: [number, number] = [0, 0]
+      const close = (to: number) => {
+        if (from < 0) return
+        const w = (to - from) * cw - gap
+        d += `M${(pad + from * cw).toFixed(1)} ${at[0].toFixed(1)}h${w.toFixed(1)}v${at[1].toFixed(1)}h-${w.toFixed(1)}z`
+        from = -1
+      }
+      for (let c = 0; c < u.cols; c++) {
+        const n = t.counts[c] ?? 0
+        if (!n) {
+          close(c)
+          continue
+        }
+        const h = n * unit
+        const y = base[c]! - h
+        base[c] = y
+        if (from >= 0 && (Math.abs(y - at[0]) > 0.05 || Math.abs(h - at[1]) > 0.05)) close(c)
+        if (from < 0) {
+          from = c
+          at = [y, h]
+        }
+      }
+      close(u.cols)
+      return d ? `<path fill="${t.color}" d="${d}"/>` : ''
+    })
+    .join('')
+  const axisY = USAGE_H + 16
+  const s = tr()
   return svg(
     W,
-    timelineHeight(o),
-    `<rect class="tile" x="0" y="2" width="${W}" height="${o.lanes * (LANE_H + LANE_GAP) + 5}" rx="4"/>${bars}
-<text class="m" ${startText(pad, axisY)} font-family="${FONT}" font-size="10">0:00</text>
-<text class="m" ${endText(W - pad, axisY)} font-family="${FONT}" font-size="10" font-variant-numeric="tabular-nums">${fmtTime(o.span)}</text>`,
+    usageHeight,
+    `<rect class="tile" x="0" y="0" width="${W}" height="${USAGE_H + 4}" rx="4"/>${paths}
+<text class="m" ${startText(pad + 2, 11)} font-family="${FONT}" font-size="10">${u.max ? `${s.maxWord} ${u.max}` : ''}</text>
+<text class="m" ${startText(pad, axisY)} font-family="${FONT}" font-size="10">${xml(axisLabel(u.start, u.mode))}</text>
+<text class="m" ${endText(W - pad, axisY)} font-family="${FONT}" font-size="10">${xml(isNow ? s.now : axisLabel(u.end, u.mode))}</text>`,
   )
 }
 
-// The terminal's timeline: how many runs were at work across the span, one block character per column.
-const activityText = (o: Timeline, width: number): string => {
-  if (!o.span || !o.bars.length) return ''
+// The terminal's chart: how many subagents were at work in each column, one block character per column.
+const usageText = (u: UsageChart): string => {
   const blocks = ' ▁▂▃▄▅▆▇█'
-  const counts = Array.from({ length: width }, (_, i) => {
-    const t = o.start + ((i + 0.5) / width) * o.span
-    return o.bars.filter(({ a, end }) => a.startedAt <= t && end >= t).length
-  })
-  const top = Math.max(1, ...counts)
-  return counts.map(c => blocks[c ? Math.max(1, Math.round((c / top) * 8)) : 0]).join('')
+  return Array.from({ length: u.cols }, (_, c) => {
+    const n = u.types.reduce((m, t) => m + (t.counts[c] ?? 0), 0)
+    return blocks[n ? Math.max(1, Math.round((n / Math.max(1, u.max)) * 8)) : 0]
+  }).join('')
 }
 
 // One line per label a highlighted run earns, stacked over its row, so a run that stands out more than once
@@ -2275,8 +2335,40 @@ export const register: Register = (on, options) => {
     const overview = finished.length > 0 ? overviewOf(finished, at) : null
     const standouts = overview ? [...overview.rows, ...overview.highlights.map(hl => hl.a)] : []
     const rest = byStart(finished.filter(a => !standouts.includes(a)))
-    // First in the finished section: the finished runs on one time axis.
-    const timeline = finished.length > 0 ? timelineOf(finished, at) : null
+    // First in the finished section: subagent usage over the chosen window, running ones included.
+    const usageMode: UsageWindow = p.usage ?? 'day'
+    const usageBack = usageMode === 'total' ? 0 : (p.usageBack ?? 0)
+    const usageControls =
+      finished.length > 0 ? (
+        <Box key="usage-controls" flexDirection="row" gap={2}>
+          {(['day', 'week', 'total'] as const).map(m => (
+            <Button
+              key={`usage-${m}`}
+              label={m === usageMode ? `[${s[m]}]` : s[m]}
+              plain
+              onPress={() => update($, panel, prev => ({ ...prev, usage: m, usageBack: 0 }))}
+            />
+          ))}
+          {usageMode !== 'total' && (
+            <Button key="usage-earlier" label={s.earlier} plain onPress={() => update($, panel, prev => ({ ...prev, usageBack: (prev.usageBack ?? 0) + 1 }))} />
+          )}
+          {usageBack > 0 && (
+            <Button key="usage-later" label={s.later} plain onPress={() => update($, panel, prev => ({ ...prev, usageBack: Math.max(0, (prev.usageBack ?? 0) - 1) }))} />
+          )}
+        </Box>
+      ) : null
+    // The types in the window, as many as ran, in the chart's colours.
+    const usageLegend = (u: UsageChart) => (
+      <Text key="usage-legend" wrap="wrap">
+        {u.types.map((t, i) => (
+          <Text key={`lg-${t.role}`}>
+            {i ? '  ' : ''}
+            <Text color={t.color}>■</Text>
+            <Text dimColor>{` ${tierWord(t.role)} ${t.runs}`}</Text>
+          </Text>
+        ))}
+      </Text>
+    )
     const crew = crewStats(list, at)
     const costLines = breakdown.map((g, i) => (
       <Text key={`cost-${i}`} dimColor wrap="truncate-end">
@@ -2424,10 +2516,8 @@ export const register: Register = (on, options) => {
       // room for up to LITE_KEPT later agents as one-line rows; past that budget the rest are one-line rows,
       // and past even those, counted on one line. Planned tasks take what is left. Section counts stay whole.
       let room = TREE_CHARS - header.length - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
-      const graph =
-        timeline && timeline.bars.length
-          ? memo.get(`tl${JSON.stringify([W, timeline.bars.map(({ a, lane, end }) => [a.startedAt, end, a.status, roleOf(a), lane])])}`, () => timelineSvg(W, timeline))
-          : ''
+      const usage = finished.length > 0 ? usageOf(list, at, usageMode, usageBack, Math.max(24, Math.floor((W - 4) / 4))) : null
+      const graph = usage ? memo.get(`us${JSON.stringify([W, usage.mode, usage.start, usage.types, usageBack === 0])}`, () => usageSvg(W, usage, usageBack === 0)) : ''
       // A graph that would take more than a third of what is left is not drawn: the rows come first.
       const hasGraph = graph.length > 0 && graph.length <= room / 3
       if (hasGraph) room -= graph.length
@@ -2489,7 +2579,8 @@ export const register: Register = (on, options) => {
         shownPlanned.length * 46 +
         dividers * 9 +
         (restStrip?.height ?? 0) +
-        (hasGraph && timeline ? timelineHeight(timeline) : 0)
+        (usage ? 2 * LINE_H : 0) +
+        (hasGraph ? usageHeight : 0)
       lastDrawn = { gridH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
       return (
         <Box flexDirection="column">
@@ -2509,9 +2600,17 @@ export const register: Register = (on, options) => {
             {running.map(a => row(a, s.isRunning))}
             {finished.length > 0 && divider('d-done')}
             {finished.length > 0 && section('h-done', s.finished)}
-            {hasGraph && timeline && (
-              <Svg key="timeline" source={graph} alt={`${s.timeline}: ${timeline.bars.length} ${s.agentsCount} over ${fmtTime(timeline.span)}`} width={W} height={timelineHeight(timeline)} />
+            {usageControls}
+            {hasGraph && usage && (
+              <Svg
+                key="usage"
+                source={graph}
+                alt={`${s.usage}, ${s[usage.mode]}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${usage.max}`}
+                width={W}
+                height={usageHeight}
+              />
             )}
+            {hasGraph && usage && usageLegend(usage)}
             {overview?.rows.map(a => row(a, s.isFinished))}
             {shownHighlights.map(hl => [
               ...highlightLines(hl).map((line, i) => (
@@ -2616,11 +2715,21 @@ export const register: Register = (on, options) => {
             {running.map(row)}
             {finished.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, 60))}</Text>}
             {finished.length > 0 && <Text dimColor>{s.finished}</Text>}
-            {timeline && timeline.bars.length > 1 && (
-              <Text color={ACCENT} wrap="truncate-end">
-                {activityText(timeline, Math.max(8, cols - 2))}
-              </Text>
-            )}
+            {usageControls}
+            {finished.length > 0 &&
+              (() => {
+                const u = usageOf(list, at, usageMode, usageBack, Math.max(8, cols - 2))
+                const label = usageBack === 0 && usageMode !== 'total' ? s.now : axisLabel(u.end, u.mode)
+                return [
+                  <Text key="usage-chart" color={ACCENT} wrap="truncate-end">
+                    {usageText(u)}
+                  </Text>,
+                  <Text key="usage-axis" dimColor wrap="truncate-end">
+                    {`${axisLabel(u.start, u.mode)} → ${label} · ${s.maxWord} ${u.max}`}
+                  </Text>,
+                  usageLegend(u),
+                ]
+              })()}
             {overview?.rows.map(row)}
             {overview?.highlights.map(hl => [
               ...highlightLines(hl).map((line, i) => (

@@ -65,6 +65,8 @@ test('size: a session with many subagents stays within the tree bound and lists 
   const rows = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('view-')).length
   const strip = Number(/^(\d+) agents: /.exec(alts.find(alt => /^\d+ agents: Task /.test(alt)) ?? '')?.[1] ?? 0)
   expect(rows + strip).toBe(40)
+  // The usage chart counts every agent at work at once, past any lane limit: all 40 started together.
+  expect(alts).toContain('Subagent usage, Day: 40 agents, max 40')
   await ui.unmount()
 })
 

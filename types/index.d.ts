@@ -64,6 +64,10 @@ export type Panel = {
   viewing?: string
   /** The cost-by-role breakdown under the header is open; not kept with a session's copy. */
   isCostOpen?: boolean
+  /** The usage chart's window: the last day (the default), the last week, or the whole session. */
+  usage?: 'day' | 'week' | 'total'
+  /** How many windows back the usage chart is paged; 0 ends at now. */
+  usageBack?: number
 }
 
 declare module 'claude-code' {
