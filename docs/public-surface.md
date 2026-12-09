@@ -29,7 +29,7 @@ Input (all optional; no `required`):
 | `done` | integer >= 0 | Tasks accepted after review. |
 | `phase` | `"plan"`, `"design"`, `"delegate"`, `"review"` or `"close"` | Current phase. |
 | `finished` | boolean | True once the flow is closed. |
-| `tasks` | array | The planned tasks, numbered from 1 in order. Each: `title` (string, required; equal to the Agent tool `description` it will be delegated with, so runs match tasks), `tier` (string, required; one of `fable`, `heavy`, `careful`, `medium`, `light`), `after` (integer array, optional; numbers of tasks it waits for). |
+| `tasks` | array | The planned tasks, numbered from 1 in order. Each: `title` (string, required; equal to the Agent tool `description` it will be delegated with, so runs match tasks), `role` (string, optional; a known profile name, drawn in its costume until a run starts the task; since 2.0.0, in place of 1.x's required `tier`, which is accepted and ignored until 3.0.0), `after` (integer array, optional; numbers of tasks it waits for). |
 
 Result: a string beginning `ok:` followed by the flow's label.
 
@@ -56,10 +56,9 @@ A subagent is drawn as a role, chosen by the first rule that matches:
 1. Its agent type is a profile name, with or without a plugin prefix (`implementer`, `my-plugin:implementer`), case-insensitive.
 2. Its brief contains a tag line such as `Role: <leaf|manager>; Profile: <name>`. Only `Profile:` is read (`\bProfile:\s*([a-z-]+)`, case-insensitive, first match); the `Role:` part is convention for the brief and is not parsed. A name that is not a known profile falls through to the next rule.
 3. Its agent type is a Claude Code built-in (mapping below).
-4. A `savvy-*` agent type is drawn as the plain crab and labelled with its tier (`savvy-careful` shows `careful`).
-5. Otherwise the plain crab, `other`, labelled with its agent type.
+4. Otherwise the plain crab, `other`, labelled with its agent type (since 2.0.0 this includes `savvy-*` types).
 
-Known profiles, each with a costume of the same name: `explorer`, `implementer`, `validator`, `critic`, `documenter`, `tester`, `manager`, `researcher`, `debugger`, `analyst`, `architect`, `auditor`, `navigator`, `inspector`. The main session's own row is drawn as `root`, which a brief cannot select. Savvy tiers: `fable`, `heavy`, `careful`, `medium`, `light`.
+Known profiles, each with a costume of the same name: `explorer`, `implementer`, `validator`, `critic`, `documenter`, `tester`, `manager`, `researcher`, `debugger`, `analyst`, `architect`, `auditor`, `navigator`, `inspector`. The main session's own row is drawn as `root`, which a brief cannot select.
 
 Built-in agent types (exact names, matched after removing a `plugin:` prefix):
 
@@ -82,7 +81,7 @@ For a built-in, the label under the title stays the agent type (for example `Exp
 
 | Option | Values | Default | Meaning |
 | --- | --- | --- | --- |
-| `autoOpen` | `any`, `savvy` | `any` | `any`: the panel opens, once per session, when any subagent starts or a plan is reported. `savvy`: only for savvy-flow workers and reported plans. |
+| `autoOpen` | `any`, `off` | `any` | `any`: the panel opens, once per session, when any subagent starts or a plan is reported. `off`: it never opens on its own (`openAtStart` and `/crew` still open it). A stored value the option no longer lists (1.x's `savvy`) reads as `any`. |
 | `openAtStart` | `on`, `off` | `on` | `on`: the panel opens when a session starts (once per session). `off`: it opens only per `autoOpen` or `/crew`. |
 
 Removing an option, changing a default, or changing what a value means is major. Adding a value or a new option is minor. (`language` was removed in 0.14.1.)

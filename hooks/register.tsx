@@ -6,8 +6,8 @@ import type { AgentRun, Flow, Panel } from '../types'
 import { INDEX_KEY, fitSnapshot, hasTelemetry, jsonBytes, promote, readIndex, reviveSnapshot, snapshotKey, touchIndex } from './keep.ts'
 import { recordRoots, resetArchiveScan, scanArchived } from './archive.ts'
 import type { Snapshot } from './keep.ts'
-import { CLAY, crab, colorOf, TIER_COLOR } from './crabs.ts'
-import { PROFILES, PROFILE_TAG, ROOT_ID, TIERS, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, tierModel, tierWord, totals, tr, windowOf } from './format.ts'
+import { CLAY, COSTUMES, crab, colorOf } from './crabs.ts'
+import { PROFILES, PROFILE_TAG, ROOT_ID, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, tierWord, totals, tr, windowOf } from './format.ts'
 import type { Usage } from './format.ts'
 import { CRAB_COL, DESKTOP_MS, LINE_H, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, costByRole, costLine, crewStats, ctxBar, gridSvg, gridTiles, headerHeight, headerLines, headerRows, headerSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
 import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
@@ -37,12 +37,6 @@ const threadRows = atom({ plugin: 'the-crew', key: 'threadRows' } as const, 0)
 const TOOL = 'mcp__the-crew__progress'
 const STEP_TOOL = 'mcp__the-crew__step'
 const COMMAND = 'crew'
-// Added to the end of each savvy worker's brief. Their system prompt words step
-// reporting as a condition ("if the step tool appears among your tools") and they
-// skip it even with the tool listed; the same request in the brief is followed.
-const STEP_BRIEF = `
-
-Progress reporting: before any other work, call \`${STEP_TOOL}\` with \`total\` (your plan in 3-8 steps) and \`done: 0\`; call it again with \`done\` and a few-word \`note\` as each step finishes. It only draws a progress bar.`
 const PANE = 'crew-agents'
 // A finished run reused (resumed by a message, a turn started in its loop) is running
 // again: its totals stay, and the time it sat finished is left out of its elapsed time.
@@ -681,7 +675,7 @@ export const register: Register = (on, options) => {
     await $.tool.register({
       name: 'progress',
       description:
-        'Report multi-agent flow progress (a /savvy-flow run or any orchestrated plan) to the progress bar above the prompt and the agents panel. ' +
+        'Report the progress of an orchestrated plan to the progress bar above the prompt and the agents panel. ' +
         'Call it after presenting the plan (title, total, tasks, phase "delegate"), each time a task is accepted (done), ' +
         'when switching phase or re-planning (tasks), and once at the end with finished: true. Fields left out keep their previous value. ' +
         'For the main session only: a call from a subagent is ignored (workers report with `step`).',
@@ -701,10 +695,10 @@ export const register: Register = (on, options) => {
               type: 'object',
               properties: {
                 title: { type: 'string', description: 'A few words; reused verbatim as the Agent description.' },
-                tier: { type: 'string', enum: [...TIERS] },
+                role: { type: 'string', enum: [...PROFILES], description: 'The profile the task will be delegated as; drawn in its costume.' },
                 after: { type: 'array', items: { type: 'integer' }, description: 'Numbers of the tasks this one waits for.' },
               },
-              required: ['title', 'tier'],
+              required: ['title'],
             },
           },
         },
@@ -811,7 +805,7 @@ export const register: Register = (on, options) => {
       await syncTicker($)
     }
     const next = await update($, flow, p => merge(p, input))
-    if (next && input.tasks?.length) await autoOpen($, next.title)
+    if (next && input.tasks?.length && options.autoOpen !== 'off') await autoOpen($, next.title)
     return { result: `ok: ${label(withWorking(next ?? blank(), await read($, agents)))}` }
   })
 
@@ -831,20 +825,6 @@ export const register: Register = (on, options) => {
       }),
     )
     return { result: matched ? 'ok' : `ignored: no panel row for agent ${agentId}` }
-  })
-
-  // Safety net: a savvy worker's launch puts up the band, in its delegate phase, even if the orchestrator forgets
-  // to report. Its running count is the rows' (`withWorking`), not a count of Agent calls in flight: a background
-  // call answers as soon as its agent starts, and the count read 0 while the agent worked.
-  on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
-    const type = String(e.subagent_type ?? '')
-    if (!type.startsWith('savvy-')) return next(e)
-
-    await update($, flow, prev => {
-      const base = prev && !prev.isFinished ? { ...blank(), ...prev } : blank()
-      return { ...base, phase: base.phase === 'plan' ? 'delegate' : base.phase }
-    })
-    return next(e)
   })
 
   // A message to a finished subagent resumes it with a new task: its row is renewed
@@ -907,8 +887,7 @@ export const register: Register = (on, options) => {
       return started
     }
 
-    const isUnbriefed = e.subagentType.startsWith('savvy-') && !e.prompt.includes(STEP_TOOL)
-    const started = await next(isUnbriefed ? { ...e, prompt: e.prompt + STEP_BRIEF } : e)
+    const started = await next(e)
     if (started.deny !== undefined) return started
 
     const at = await $.clock.now()
@@ -940,12 +919,8 @@ export const register: Register = (on, options) => {
     }
     await update($, now, () => at)
     await syncTicker($)
-    if (e.subagentType.startsWith('savvy-')) {
-      const f = await read($, flow)
-      await autoOpen($, f && !f.isFinished ? f.title : 'savvy-flow')
-    } else if (options.autoOpen === 'any') {
-      await autoOpen($, 'any-agent')
-    }
+    // `off` keeps the panel shut; `any` is the default, and the engine reads a value the option no longer lists as it.
+    if (options.autoOpen !== 'off') await autoOpen($, 'any-agent')
     return started
   })
 
@@ -1385,7 +1360,7 @@ export const register: Register = (on, options) => {
       if (p.isCompact) {
         // Every agent, the main session first, then the subagents in the order they started; planned tasks dim at the end.
         const runs = [...(main ? [main] : []), ...byStart(list)]
-        const icons = [...runs.map(stripIcon), ...planned.map(pl => ({ k: 'other', c: colorOf(pl.tier), status: 'planned', dim: true }))]
+        const icons = [...runs.map(stripIcon), ...planned.map(pl => ({ k: Object.hasOwn(COSTUMES, pl.role) ? pl.role : 'other', c: colorOf(pl.role || 'other'), status: 'planned', dim: true }))]
         const drawn = memo.get(`sc${JSON.stringify([W, icons])}`, () => JSON.stringify(stripSvg(W, icons, TREE_CHARS - header.length - 4000)))
         const { source, height } = JSON.parse(drawn) as { source: string; height: number }
         const strip = <Svg key="strip" source={source} alt={`${runs.length} ${s.agentsCount}: ${stripAlt(runs)}`} width={W} height={height} />
@@ -1645,15 +1620,15 @@ export const register: Register = (on, options) => {
             )}
             {planned.length > 0 && <Text dimColor>{s.planned} · {planned.length}</Text>}
             {planned.map(pl => {
-              const tier = pl.tier in TIER_COLOR ? pl.tier : 'other'
+              const role = pl.role || 'other'
               return (
                 <Box key={`plan-${pl.n}`} flexDirection="column" marginBottom={1}>
                   <Text dimColor wrap="truncate-end">
-                    <Text color={colorOf(tier)}>▢</Text> {pl.n}. {pl.title} ◷
+                    <Text color={colorOf(role)}>▢</Text> {pl.n}. {pl.title} ◷
                   </Text>
                   <Text dimColor wrap="truncate-end">
                     {'  '}
-                    {tierWord(tier)} · {tierModel(tier)}
+                    {tierWord(role)}
                     {pl.after.length ? ` · ${s.after} ${pl.after.join(', ')}` : ''}
                   </Text>
                 </Box>

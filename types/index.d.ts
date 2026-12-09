@@ -2,7 +2,8 @@ export type Phase = 'plan' | 'design' | 'delegate' | 'review' | 'close'
 
 export type PlannedTask = {
   title: string
-  tier: string
+  /** The profile the task will be delegated as, drawn in its costume; '' when none was given. */
+  role: string
   after: number[]
 }
 
@@ -25,7 +26,7 @@ export type AgentRun = {
   type: string
   /**
    * What the run is drawn as: a workflow profile (`implementer`, from its type or its
-   * brief's `Profile:` tag), a savvy tier, `root` for the main session, or `other`.
+   * brief's `Profile:` tag), a built-in's costume, `root` for the main session, or `other`.
    */
   role?: string
   description: string

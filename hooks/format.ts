@@ -2,10 +2,9 @@
 // Pure: imports nothing that runs the engine, so tools/ can import it under Node's type stripping.
 
 import type { AgentRun } from '../types'
-import { COSTUMES, TIER_COLOR } from './crabs.ts'
+import { COSTUMES } from './crabs.ts'
 
 export const ROOT_ID = 'root'
-export const TIERS: readonly string[] = ['fable', 'heavy', 'careful', 'medium', 'light']
 // Workflow profiles a dispatched agent can carry; `root` is the main session's row alone.
 export const PROFILES: readonly string[] = [
   'explorer', 'implementer', 'validator', 'critic', 'documenter', 'tester', 'manager',
@@ -78,7 +77,7 @@ export const STRINGS = {
     fullestAgent: 'Most context used',
     latestFailure: 'Latest failure',
     tier: {
-      light: 'light', medium: 'medium', careful: 'careful', heavy: 'heavy', fable: 'fable', other: 'other',
+      other: 'other',
       root: 'root', manager: 'manager', explorer: 'explorer', implementer: 'implementer', validator: 'validator',
       critic: 'critic', documenter: 'documenter', tester: 'tester', researcher: 'researcher', debugger: 'debugger',
       analyst: 'analyst', architect: 'architect', auditor: 'auditor', navigator: 'navigator', inspector: 'inspector',
@@ -90,7 +89,7 @@ export const STRINGS = {
 
 export const tr = () => STRINGS.en
 
-// Tier and effort words as shown; anything unknown shows as it came.
+// Role and effort words as shown; anything unknown shows as it came.
 export const tierWord = (tier: string): string => (tr().tier as Record<string, string>)[tier] ?? tier
 export const effortWord = (effort: string): string => (tr().effort as Record<string, string>)[effort] ?? effort
 
@@ -121,20 +120,6 @@ export const fitText = (s: string, size: number, maxW: number): string => {
     out += ch
   }
   return out + '…'
-}
-
-export const TIER_MODEL: Record<string, [model: string, effort: string]> = {
-  fable: ['Fable', 'high'],
-  heavy: ['Opus', 'xhigh'],
-  careful: ['Opus', 'high'],
-  medium: ['Opus', 'medium'],
-  light: ['Opus', 'low'],
-}
-
-// "Opus · xhigh", with the effort word; '' for an unknown tier.
-export const tierModel = (tier: string): string => {
-  const m = TIER_MODEL[tier]
-  return m ? `${m[0]} · ${effortWord(m[1])}` : ''
 }
 
 // "Opus 5.5 · low" for a run, or just the model when no effort was seen.
@@ -196,30 +181,23 @@ export const costOf = (model: string, u: Usage, isRequest: boolean): number => {
 // Haiku 4.5 and the Claude 3 models have a 200K window; the rest, Haiku 5.5 included, 1M.
 export const windowOf = (model: string): number => (/haiku-4|claude-3/i.test(model) ? 200_000 : 1_000_000)
 
-// `savvy-careful`, or `savvy-flow:savvy-careful` when the agents ship in a plugin.
-export const tierOf = (type: string): string => {
-  const bare = type.replace(/^[^:]*:/, '')
-  const t = bare.replace(/^savvy-/, '').toLowerCase()
-  return Object.hasOwn(TIER_COLOR, t) && bare.startsWith('savvy-') ? t : 'other'
-}
-
 // The role a dispatched agent is drawn as, first match wins: (a) its type names a
 // profile (`implementer`, or `plugin:implementer`); (b) its brief carries a tag line
 // such as `Role: leaf; Profile: implementer`, the first `Profile:` counting; (c) a
-// built-in type (`Explore`, `general-purpose`, ...); (d) a `savvy-*` tier; else `other`. A tag naming no known profile falls through to (c).
+// built-in type (`Explore`, `general-purpose`, ...); else `other`. A tag naming no known profile falls through to (c).
 export const roleOfSpawn = (type: string, prompt: string): string => {
   const bare = type.replace(/^[^:]*:/, '').trim().toLowerCase()
   if (PROFILES.includes(bare)) return bare
   const tag = PROFILE_TAG.exec(prompt)?.[1]?.toLowerCase() ?? ''
   if (PROFILES.includes(tag)) return tag
   const builtin = Object.hasOwn(BUILTIN_ROLE, type.replace(/^[^:]*:/, '').trim()) ? BUILTIN_ROLE[type.replace(/^[^:]*:/, '').trim()] : undefined
-  return builtin ?? tierOf(type)
+  return builtin ?? 'other'
 }
 
-// A run's role: what the spawn detected, else (runs stored before roles were) its tier.
-export const roleOf = (a: AgentRun): string => a.role ?? tierOf(a.type)
+// A run's role: what the spawn detected, else (runs stored before roles were) the plain crab's.
+export const roleOf = (a: AgentRun): string => a.role ?? 'other'
 
-// A run's costume: its role's, else the plain crab (savvy tiers have none since 0.4.0).
+// A run's costume: its role's, else the plain crab.
 export const costumeOf = (a: AgentRun): string => {
   const role = roleOf(a)
   return Object.hasOwn(COSTUMES, role) ? role : 'other'

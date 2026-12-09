@@ -11,7 +11,7 @@ const plan = {
   title: 'Ship the thing',
   phase: 'delegate',
   tasks: [
-    { title: 'Write the parser', tier: 'careful' },
+    { title: 'Write the parser', role: 'implementer' },
     { title: 'Wire the CLI', tier: 'light', after: [1] },
   ],
 } as const
@@ -73,3 +73,16 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(started).toMatchObject({ result: 'ok: Tasks 0/3' })
   })
 }
+
+test('a planned task wears its role\'s costume; one sending only a 1.x tier is the plain crab', async ($, on) => {
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  await $.tool.call({ tool: PROGRESS, title: 'Plan', phase: 'delegate', tasks: [{ title: 'Review it', role: 'critic' }, { title: 'Old style', tier: 'careful' }] } as never)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const drawn = (await ui.findAll({ type: 'Svg' })).map(el => ({ alt: String(el.props.alt), source: String(el.props.source) }))
+  const review = drawn.find(d => d.alt.startsWith('1. Review it'))
+  const old = drawn.find(d => d.alt.startsWith('2. Old style'))
+  expect(review?.source).toContain('class="c-critic"')
+  expect(review?.source).toContain('>critic</tspan>')
+  expect(old?.source).toContain('class="c-other"')
+  await ui.unmount()
+})

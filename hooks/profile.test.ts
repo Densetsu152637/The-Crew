@@ -95,16 +95,12 @@ test('profile (b) wins over a savvy tier', async ($, on) => {
   expectRole(await rowOf($, 'Map the repo'), 'explorer')
 })
 
-test('profile (c): a savvy tier with no tag is the plain crab, labelled by its tier', async ($, on) => {
+test('profile (d): a savvy-* type, retired in 2.0, is the plain crab labelled with its type', async ($, on) => {
   engine(on)
-  await spawn($, 'Heavy lifting', 'savvy-heavy', 'Do the hard part.')
   await spawn($, 'Careful work', 'savvy-careful', 'Take care.')
-  for (const [description, tier] of [['Heavy lifting', 'heavy'], ['Careful work', 'careful']] as const) {
-    const source = await rowOf($, description)
-    expect(source).toContain('class="c-other run"')
-    expect(source).not.toContain(`class="c-${tier}`)
-    expect(source).toContain(`>${tier}</tspan>`)
-  }
+  const source = await rowOf($, 'Careful work')
+  expect(source).toContain('class="c-other run"')
+  expect(source).toContain('>savvy-careful</tspan>')
 })
 
 test('profile fallback: an unknown tag or no tag is the generalist for general-purpose, else other', async ($, on) => {
@@ -157,7 +153,7 @@ test('every profile has its own costume', async ($, on) => {
   }
 })
 
-test('savvy workers still get the step line; a tagged brief is left as written', async ($, on) => {
+test('every brief is left as written, a savvy worker\'s included', async ($, on) => {
   const prompts: string[] = []
   mock.clock(on)
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -168,5 +164,5 @@ test('savvy workers still get the step line; a tagged brief is left as written',
   await spawn($, 'Tagged', 'general-purpose', 'Role: leaf; Profile: implementer')
   await spawn($, 'Savvy', 'savvy-light', 'Go.')
   expect(prompts[0]).toBe('Role: leaf; Profile: implementer')
-  expect(prompts[1]).toContain('mcp__the-crew__step')
+  expect(prompts[1]).toBe('Go.')
 })

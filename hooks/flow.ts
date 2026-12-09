@@ -2,8 +2,8 @@
 // Pure: imports nothing that runs the engine, so tools/ can import it under Node's type stripping.
 
 import type { AgentRun, Flow, Phase, PlannedTask } from '../types'
-import { CRAB_BOX, CRAB_CSS, crab, colorOf, TIER_COLOR } from './crabs.ts'
-import { FONT, TIERS, clip, fitText, norm, textWidth, tierModel, tierWord, tr, xml } from './format.ts'
+import { COSTUMES, CRAB_BOX, CRAB_CSS, crab, colorOf } from './crabs.ts'
+import { FONT, PROFILES, clip, fitText, norm, textWidth, tierWord, tr, xml } from './format.ts'
 import { rowCrab, startText, statusMark, svg } from './draw.ts'
 
 export const PHASES: readonly Phase[] = ['plan', 'design', 'delegate', 'review', 'close']
@@ -21,14 +21,15 @@ export type ProgressInput = {
   done?: number
   phase?: Phase
   finished?: boolean
-  tasks?: { title?: string; tier?: string; after?: number[] }[]
+  // `tier` is the 1.x field: accepted and ignored until 3.0.
+  tasks?: { title?: string; role?: string; tier?: string; after?: number[] }[]
 }
 
 // ---------------------------------------------------------------------------
 // The panel's words, English only (Russian and Hebrew were removed in 0.14.1).
 
 export const blank = (): Flow => ({
-  title: 'savvy-flow',
+  title: 'flow',
   total: 0,
   done: 0,
   running: 0,
@@ -40,10 +41,10 @@ export const blank = (): Flow => ({
 export const isNewFlow = (prev: Flow | null, input: ProgressInput): boolean =>
   !prev || prev.isFinished || (input.title !== undefined && clip(input.title.trim(), MAX_TITLE) !== prev.title)
 
-// Only a known tier is kept: the name is later a key into the tier tables.
-export const tierName = (v: string): string => {
-  const t = v.replace(/^savvy-/, '').trim().toLowerCase()
-  return TIERS.includes(t) ? t : ''
+// Only a known profile is kept: the name picks the task's costume.
+export const roleName = (v: string): string => {
+  const t = v.replace(/^[^:]*:/, '').trim().toLowerCase()
+  return PROFILES.includes(t) ? t : ''
 }
 
 export const cleanTasks = (tasks: ProgressInput['tasks']): PlannedTask[] | undefined =>
@@ -52,7 +53,7 @@ export const cleanTasks = (tasks: ProgressInput['tasks']): PlannedTask[] | undef
     .slice(0, MAX_TASKS)
     .map(t => ({
       title: (t.title ?? '').trim(),
-      tier: tierName(t.tier ?? ''),
+      role: roleName(t.role ?? ''),
       after: (t.after ?? []).filter(n => Number.isInteger(n) && n > 0).slice(0, MAX_AFTER),
     }))
 
@@ -202,17 +203,17 @@ export const plannedOf = (f: Flow | null, list: AgentRun[]): Planned[] => {
 }
 
 export const plannedSvg = (W: number, p: Planned): string => {
-  const tier = p.tier in TIER_COLOR ? p.tier : 'other'
-  const color = colorOf(tier)
+  // Drawn in its role's costume, dimmed, until a run starts it; the plain crab when it names no profile.
+  const role = p.role || 'other'
+  const color = colorOf(role)
   const textW = W - 42 - 22
-  const meta = [tierModel(tier)]
-  if (p.after.length) meta.push(`${tr().after} ${p.after.join(', ')}`)
+  const meta = p.after.length ? [`${tr().after} ${p.after.join(', ')}`] : []
   return svg(
     W,
     46,
-    `${rowCrab(0, 6, 'other', true)}
+    `${rowCrab(0, 6, Object.hasOwn(COSTUMES, role) ? role : 'other', true)}
 <text class="s" ${startText(42, 18)} font-family="${FONT}" font-size="13" font-weight="600">${xml(fitText(`${p.n}. ${p.title}`, 13, textW))}</text>
-<text ${startText(42, 34)} font-family="${FONT}" font-size="11"><tspan fill="${color}">${xml(tierWord(tier))}</tspan><tspan class="m">  ${xml(meta.filter(Boolean).join('  ·  '))}</tspan></text>
+<text ${startText(42, 34)} font-family="${FONT}" font-size="11"><tspan fill="${color}">${xml(tierWord(role))}</tspan><tspan class="m">  ${xml(meta.filter(Boolean).join('  ·  '))}</tspan></text>
 ${statusMark(W - 8, 16, 'planned', color)}
 <line class="ln" x1="0" y1="45.5" x2="${W}" y2="45.5"/>`,
   )

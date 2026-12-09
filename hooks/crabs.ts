@@ -5,14 +5,8 @@
 // The crab's drawing grid is 30 units wide, props included.
 export const CRAB_BOX = 30
 
-export const TIER_COLOR: Record<string, string> = {
-  fable: '#7F77DD',
-  heavy: '#D85A30',
-  careful: '#BA7517',
-  medium: '#378ADD',
-  light: '#1D9E75',
-  other: '#888780',
-}
+// The plain crab's colour, for `other` and any role without its own.
+export const OTHER_COLOR = '#888780'
 
 // Each workflow profile's accent; `root` is the main session's crown.
 export const PROFILE_COLOR: Record<string, string> = {
@@ -38,8 +32,7 @@ export const PROFILE_COLOR: Record<string, string> = {
 }
 
 // A tier's or a profile's accent; grey for anything else.
-export const colorOf = (role: string): string =>
-  Object.hasOwn(TIER_COLOR, role) ? (TIER_COLOR[role] ?? '#888780') : Object.hasOwn(PROFILE_COLOR, role) ? (PROFILE_COLOR[role] ?? '#888780') : '#888780'
+export const colorOf = (role: string): string => (Object.hasOwn(PROFILE_COLOR, role) ? (PROFILE_COLOR[role] ?? OTHER_COLOR) : OTHER_COLOR)
 
 // Pixel Clawd from DockCrab (Clawdy): a 24×18 crab on a 30×28 grid, one costume per profile.
 // The body keeps the brand clay; the profile's color lives in the costume's accent.
