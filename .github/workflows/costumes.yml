@@ -23,3 +23,5 @@ jobs:
           node-version: 24
       - name: Gallery images match the costumes
         run: node tools/render-costumes.mjs --check
+      - name: Panel images match their fixtures
+        run: node tools/render-panel.mjs --check
