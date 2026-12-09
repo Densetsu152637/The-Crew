@@ -78,7 +78,6 @@ const STRINGS = {
     output: 'Output',
     rate: 'Tokens/s',
     avgRate: 'Avg tok/s',
-    avgWord: 'avg',
     time: 'Time',
     collapse: 'Collapse',
     expand: 'Expand',
@@ -89,8 +88,6 @@ const STRINGS = {
     round: 'round',
     failed: 'error',
     after: 'after',
-    inWord: 'in',
-    outWord: 'out',
     agentsCount: 'agents',
     isRunning: 'running',
     isFinished: 'finished',
@@ -456,9 +453,6 @@ const norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, 
 
 const fmtTokens = (n: number): string =>
   n >= 1e12 ? `${(n / 1e12).toFixed(2)}T` : n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${Math.round(n)}`
-
-// "12.34M in · 45k out".
-const fmtInOut = (t: { input: number; output: number }): string => `${fmtTokens(t.input)} ${tr().inWord} · ${fmtTokens(t.output)} ${tr().outWord}`
 
 // Tokens per second: "4.2 tok/s", "42 tok/s", "1.2k tok/s"; `unit: false` leaves the unit to a label.
 const fmtRate = (n: number, unit = true): string => {
@@ -1113,19 +1107,28 @@ const highlightLabel = (h: Highlight): string => `${h.labels.join(' · ')}: `
 type StripIcon = { k: string; c: string; status: string; count?: number; dim?: boolean }
 const STRIP_CELL = 36
 const STRIP_ROW = 32
-const STRIP_ICON_CHARS = 90
+// What one crab adds to the tree, serialized: its placement, then a mark or a count when it has one.
+const iconChars = (ic: StripIcon): number => 70 + (ic.status === 'running' || ic.status === 'failed' ? 80 : 0) + (ic.count ? 200 : 0)
 
 const stripIcon = (a: AgentRun): StripIcon => ({ k: costumeOf(a), c: colorOf(roleOf(a)), status: a.status, ...(isFolded(a) ? { count: a.folded } : {}) })
 
 const stripSvg = (W: number, icons: StripIcon[], room: number): { source: string; height: number; shown: number } => {
   const perRow = Math.max(1, Math.floor((W + STRIP_CELL - 33) / STRIP_CELL))
-  const fit = Math.max(1, Math.min(Math.floor(room / STRIP_ICON_CHARS), Math.floor(GRID_TILE / STRIP_ROW) * perRow - 1))
-  const shown = icons.length > fit ? icons.slice(0, fit - 1) : icons
+  // Every costume the strip could need is costed up front, then crabs are placed while the rest of the room lasts,
+  // one cell kept for the "+N" and the drawing no taller than the engine takes.
+  const kindOf = (ic: StripIcon) => `${ic.k}${ic.dim ? '-d' : ''}`
+  const def = (id: string) => `<g id="k-${id}">${rowCrab(0, 0, id.replace(/-d$/, ''), id.endsWith('-d'))}</g>`
+  let left = room - [...new Set(icons.map(kindOf))].reduce((n, id) => n + def(id).length, 0) - 400
+  const cellsMax = Math.floor(GRID_TILE / STRIP_ROW) * perRow
+  let fit = 0
+  while (fit < icons.length && fit < cellsMax - 1 && left - iconChars(icons[fit]!) >= 0) left -= iconChars(icons[fit++]!)
+  // The cell kept for "+N" takes the last crab when it is the only one left and fits.
+  if (fit === icons.length - 1 && fit < cellsMax && left - iconChars(icons[fit]!) >= 0) fit = icons.length
+  const shown = icons.slice(0, Math.max(1, fit))
   const more = icons.length - shown.length
   const cells = shown.length + (more ? 1 : 0)
   const height = Math.max(1, Math.ceil(cells / perRow)) * STRIP_ROW
-  const kinds = [...new Set(shown.map(ic => `${ic.k}${ic.dim ? '-d' : ''}`))]
-  const defs = kinds.map(id => `<g id="k-${id}">${rowCrab(0, 0, id.replace(/-d$/, ''), id.endsWith('-d'))}</g>`).join('')
+  const defs = [...new Set(shown.map(kindOf))].map(def).join('')
   const at = (i: number) => [(i % perRow) * STRIP_CELL, Math.floor(i / perRow) * STRIP_ROW] as const
   const body = shown
     .map((ic, i) => {

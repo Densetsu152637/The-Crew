@@ -98,3 +98,17 @@ test('size: a long thread with many tool calls stays within the tree bound', asy
   expect(texts.at(-1)?.startsWith('Step 299: ')).toBe(true)
   await ui.unmount()
 })
+
+// Failed crabs carry a mark each, the costliest kind: hundreds of them, every costume, still within the bound.
+test('size: hundreds of failed subagents keep both strips within the tree bound', { timeoutMs: 90_000 } as never, async ($, on) => {
+  await session($, on)
+  await crowd($, 700, 0)
+  for (let i = 0; i < 700; i++) {
+    await $.turn.complete({ turnId: `s${i}`, agentId: `a-t${i}`, reason: 'error', answer: 'API Error: 529', durationMs: 1, isAborted: false } as never)
+  }
+  const ui = await mount($)
+  expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
+  await ui.press({ key: 'compact' })
+  expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
+  await ui.unmount()
+})
