@@ -213,3 +213,17 @@ test('keep: a folded copy draws one row for the earlier subagents, its totals in
   expect(alts.some(a => a.startsWith('9000 earlier subagents'))).toBe(true)
   expect(alts.some(a => a.startsWith('Side work'))).toBe(true)
 })
+
+test("keep: the finished overview counts a folded copy's failures", async ($, on) => {
+  const fold = {
+    id: 'crew:folded', type: 'folded', role: 'other', description: '9000 earlier subagents', model: '', status: 'done',
+    startedAt: NOW - 9_000_000, endedAt: NOW - 8_000_000, contextTokens: 0, contextMax: 0, inputTokens: 0, outputTokens: 0,
+    costUsd: 0, steps: 0, round: 0, folded: 9000, foldedFailed: 12,
+  }
+  memoryStore(on, { 'session:sess-1': { ...COPY, shape: 2, panel: { ...COPY.panel, viewing: '' }, agents: [fold, ...COPY.agents] }, sessions: ['sess-1'] })
+  await process($, on, 'sess-1', THREAD)
+  const ui = await mount($)
+  // The folded 9000 with 12 failed, and Side work, running when the old process ended, now failed.
+  const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
+  expect(alts.some(a => a.startsWith('Completed 8988 · Failed 13 · '))).toBe(true)
+})

@@ -1038,7 +1038,8 @@ const overviewOf = (list: readonly AgentRun[], at: number): Overview => {
   const timed: AgentRun[] = []
   for (const a of list) {
     n += a.folded ?? 1
-    if (a.status === 'failed') failed++
+    // A folded row carries how many of the runs it stands for failed.
+    failed += a.folded !== undefined ? a.foldedFailed ?? 0 : a.status === 'failed' ? 1 : 0
     if (!isFolded(a)) timed.push(a)
   }
   const endOf = (a: AgentRun) => Math.max(a.startedAt, a.endedAt ?? at)
@@ -2338,9 +2339,11 @@ export const register: Register = (on, options) => {
         </Box>
       )
       const row = (a: AgentRun, state: string) => (full.has(a) ? agentRow(a, state) : lite.has(a) ? liteRow(a) : null)
+      // A highlight is named only over a row the budget left room for.
+      const shownHighlights = overview ? overview.highlights.filter(hl => full.has(hl.a) || lite.has(hl.a)) : []
       const lines =
         1 + costLines.length + (isEmpty ? 1 : 0) + (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0) + (planned.length > 0 ? 1 : 0) + (hidden > 0 ? 1 : 0) +
-        (overview ? overview.highlights.length : 0)
+        shownHighlights.length
       const gridH =
         headerHeight(title) +
         (lines + lite.size) * LINE_H +
@@ -2369,7 +2372,7 @@ export const register: Register = (on, options) => {
               <Svg key="o-tiles" source={metrics} alt={tilesText(overviewTiles(overview))} width={W} height={OVERVIEW_TILES.height} />
             )}
             {overview?.rows.map(a => row(a, s.isFinished))}
-            {overview?.highlights.map(hl => [
+            {shownHighlights.map(hl => [
               <Text key={`hl-${hl.a.id}`} wrap="truncate-end">
                 <Text dimColor>{highlightLabel(hl)}</Text>
                 <Text bold>{hl.a.description || hl.a.type}</Text>
