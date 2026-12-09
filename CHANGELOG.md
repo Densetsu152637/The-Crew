@@ -6,6 +6,9 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+### Changed
+- `hooks/register.tsx` is split into pure modules (`format.ts`, `draw.ts`, `flow.ts`, `usage.ts`, `strip.ts`); behaviour is unchanged. Relative imports carry the `.ts` extension (`tsconfig.json` sets `allowImportingTsExtensions`), so Node can import the drawing modules directly.
+
 ## [1.9.1] - 2026-12-09
 
 ### Changed

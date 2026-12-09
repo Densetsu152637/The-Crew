@@ -73,7 +73,7 @@ the-crew uses its own names throughout (`/crew`, the `crew-agents` pane, `mcp__t
 | Model and effort | The main loop's latest model request (`turn.step`); `—` until the first one after the mod loads. |
 | Context | The engine's own measure of the live window after each main turn (`session.measure`, `SessionContextUsage`), and the request's input side between measures. |
 | Input and output tokens | Each request's prompt side (uncached input plus cache reads and writes) and its output, summed separately; the panel totals show them as two figures. |
-| Estimated cost | Each main-loop request's token counts priced with the same table as the subagents (`PRICES` in `hooks/register.tsx`). |
+| Estimated cost | Each main-loop request's token counts priced with the same table as the subagents (`PRICES` in `hooks/format.ts`). |
 | Time | Since the session began (`$.session.usage().startedAt`). |
 
 The cost is an estimate and counts only requests made while the mod is loaded: requests from before it loaded are not in it. The row is not reset by `/clear` (its cost, tokens and time keep counting from the first start). The engine's own ledger (`/cost`) also includes subagents, so it is not used for this row.
@@ -124,7 +124,7 @@ Changes go to the **`experimental`** branch; `main` is the release branch and ta
 
 The `CI` workflow (`.github/workflows/ci.yml`) installs the pinned CLI with npm and runs `claude plugin validate .`, `claude plugin test .`, `tsc -p .` and the costume check on every push to `main` or `experimental` and every pull request. None of them calls the model API.
 
-The crab drawings live in `hooks/crabs.ts` (pixel grids, `COSTUMES`, `CRAB_CSS`), which `hooks/register.tsx` imports. After changing a costume, regenerate the gallery images with Node 22.18 or later, which runs the TypeScript directly:
+The code is split by concern: `hooks/register.tsx` registers the hooks and keeps the panel's state; `hooks/format.ts` (words, roles, prices, formats), `hooks/draw.ts` (the panel's drawings), `hooks/flow.ts` (the progress flow and its band), `hooks/usage.ts` (the usage chart) and `hooks/strip.ts` (the crab strip) are pure, so tools can import them. The crab drawings live in `hooks/crabs.ts` (pixel grids, `COSTUMES`, `CRAB_CSS`). After changing a costume, regenerate the gallery images with Node 22.18 or later, which runs the TypeScript directly:
 
 ```
 node tools/render-costumes.mjs          # writes media/costumes/<costume>.svg, one per COSTUMES entry
