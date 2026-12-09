@@ -2344,7 +2344,8 @@ export const register: Register = (on, options) => {
     const rest = byStart(finished.filter(a => !standouts.includes(a)))
     // First in the finished section: subagent usage over the chosen window, running ones included.
     // The chart ends at the time it is drawn, not at the panel's last tick: idle, that tick may be hours old.
-    const usageAt = finished.length > 0 ? Math.max(at, await $.clock.now()) : at
+    // Up to the next whole minute, so the drawing is reused within a minute and a run started now stays in it.
+    const usageAt = finished.length > 0 ? Math.ceil(Math.max(at, await $.clock.now()) / 60_000) * 60_000 : at
     const usageMode: UsageWindow = p.usage ?? 'day'
     const usageBack = usageMode === 'total' ? 0 : (p.usageBack ?? 0)
     // Earlier pages back only while a subagent started before the window shown.
