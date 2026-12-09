@@ -6,8 +6,6 @@
 .run g{transform-box:fill-box}
 @keyframes st{50%{transform:translateY(-1px)}}@keyframes bob{50%{transform:translateY(1px)}}
 @keyframes blink{50%{opacity:0}}
-.c-root.run .gem{animation:blink 1s steps(1) infinite}
-.c-root.run .gem2{animation:blink 1s steps(1) infinite -.5s}
 .c-root.run .spark{animation:blink .5s steps(1) infinite}
 .c-manager.run .baton{transform-origin:50% 100%;animation:conduct .5s steps(1) infinite}
 @keyframes conduct{50%{transform:rotate(-30deg)}}

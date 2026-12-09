@@ -98,10 +98,11 @@ test('rate: the header adds the main session and the subagents, and reads 0 when
   await clock.advance(20_000)
   await sub($, 2000) // 100 tok/s
   // 8000 out in all; the main row still reads 100 tok/s over its window, the worker 100 tok/s.
-  expect(await shows($, /· 8k out · 1:25 · 200 tok\/s · avg 94 tok\/s/)).toBeDefined()
+  expect(await shows($, /Output 8k$/)).toBeDefined()
+  expect(await shows($, /^Time 1:25 · Tokens\/s 200 · Avg tok\/s 94$/)).toBeDefined()
 
   await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
   await $.turn.complete({ turnId: 'm1', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
   // Nothing runs: 0 now; the average is 8000 out over the session's 85 s.
-  expect(await shows($, /· 8k out · 1:25 · 0 tok\/s · avg 94 tok\/s/)).toBeDefined()
+  expect(await shows($, /^Time 1:25 · Tokens\/s 0 · Avg tok\/s 94$/)).toBeDefined()
 })

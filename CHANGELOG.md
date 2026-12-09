@@ -6,6 +6,17 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-09
+
+### Changed
+- **Header in three rows.** Cost, Input and Output; Time, Tokens/s and Avg tok/s; and, once a subagent ran, the subagents' counts: **Completed** (completed of finished, as `9/10`), **Peak subagents** (the most at work at once) and **Avg parallelism** (their summed time over the time from the first one's start to the last one's end). The counts that sat under the Finished section move here.
+- **Collapsed, a crab per agent.** The strip wraps to show every agent, the main session first and then the subagents in the order they started, in place of as many as one line held and a `+N`. Each costume is drawn once and reused for every run that wears it. Running crabs keep their pulsing mark, failed ones get a red one, and the `N running · N finished` note is gone.
+- **Finished section.** The expandable list and its toggle are removed. Under the highlighted runs, every other finished subagent is a crab in the same strip, in the order they started. Lines now divide the main session, the running subagents and the finished ones.
+- **The root's crown** is a pixel taller, with a blue, a ruby and a green gem on its spikes and white, purple and white jewels in its band. The jewels no longer blink, so they keep their colours; the sparkle still twinkles.
+
+### Removed
+- The panel state's `isDoneOpen` (from 1.6.0).
+
 ## [1.7.0] - 2026-12-09
 
 ### Changed

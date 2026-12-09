@@ -152,7 +152,7 @@ test("perf: on the desktop a running row's drawing holds for the minute while it
   await showEach(ui)
   const source = async (title: string) =>
     String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith(`${title}:`))?.props.source)
-  const header = async () => String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).includes('in ·'))?.props.source)
+  const header = async () => String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Cost '))?.props.source)
   const done1 = await source('Side work')
   const run1 = await source('Second task')
   const head1 = await header()

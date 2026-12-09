@@ -70,7 +70,8 @@ test('root: the totals keep input and output tokens apart', async ($, on) => {
   await mainTurn($)
   const ui = await terminal($)
   // Input is the prompt side with cache reads (10K + 190K); output is the 5K written.
-  expect(await ui.find({ type: 'Text', text: /≈\$0\.18 · 200k in · 5k out · 1:05 · 83 tok\/s/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Cost ≈\$0\.18 · Input 200k · Output 5k$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Time 1:05 · Tokens\/s 83 · / })).toBeDefined()
 })
 
 test('root: billions of tokens read as B, not thousands of M', async ($, on) => {
@@ -79,7 +80,7 @@ test('root: billions of tokens read as B, not thousands of M', async ($, on) => 
   const usage = { ...MAIN_USAGE, cache_read_input_tokens: 2_340_000_000 }
   await step($, { turnId: 'm1', model: 'claude-opus-5-5', effort: 'high', usage })
   const ui = await terminal($)
-  expect(await ui.find({ type: 'Text', text: /· 2\.34B in · 5k out ·/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Input 2\.34B · Output 5k/ })).toBeDefined()
 })
 
 test('root: millions of tokens keep two decimals', async ($, on) => {
@@ -88,7 +89,7 @@ test('root: millions of tokens keep two decimals', async ($, on) => {
   const usage = { ...MAIN_USAGE, cache_read_input_tokens: 12_340_000 }
   await step($, { turnId: 'm1', model: 'claude-opus-5-5', effort: 'high', usage })
   const ui = await terminal($)
-  expect(await ui.find({ type: 'Text', text: /· 12\.35M in · 5k out ·/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Input 12\.35M · Output 5k/ })).toBeDefined()
 })
 
 test("root: the engine's measure replaces the window figures", async ($, on) => {
@@ -117,7 +118,13 @@ test('root: desktop draws a crowned row that walks while the turn runs and rests
   const working = await rootRow()
   expect(working.alt).toBe('Main session: Opus 5.5, running')
   expect(working.source).toContain('class="c-root run"')
-  expect(working.source).toContain('<g class="gem">')
+  // The crown's gems: blue, ruby and green on the spikes; white, purple and white in the band; none blinking.
+  expect(working.source).toContain('<path fill="#3C7DD9" d="M9 3h1v1h-1z"/>')
+  expect(working.source).toContain('<path fill="#C8102E" d="M14 3h2v1h-2z"/>')
+  expect(working.source).toContain('<path fill="#2FA84F" d="M20 3h1v1h-1z"/>')
+  expect(working.source).toContain('<path fill="#FFFFFF" d="M10 7h1v1h-1z')
+  expect(working.source).toContain('<path fill="#8E44AD" d="M14 7h2v1h-2z"/>')
+  expect(working.source).not.toContain('gem')
   expect(working.source).toContain('>root</tspan>')
 
   await endTurn($)

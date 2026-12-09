@@ -62,7 +62,8 @@ test('extras: a refused run gives the API explanation', async ($, on) => {
 test('extras: long times read in days and large costs in thousands', async ($, on) => {
   await session($, on, 100 * 3600_000 + 60_000) // the main session began 100 h 1 min ago
   await sub($, 250_000_000) // Haiku 4.5 at $5/M out: $1250
-  expect(await shows($, /≈\$1\.25k · .* · 4d 04:01 · /)).toBeDefined()
+  expect(await shows($, /^Cost ≈\$1\.25k · /)).toBeDefined()
+  expect(await shows($, /^Time 4d 04:01 · /)).toBeDefined()
 })
 
 test('extras: the cost breakdown lists each role, costliest first', async ($, on) => {
@@ -74,37 +75,35 @@ test('extras: the cost breakdown lists each role, costliest first', async ($, on
   await ui.unmount()
 })
 
-test('extras: collapsed, the panel counts its subagents by state', async ($, on) => {
+test('extras: collapsed, every agent is a crab in one strip, the main session first, with no counts beside it', async ($, on) => {
   await session($, on)
-  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
   await ui.press({ key: 'compact' })
-  expect(await ui.find({ type: 'Text', text: /1 running · 0 finished/ })).toBeDefined()
+  const strip = (await ui.findAll({ type: 'Svg' })).find(el => /^\d+ agents: /.test(String(el.props.alt)))
+  expect(String(strip?.props.alt)).toBe('2 agents: Main session: idle; Rated work: running')
+  expect(await ui.find({ type: 'Text', text: /running ·|· \d+ finished/ })).toBeUndefined()
   await ui.unmount()
 })
 
-test('extras: one finished subagent reads as counts and its own row, until the section is opened', async ($, on) => {
+test('extras: one finished subagent is counted in the header and drawn as its own row, with no toggle', async ($, on) => {
   const clock = await session($, on)
   await sub($, 100)
   await clock.advance(90_000)
   await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
-  const alts = async () => (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
-  expect((await ui.find({ type: 'Button', key: 'done' }))?.props.label).toBe('▸ Finished · 1')
-  // The counts only: cost, tokens and time are the header's.
-  expect(await alts()).toContain('Completed 1 · Failed 0 · Peak at once 1')
-  // With nothing to compare it with, the one run is drawn as it is, under no label.
-  expect((await alts()).some(alt => /^Rated work: .*, finished$/.test(alt))).toBe(true)
+  const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
+  // The header's third row: completed of finished, the most at once, and how parallel they ran.
+  expect(alts.some(alt => alt.endsWith('; Completed 1/1 · Peak subagents 1 · Avg parallelism 1.0×'))).toBe(true)
+  expect(await ui.find({ type: 'Button', key: 'done' })).toBeUndefined()
+  expect(alts.some(alt => /^Rated work: .*, finished$/.test(alt))).toBe(true)
   expect(await ui.find({ type: 'Text', text: /^Longest agent/ })).toBeUndefined()
-  await ui.press({ key: 'done' })
-  expect((await alts()).some(alt => alt.startsWith('Completed '))).toBe(false)
-  expect((await alts()).some(alt => /^Rated work: .*, finished$/.test(alt))).toBe(true)
   await ui.unmount()
 })
 
-test('extras: a failed subagent is counted in red and its row says why', async ($, on) => {
+test('extras: a failed subagent counts against the completed and its row says why', async ($, on) => {
   await session($, on)
   await $.turn.complete({ agentId: 'a1', reason: 'error', answer: 'API Error: 529 overloaded', usage: usage(0) } as never)
-  expect(await shows($, /^Completed 0 · Failed 1 · Peak at once 1$/)).toBeDefined()
+  expect(await shows($, /^Completed 0\/1 · Peak subagents 1 · Avg parallelism /)).toBeDefined()
   expect(await shows($, /API error: API Error: 529 overloaded/)).toBeDefined()
 })
 
@@ -153,9 +152,12 @@ test('extras: the runs that stand out are named, each over its own row, and a ru
     expect(labels[2]).toBe('Latest failure: Broken')
     expect(labels).toHaveLength(3)
     if (surface === 'desktop') {
-      const rows = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt)).filter(alt => /, finished$/.test(alt))
+      const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
+      const rows = alts.filter(alt => /, finished$/.test(alt))
       expect(rows.map(alt => alt.slice(0, alt.indexOf(':')))).toEqual(['Long', 'Expensive', 'Broken'])
-      expect((await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))).toContain('Completed 3 · Failed 1 · Peak at once 4')
+      // The run that stands out for nothing is a crab in the strip under them.
+      expect(alts).toContain('1 agents: Plain: finished')
+      expect(alts.some(alt => alt.endsWith('; Completed 3/4 · Peak subagents 4 · Avg parallelism 1.3×'))).toBe(true)
     }
     await ui.unmount()
   }

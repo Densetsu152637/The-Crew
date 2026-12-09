@@ -58,22 +58,27 @@ test('size: a session with many subagents stays within the tree bound and lists 
   const ui = await mount($)
   await showEach(ui)
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
-  // Every agent can still open its thread: drawn whole while the budget lasts, as one line after.
-  expect((await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('view-'))).toHaveLength(40)
   // The running ones come first and are drawn whole.
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   expect(alts).toContain('Task 39: a description of the work as long as the workflow writes them: Opus 5.5, running')
+  // Every agent is shown: running and highlighted runs as rows (each opening its thread), the rest in the finished strip.
+  const rows = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('view-')).length
+  const strip = Number(/^(\d+) agents: /.exec(alts.find(alt => /^\d+ agents: Task /.test(alt)) ?? '')?.[1] ?? 0)
+  expect(rows + strip).toBe(40)
   await ui.unmount()
 })
 
 // 200 spawns and 190 turn ends take several seconds on a slow machine, near the kit's 5 s default.
-test('size: past even one-line rows, the rest are counted', { timeoutMs: 30_000 } as never, async ($, on) => {
+test('size: a long session\'s finished runs fit one strip within the tree bound', { timeoutMs: 30_000 } as never, async ($, on) => {
   await session($, on)
   await crowd($, 200, 190)
   const ui = await mount($)
-  await showEach(ui)
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
-  expect(await ui.find({ type: 'Text', text: /^\+\d+ more not shown$/ })).toBeDefined()
+  const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
+  const rows = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('view-')).length
+  const strip = Number(/^(\d+) agents: /.exec(alts.find(alt => /^\d+ agents: Task /.test(alt)) ?? '')?.[1] ?? 0)
+  expect(rows + strip).toBe(200)
+  expect(await ui.find({ type: 'Text', text: /more not shown/ })).toBeUndefined()
   await ui.unmount()
 })
 

@@ -15,7 +15,6 @@ const flow = atom({ plugin: 'the-crew', key: 'flow' } as const, null)
 const agents = atom({ plugin: 'the-crew', key: 'agents' } as const, [])
 const panel = atom({ plugin: 'the-crew', key: 'panel' } as const, {
   isCompact: false,
-  isDoneOpen: false,
   autoOpenedFor: '',
   viewing: '',
 })
@@ -118,8 +117,8 @@ const STRINGS = {
     stopped: 'stopped by the engine',
     failedCount: 'failed',
     completed: 'Completed',
-    failedTile: 'Failed',
-    peakAtOnce: 'Peak at once',
+    peakSubagents: 'Peak subagents',
+    avgParallel: 'Avg parallelism',
     longestAgent: 'Longest agent',
     costliestAgent: 'Most expensive agent',
     fullestAgent: 'Most context used',
@@ -833,7 +832,6 @@ type Tile = { k: string; v: string; note?: string; noteColor?: string; color?: s
 type TileLayout = { sizes: [number, number][]; height: number; labelY: number; figureY: number }
 
 const HEADER_TILES: TileLayout = { sizes: [[15, 11], [13, 11], [11, 9], [9, 8]], height: 40, labelY: 16, figureY: 33 }
-const OVERVIEW_TILES: TileLayout = { sizes: [[13, 10], [11, 9], [9, 8]], height: 36, labelY: 14, figureY: 30 }
 
 const tileRow = (W: number, top: number, tiles: Tile[], layout: TileLayout): string => {
   const gap = 6
@@ -876,29 +874,92 @@ ${drawn}`
     .join('')
 }
 
+// The subagents' counts for the header's third row: finished runs and how many completed, the most at work at
+// once, and how many were at work on average over the time from the first one's start to the last one's end.
+type CrewStats = { finished: number; completed: number; peak: number; parallel: number }
+
+const crewStats = (list: readonly AgentRun[], at: number): CrewStats | null => {
+  if (!list.length) return null
+  let finished = 0
+  let failed = 0
+  let work = 0
+  let start = Infinity
+  let end = -Infinity
+  const marks: [number, number][] = []
+  for (const a of list) {
+    if (a.status !== 'running') {
+      finished += a.folded ?? 1
+      // A folded row carries how many of the runs it stands for failed.
+      failed += a.folded !== undefined ? a.foldedFailed ?? 0 : a.status === 'failed' ? 1 : 0
+    }
+    // A folded row has no single span of its own: it counts toward the runs, not the time.
+    if (isFolded(a)) continue
+    const e = Math.max(a.startedAt, a.endedAt ?? at)
+    work += Math.max(0, elapsed(a, at))
+    start = Math.min(start, a.startedAt)
+    end = Math.max(end, e)
+    // An end before a start at the same moment.
+    marks.push([a.startedAt, 1], [e, -1])
+  }
+  marks.sort((x, y) => x[0] - y[0] || x[1] - y[1])
+  let peak = 0
+  let live = 0
+  for (const [, d] of marks) peak = Math.max(peak, (live += d))
+  // A run that ended as it started still ran.
+  if (marks.length && !peak) peak = 1
+  const span = end - start
+  return { finished, completed: finished - failed, peak, parallel: span > 0 ? work / span : marks.length ? 1 : 0 }
+}
+
+const HEADER_ROW_GAP = 6
+
+// The header's tiles, by row: the session's cost and tokens; its time and rates; then, once a subagent ran,
+// the subagents' counts.
+const headerRows = (t: ReturnType<typeof totals>, rate: number, avg: number, ticks: boolean, crew: CrewStats | null): Tile[][] => {
+  const s = tr()
+  return [
+    [
+      { k: s.cost, v: '≈' + fmtCost(t.cost) },
+      { k: s.input, v: fmtTokens(t.input) },
+      { k: s.output, v: fmtTokens(t.output) },
+    ],
+    [
+      { k: s.time, v: fmtTime(t.time), ...(ticks ? { clockMs: t.time } : {}) },
+      { k: s.rate, v: fmtRate(rate, false) },
+      { k: s.avgRate, v: fmtRate(avg, false) },
+    ],
+    ...(crew
+      ? [
+          [
+            { k: s.completed, v: `${crew.completed}/${crew.finished}` },
+            { k: s.peakSubagents, v: String(crew.peak) },
+            { k: s.avgParallel, v: `${crew.parallel.toFixed(1)}×` },
+          ],
+        ]
+      : []),
+  ]
+}
+
 // The pane's own title already says "Agents": the header names the flow, if any.
 // `isTicking`: the time runs on, and counts by itself (see `clock`).
-const headerSvg = (W: number, title: string, t: ReturnType<typeof totals>, rate: number, avg: number, isTicking = false): string => {
-  const s = tr()
+const headerSvg = (W: number, title: string, t: ReturnType<typeof totals>, rate: number, avg: number, isTicking: boolean, crew: CrewStats | null): string => {
   const top = title ? 28 : 0
-  const ticks = isTicking && t.time < CLOCK_MAX
-  const tiles: Tile[] = [
-    { k: s.cost, v: '≈' + fmtCost(t.cost) },
-    { k: s.input, v: fmtTokens(t.input) },
-    { k: s.output, v: fmtTokens(t.output) },
-    { k: s.time, v: fmtTime(t.time), ...(ticks ? { clockMs: t.time } : {}) },
-    { k: s.rate, v: fmtRate(rate, false) },
-    { k: s.avgRate, v: fmtRate(avg, false) },
-  ]
+  const rows = headerRows(t, rate, avg, isTicking && t.time < CLOCK_MAX, crew)
   return svg(
     W,
-    headerHeight(title),
+    headerHeight(title, crew),
     `${title ? `<text class="t" ${startText(0, 15)} font-family="${FONT}" font-size="14" font-weight="600">${xml(fitText(title, 14, W))}</text>` : ''}
-${tileRow(W, top, tiles, HEADER_TILES)}`,
+${rows.map((r, i) => tileRow(W, top + i * (HEADER_TILES.height + HEADER_ROW_GAP), r, HEADER_TILES)).join('')}`,
   )
 }
 
-const headerHeight = (title: string): number => (title ? 72 : 44)
+const headerHeight = (title: string, crew: CrewStats | null): number => {
+  const rows = crew ? 3 : 2
+  return (title ? 28 : 0) + rows * HEADER_TILES.height + (rows - 1) * HEADER_ROW_GAP + 4
+}
+
+// The header's tiles as words, for its alt and for the terminal: one line per row.
+const headerLines = (rows: Tile[][]): string[] => rows.map(r => r.map(t => `${t.k} ${t.v}`).join(' · '))
 
 // The task's own progress when the worker reports steps; a finished run is full.
 const progressOf = (a: AgentRun): number | null => {
@@ -1004,15 +1065,6 @@ const costByRole = (list: readonly AgentRun[]): { label: string; n: number; cost
 const costLine = (g: { label: string; n: number; cost: number }, total: number): string =>
   `${g.label} ×${g.n}  ≈${fmtCost(g.cost)}  ${total > 0 ? Math.round((g.cost / total) * 100) : 0}%`
 
-// The collapsed strip's count of subagents: "2 running · 5 finished · 1 failed".
-const crewCount = (list: readonly AgentRun[]): string => {
-  const s = tr()
-  const running = list.filter(a => a.status === 'running').length
-  const failed = list.filter(a => a.status === 'failed').length
-  const finished = list.length - running - failed
-  return [`${running} ${s.isRunning}`, `${finished} ${s.isFinished}`, ...(failed ? [`${failed} ${s.failedCount}`] : [])].join(' · ')
-}
-
 // --- the finished subagents' overview: their counts, then the runs that stand out, each drawn as its own row.
 
 // A run kept as one row carrying the totals of many (a folded copy) has no single span of its own.
@@ -1022,10 +1074,6 @@ const isFolded = (a: AgentRun): boolean => (a.folded ?? 1) > 1
 type Highlight = { labels: string[]; a: AgentRun }
 
 type Overview = {
-  completed: number
-  failed: number
-  // Most runs at work at once.
-  peak: number
   highlights: Highlight[]
   // With fewer than two runs to compare, the runs themselves, drawn as rows with no label.
   rows: AgentRun[]
@@ -1033,23 +1081,8 @@ type Overview = {
 
 const overviewOf = (list: readonly AgentRun[], at: number): Overview => {
   const s = tr()
-  let n = 0
-  let failed = 0
-  const timed: AgentRun[] = []
-  for (const a of list) {
-    n += a.folded ?? 1
-    // A folded row carries how many of the runs it stands for failed.
-    failed += a.folded !== undefined ? a.foldedFailed ?? 0 : a.status === 'failed' ? 1 : 0
-    if (!isFolded(a)) timed.push(a)
-  }
+  const timed = list.filter(a => !isFolded(a))
   const endOf = (a: AgentRun) => Math.max(a.startedAt, a.endedAt ?? at)
-  // A sweep over starts and ends, an end before a start at the same moment.
-  const marks = timed.flatMap(a => [[a.startedAt, 1], [endOf(a), -1]] as [number, number][]).sort((x, y) => x[0] - y[0] || x[1] - y[1])
-  let peak = 0
-  let live = 0
-  for (const [, d] of marks) peak = Math.max(peak, (live += d))
-  // A run that ended as it started still ran.
-  if (timed.length && !peak) peak = 1
   const highlights: Highlight[] = []
   if (timed.length >= 2) {
     // The run scoring highest, if any scores above 0; a run that stands out twice is drawn once, under both labels.
@@ -1066,50 +1099,57 @@ const overviewOf = (list: readonly AgentRun[], at: number): Overview => {
     add(s.fullestAgent, top(a => ctxOf(a)))
     add(s.latestFailure, top(a => (a.status === 'failed' ? endOf(a) : 0)))
   }
-  return { completed: n - failed, failed, peak, highlights, rows: timed.length >= 2 ? [] : timed }
+  return { highlights, rows: timed.length >= 2 ? [] : timed }
 }
-
-// The overview's counts as tiles; failures in red when there are any.
-const overviewTiles = (o: Overview): Tile[] => {
-  const s = tr()
-  return [
-    { k: s.completed, v: String(o.completed) },
-    { k: s.failedTile, v: String(o.failed), ...(o.failed ? { color: '#D0453F' } : {}) },
-    { k: s.peakAtOnce, v: String(o.peak) },
-  ]
-}
-
-// The tiles as one line of words, for an alt and for the terminal.
-const tilesText = (tiles: Tile[]): string => tiles.map(t => `${t.k} ${t.v}${t.note ? ` (${t.note})` : ''}`).join(' · ')
-
-const overviewTilesSvg = (W: number, o: Overview): string => svg(W, OVERVIEW_TILES.height, tileRow(W, 0, overviewTiles(o), OVERVIEW_TILES))
 
 // "Longest agent · Most expensive agent: ", the words before a highlighted run's name.
 const highlightLabel = (h: Highlight): string => `${h.labels.join(' · ')}: `
 
-// Collapsed, the header's tiles stay and the rows shrink to one strip of crabs.
-// `note` ("2 running · 5 finished") is drawn at the right, and the crabs take the room before it.
-const compactSvg = (W: number, list: AgentRun[], planned: Planned[], note = ''): string => {
-  const icons = [
-    ...list.filter(a => a.status === 'running').map(a => ({ k: costumeOf(a), c: colorOf(roleOf(a)), s: 'running', dim: false })),
-    ...list.filter(a => a.status !== 'running').map(a => ({ k: costumeOf(a), c: colorOf(roleOf(a)), s: a.status, dim: false })),
-    ...planned.map(p => ({ k: 'other', c: colorOf(p.tier), s: 'planned', dim: true })),
-  ]
-  const noteW = note ? Math.ceil(textWidth(note, 12)) + 12 : 0
-  // Room is kept for the "+N" overflow count.
-  const fit = Math.max(1, Math.floor((W - noteW - 36) / 36))
-  const shown = icons.slice(0, fit)
+// A strip of crabs, one per run, in rows that wrap at the pane's width: collapsed, every agent; under the
+// finished section, the finished runs not drawn as rows. Each costume is drawn once and placed again for
+// every run that wears it, so a long session's strip stays small. A running crab has a pulsing mark, a failed
+// one a red one; a folded row carries how many it stands for. Past `room` (characters of the tree) or the
+// tallest drawing the engine takes, the rest are counted at the end.
+type StripIcon = { k: string; c: string; status: string; count?: number; dim?: boolean }
+const STRIP_CELL = 36
+const STRIP_ROW = 32
+const STRIP_ICON_CHARS = 90
+
+const stripIcon = (a: AgentRun): StripIcon => ({ k: costumeOf(a), c: colorOf(roleOf(a)), status: a.status, ...(isFolded(a) ? { count: a.folded } : {}) })
+
+const stripSvg = (W: number, icons: StripIcon[], room: number): { source: string; height: number; shown: number } => {
+  const perRow = Math.max(1, Math.floor((W + STRIP_CELL - 33) / STRIP_CELL))
+  const fit = Math.max(1, Math.min(Math.floor(room / STRIP_ICON_CHARS), Math.floor(GRID_TILE / STRIP_ROW) * perRow - 1))
+  const shown = icons.length > fit ? icons.slice(0, fit - 1) : icons
   const more = icons.length - shown.length
+  const cells = shown.length + (more ? 1 : 0)
+  const height = Math.max(1, Math.ceil(cells / perRow)) * STRIP_ROW
+  const kinds = [...new Set(shown.map(ic => `${ic.k}${ic.dim ? '-d' : ''}`))]
+  const defs = kinds.map(id => `<g id="k-${id}">${rowCrab(0, 0, id.replace(/-d$/, ''), id.endsWith('-d'))}</g>`).join('')
+  const at = (i: number) => [(i % perRow) * STRIP_CELL, Math.floor(i / perRow) * STRIP_ROW] as const
   const body = shown
-    .map((ic, i) => rowCrab(i * 36, 0, ic.k, ic.dim, ic.s === 'running') + (ic.s === 'running' ? `<circle class="live" cx="${i * 36 + 32}" cy="4" r="3" fill="${ic.c}"/>` : ''))
+    .map((ic, i) => {
+      const [x, y] = at(i)
+      const mark =
+        ic.status === 'running'
+          ? `<circle class="live" cx="${x + 32}" cy="${y + 4}" r="3" fill="${ic.c}"/>`
+          : ic.status === 'failed'
+            ? `<circle cx="${x + 32}" cy="${y + 4}" r="3" fill="#D0453F"/>`
+            : ''
+      const count = ic.count ? `<text class="s" ${endText(x + 34, y + 30)} font-family="${FONT}" font-size="9">${fmtTokens(ic.count)}</text>` : ''
+      return `<use href="#k-${ic.k}${ic.dim ? '-d' : ''}" x="${x}" y="${y}"/>${mark}${count}`
+    })
     .join('')
-  const x = shown.length * 36 + (more ? 4 : 0)
-  return svg(
-    W,
-    32,
-    `${body}${more ? `<text class="s" ${startText(x, 21)} font-family="${FONT}" font-size="12">+${more}</text>` : ''}${note ? `<text class="s" ${endText(W, 21)} font-family="${FONT}" font-size="12" font-variant-numeric="tabular-nums">${xml(note)}</text>` : ''}`,
-  )
+  const [mx, my] = at(shown.length)
+  const tail = more ? `<text class="s" ${startText(mx + 2, my + 21)} font-family="${FONT}" font-size="12">+${more}</text>` : ''
+  return { source: svg(W, height, `<defs>${defs}</defs>${body}${tail}`), height, shown: shown.length }
 }
+
+// The runs a strip shows, in words: "Build it: finished; Check docs: failed".
+const stripAlt = (runs: readonly AgentRun[]): string => clip(runs.map(a => `${a.description || a.type}: ${statusWord(a.status)}`).join('; '), 4000)
+
+// When each run started, earliest first: the order a strip draws them in.
+const byStart = (list: readonly AgentRun[]): AgentRun[] => [...list].sort((x, y) => x.startedAt - y.startedAt)
 
 // --- terminal drawing: the same rows in text.
 
@@ -1340,7 +1380,7 @@ async function saveSnapshot($: EngineInterface): Promise<void> {
       flow: await read($, flow),
       agents: await read($, agents),
       root: await read($, root),
-      panel: { isCompact: p.isCompact, isDoneOpen: p.isDoneOpen === true, viewing: p.viewing ?? '' },
+      panel: { isCompact: p.isCompact, viewing: p.viewing ?? '' },
     }
     // A session with nothing on its panel takes no place in the store, so it never pushes a busy one out.
     if (!hasTelemetry(snapshot)) return
@@ -2134,14 +2174,6 @@ export const register: Register = (on, options) => {
         onPress={() => update($, panel, prev => ({ ...prev, isCompact: !prev.isCompact }))}
       />
     )
-    const toggleDone = (
-      <Button
-        key="done"
-        label={`${p.isDoneOpen ? '▾' : '▸'} ${s.finished} · ${finished.length}`}
-        plain
-        onPress={() => update($, panel, prev => ({ ...prev, isDoneOpen: !prev.isDoneOpen }))}
-      />
-    )
     const toggleCost = (
       <Button
         key="cost"
@@ -2151,9 +2183,11 @@ export const register: Register = (on, options) => {
       />
     )
     const breakdown = p.isCostOpen ? costByRole(everyone) : []
-    // Closed, the finished section is an overview: its counts, then the runs that stand out.
-    const isOverview = finished.length > 0 && !p.isDoneOpen
-    const overview = isOverview ? overviewOf(finished, at) : null
+    // The finished section: the runs that stand out, each as its own row, then a strip of the rest.
+    const overview = finished.length > 0 ? overviewOf(finished, at) : null
+    const standouts = overview ? [...overview.rows, ...overview.highlights.map(hl => hl.a)] : []
+    const rest = byStart(finished.filter(a => !standouts.includes(a)))
+    const crew = crewStats(list, at)
     const costLines = breakdown.map((g, i) => (
       <Text key={`cost-${i}`} dimColor wrap="truncate-end">
         {`  ${costLine(g, t.cost)}`}
@@ -2166,7 +2200,7 @@ export const register: Register = (on, options) => {
       </Box>
     )
     const isEmpty = list.length === 0 && planned.length === 0
-    const summary = `≈${fmtCost(t.cost)}, ${fmtInOut(t)}, ${fmtTime(t.time)}, ${fmtRate(sessionRate(everyone, at))}, ${tr().avgWord} ${fmtRate(averageRate(t))}`
+    const summary = headerLines(headerRows(t, sessionRate(everyone, at), averageRate(t), false, crew)).join('; ')
 
     if (e.surface === 'desktop' && 'Svg' in ui) {
       const { Svg, Markdown } = ui
@@ -2174,9 +2208,14 @@ export const register: Register = (on, options) => {
       const tc = isBusyNow ? totals(everyone, clockAt) : t
       const rate = sessionRate(everyone, clockAt)
       const avg = averageRate(tc)
-      const header = memo.get(`h${JSON.stringify([W, title, tc.cost, tc.input, tc.output, fmtRate(rate), fmtRate(avg), isBusyNow ? minute : tc.time])}`, () =>
-        headerSvg(W, title, tc, rate, avg, isBusyNow),
+      const crewNow = isBusyNow ? crewStats(list, clockAt) : crew
+      const header = memo.get(
+        `h${JSON.stringify([W, title, tc.cost, tc.input, tc.output, fmtRate(rate), fmtRate(avg), isBusyNow ? minute : tc.time, crewNow?.finished, crewNow?.completed, crewNow?.peak, crewNow?.parallel.toFixed(1)])}`,
+        () => headerSvg(W, title, tc, rate, avg, isBusyNow, crewNow),
       )
+      const headerH = headerHeight(title, crewNow)
+      // A rule between the main session, the running subagents and the finished ones.
+      const divider = (key: string) => <Svg key={key} source={memo.get(`d${W}`, () => svg(W, 9, `<line class="ln" x1="0" y1="4.5" x2="${W}" y2="4.5"/>`))} alt="section divider" width={W} height={9} />
       const section = (key: string, text: string) => (
         <Text key={key} dimColor>
           {text}
@@ -2276,17 +2315,18 @@ export const register: Register = (on, options) => {
       }
 
       if (p.isCompact) {
+        // Every agent, the main session first, then the subagents in the order they started; planned tasks dim at the end.
+        const runs = [...(main ? [main] : []), ...byStart(list)]
+        const icons = [...runs.map(stripIcon), ...planned.map(pl => ({ k: 'other', c: colorOf(pl.tier), status: 'planned', dim: true }))]
+        const drawn = memo.get(`sc${JSON.stringify([W, icons])}`, () => JSON.stringify(stripSvg(W, icons, TREE_CHARS - header.length - 4000)))
+        const { source, height } = JSON.parse(drawn) as { source: string; height: number }
+        const strip = <Svg key="strip" source={source} alt={`${runs.length} ${s.agentsCount}: ${stripAlt(runs)}`} width={W} height={height} />
         return (
           <Box flexDirection="column">
-            <Svg source={header} alt={title ? `${title}: ${summary}` : summary} width={W} height={headerHeight(title)} />
+            <Svg source={header} alt={title ? `${title}: ${summary}` : summary} width={W} height={headerH} />
             {controls}
             {costLines}
-            <Svg
-              source={compactSvg(W, [...(main ? [main] : []), ...running, ...finished], planned, crewCount(list))}
-              alt={`${list.length} ${s.agentsCount}: ${crewCount(list)}`}
-              width={W}
-              height={32}
-            />
+            {strip}
           </Box>
         )
       }
@@ -2294,11 +2334,8 @@ export const register: Register = (on, options) => {
       // room for up to LITE_KEPT later agents as one-line rows; past that budget the rest are one-line rows,
       // and past even those, counted on one line. Planned tasks take what is left. Section counts stay whole.
       let room = TREE_CHARS - header.length - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
-      const metrics = overview ? memo.get(`ot${JSON.stringify([W, overviewTiles(overview)])}`, () => overviewTilesSvg(W, overview)) : ''
-      room -= metrics.length + 1000
-      // Closed, the finished runs drawn are the ones that stand out (or the one run there is).
-      const standouts = overview ? [...overview.rows, ...overview.highlights.map(h => h.a)] : []
-      const listed = [...running, ...(p.isDoneOpen ? finished : standouts)]
+      // The finished runs drawn as rows are the ones that stand out (or the one run there is); the rest are a strip.
+      const listed = [...running, ...standouts]
       const full = new Set<AgentRun>()
       const lite = new Set<AgentRun>()
       listed.forEach((a, i) => {
@@ -2319,6 +2356,9 @@ export const register: Register = (on, options) => {
         room -= cost
         shownPlanned.push(pl)
       }
+      const restStrip = rest.length
+        ? JSON.parse(memo.get(`sf${JSON.stringify([W, room, rest.map(stripIcon)])}`, () => JSON.stringify(stripSvg(W, rest.map(stripIcon), room)))) as { source: string; height: number; shown: number }
+        : null
       const hidden = listed.length - full.size - lite.size + planned.length - shownPlanned.length
       // One line per agent past the budget: its title (opening its thread) and its state in words.
       const liteRow = (a: AgentRun) => (
@@ -2344,12 +2384,14 @@ export const register: Register = (on, options) => {
       const lines =
         1 + costLines.length + (isEmpty ? 1 : 0) + (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0) + (planned.length > 0 ? 1 : 0) + (hidden > 0 ? 1 : 0) +
         shownHighlights.length
+      const dividers = (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0)
       const gridH =
-        headerHeight(title) +
+        headerH +
         (lines + lite.size) * LINE_H +
         ((main ? 1 : 0) + full.size) * 66 +
         shownPlanned.length * 46 +
-        (overview ? OVERVIEW_TILES.height : 0)
+        dividers * 9 +
+        (restStrip?.height ?? 0)
       lastDrawn = { gridH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
       return (
         <Box flexDirection="column">
@@ -2359,18 +2401,16 @@ export const register: Register = (on, options) => {
             <Svg key={`grid-${i}`} source={memo.get(`g${W}x${tileH}`, () => gridSvg(W, tileH))} alt="dotted grid" width={W} height={tileH} />
           ))}
           <Box flexDirection="column" position="absolute" top={0} left={0} right={0}>
-            <Svg source={header} alt={title ? `${title}: ${summary}` : summary} width={W} height={headerHeight(title)} />
+            <Svg source={header} alt={title ? `${title}: ${summary}` : summary} width={W} height={headerH} />
             {controls}
             {costLines}
             {main && drawn(main, `${main.description}: ${modelName(main.model)}, ${main.status === 'running' ? s.isRunning : s.isIdle}`)}
             {isEmpty && <Text dimColor>{s.empty}</Text>}
+            {running.length > 0 && divider('d-run')}
             {running.length > 0 && section('h-run', `${s.running} · ${running.length}`)}
             {running.map(a => row(a, s.isRunning))}
-            {finished.length > 0 && toggleDone}
-            {p.isDoneOpen && finished.map(a => row(a, s.isFinished))}
-            {overview && metrics && (
-              <Svg key="o-tiles" source={metrics} alt={tilesText(overviewTiles(overview))} width={W} height={OVERVIEW_TILES.height} />
-            )}
+            {finished.length > 0 && divider('d-done')}
+            {finished.length > 0 && section('h-done', s.finished)}
             {overview?.rows.map(a => row(a, s.isFinished))}
             {shownHighlights.map(hl => [
               <Text key={`hl-${hl.a.id}`} wrap="truncate-end">
@@ -2379,6 +2419,7 @@ export const register: Register = (on, options) => {
               </Text>,
               row(hl.a, s.isFinished),
             ])}
+            {restStrip && <Svg key="strip-done" source={restStrip.source} alt={`${rest.length} ${s.agentsCount}: ${stripAlt(rest)}`} width={W} height={restStrip.height} />}
             {planned.length > 0 && section('h-plan', `${s.planned} · ${planned.length}`)}
             {shownPlanned.map(pl => (
               <Svg key={`plan-${pl.n}`} source={plannedDrawing(pl)} alt={`${pl.n}. ${pl.title}: ${s.isPlanned}`} width={W} height={46} />
@@ -2438,13 +2479,21 @@ export const register: Register = (on, options) => {
           </Text>
           {controls}
         </Box>
-        <Text dimColor>
-          ≈{fmtCost(t.cost)} · {fmtInOut(t)} · {fmtTime(t.time)} · {fmtRate(sessionRate(everyone, at))} · {tr().avgWord} {fmtRate(averageRate(t))}
-        </Text>
+        {headerRows(t, sessionRate(everyone, at), averageRate(t), false, crew).map((r, i) => (
+          <Text key={`hr-${i}`} wrap="truncate-end">
+            {r.map((tl, j) => (
+              <Text key={`hc-${j}`}>
+                {j ? <Text dimColor> · </Text> : null}
+                <Text dimColor>{tl.k} </Text>
+                <Text bold>{tl.v}</Text>
+              </Text>
+            ))}
+          </Text>
+        ))}
         {costLines}
         {p.isCompact ? (
           <Text wrap="truncate-end">
-            {[...(main ? [main] : []), ...running, ...finished].map(a => (
+            {[...(main ? [main] : []), ...byStart(list)].map(a => (
               <Text key={a.id} color={colorOf(roleOf(a))}>
                 {STATUS_GLYPH[a.status]}{' '}
               </Text>
@@ -2454,30 +2503,16 @@ export const register: Register = (on, options) => {
                 ◷{' '}
               </Text>
             ))}
-            <Text dimColor> {crewCount(list)}</Text>
           </Text>
         ) : (
           <Box flexDirection="column" marginTop={1}>
             {main && row(main)}
             {isEmpty && <Text dimColor>{s.empty}</Text>}
+            {running.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, 60))}</Text>}
             {running.length > 0 && <Text dimColor>{s.running} · {running.length}</Text>}
             {running.map(row)}
-            {finished.length > 0 && toggleDone}
-            {p.isDoneOpen && finished.map(row)}
-            {overview && (
-              <Box flexDirection="column" marginBottom={1}>
-                <Text wrap="wrap">
-                  {overviewTiles(overview).map((t, i) => (
-                    <Text key={`ot-${i}`}>
-                      {i ? <Text dimColor> · </Text> : null}
-                      <Text dimColor>{t.k} </Text>
-                      <Text bold color={t.color ? 'red' : undefined}>{t.v}</Text>
-                      {t.note ? <Text color={t.noteColor ? 'red' : undefined} dimColor={!t.noteColor}>{` (${t.note})`}</Text> : null}
-                    </Text>
-                  ))}
-                </Text>
-              </Box>
-            )}
+            {finished.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, 60))}</Text>}
+            {finished.length > 0 && <Text dimColor>{s.finished}</Text>}
             {overview?.rows.map(row)}
             {overview?.highlights.map(hl => [
               <Text key={`hl-${hl.a.id}`} wrap="truncate-end">
@@ -2486,6 +2521,15 @@ export const register: Register = (on, options) => {
               </Text>,
               row(hl.a),
             ])}
+            {rest.length > 0 && (
+              <Text wrap="wrap">
+                {rest.map(a => (
+                  <Text key={`r-${a.id}`} color={a.status === 'failed' ? 'red' : colorOf(roleOf(a))}>
+                    {STATUS_GLYPH[a.status]}{' '}
+                  </Text>
+                ))}
+              </Text>
+            )}
             {planned.length > 0 && <Text dimColor>{s.planned} · {planned.length}</Text>}
             {planned.map(pl => {
               const tier = pl.tier in TIER_COLOR ? pl.tier : 'other'

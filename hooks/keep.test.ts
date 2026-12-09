@@ -92,7 +92,7 @@ const COPY = {
     },
   ],
   root: null,
-  panel: { isCompact: false, isDoneOpen: false, viewing: 'g1' },
+  panel: { isCompact: false, viewing: 'g1' },
   threads: {
     a1: [
       { role: 'user', text: 'Check the build.', toolUses: [] },
@@ -210,7 +210,8 @@ test('keep: a folded copy draws one row for the earlier subagents, its totals in
   const ui = await mount($)
   await showEach(ui)
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
-  expect(alts.some(a => a.startsWith('9000 earlier subagents'))).toBe(true)
+  // The folded row is one crab in the finished strip; Side work, the one run that has a span, its own row.
+  expect(alts.some(a => /^\d+ agents: .*9000 earlier subagents: finished/.test(a))).toBe(true)
   expect(alts.some(a => a.startsWith('Side work'))).toBe(true)
 })
 
@@ -225,5 +226,5 @@ test("keep: the finished overview counts a folded copy's failures", async ($, on
   const ui = await mount($)
   // The folded 9000 with 12 failed, and Side work, running when the old process ended, now failed.
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
-  expect(alts.some(a => a.startsWith('Completed 8988 · Failed 13 · '))).toBe(true)
+  expect(alts.some(a => a.includes('Completed 8988/9001 · '))).toBe(true)
 })

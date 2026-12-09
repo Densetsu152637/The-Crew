@@ -173,10 +173,12 @@ test('resume: past 200 subagents every row stays, and the first one reused shows
   await showEach(ui)
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
   expect(alts).toContain('Back to the first task: Haiku 4.5, running')
-  // Every agent still has its row, the oldest finished ones included.
-  // The Done header counts the finished rows: all but the one running again.
-  const labels = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label))
-  expect(labels.some(l => / · 249$/.test(l))).toBe(true)
+  // The header counts the finished runs: all but the one running again.
+  expect(alts.some(alt => alt.includes('Completed 249/249'))).toBe(true)
+  // Every finished run is still shown, as a highlighted row or in the strip.
+  const strip = alts.find(alt => /^\d+ agents: Task /.test(alt)) ?? ''
+  const highlighted = (await ui.findAll({ type: 'Text', text: /^(Longest agent|Most expensive agent|Most context used|Latest failure).*: \S/ })).length
+  expect(Number(/^(\d+)/.exec(strip)?.[1]) + highlighted).toBe(249)
 })
 
 test('resume: a subagent at work with no row gets one, running, named from the engine', async ($, on) => {

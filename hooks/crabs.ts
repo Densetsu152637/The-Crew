@@ -75,8 +75,6 @@ export const CRAB_CSS = `<style>
 .run g{transform-box:fill-box}
 @keyframes st{50%{transform:translateY(-1px)}}@keyframes bob{50%{transform:translateY(1px)}}
 @keyframes blink{50%{opacity:0}}
-.c-root.run .gem{animation:blink 1s steps(1) infinite}
-.c-root.run .gem2{animation:blink 1s steps(1) infinite -.5s}
 .c-root.run .spark{animation:blink .5s steps(1) infinite}
 .c-manager.run .baton{transform-origin:50% 100%;animation:conduct .5s steps(1) infinite}
 @keyframes conduct{50%{transform:rotate(-30deg)}}
@@ -120,12 +118,13 @@ export const crabCss = (costumes: readonly string[]): string =>
     .join('\n')
 
 export const COSTUMES: Record<string, (f: Fill, t: string) => void> = {
-  // Root: the main session, crowned; the jewels glint and the sparkle twinkles.
+  // Root: the main session, crowned. On the spikes' tips a blue gem (left), a ruby (centre) and a green gem
+  // (right); set in the band, white jewels at the sides and a purple one at the centre. The sparkle twinkles.
   root: (f, t) => {
     crabBody(f)
-    stamp(f, 9, 4, ['g....gg....g', 'gg..gggg..gg', 'gggggggggggg', 'gggggggggggg', 'gggggggggggg', 'dddddddddddd'], { g: t, d: '#A67C00' })
-    f(10, 7, 1, 1, '#D64550'); f(14, 7, 2, 1, '#3C7DD9'); f(19, 7, 1, 1, '#D64550')
-    f(10, 7, 1, 1, '#FFFFFF', 'gem'); f(19, 7, 1, 1, '#FFFFFF', 'gem'); f(14, 7, 1, 1, '#FFFFFF', 'gem2')
+    stamp(f, 9, 3, ['g....gg....g', 'g....gg....g', 'gg..gggg..gg', 'gggggggggggg', 'gggggggggggg', 'gggggggggggg', 'dddddddddddd'], { g: t, d: '#A67C00' })
+    f(9, 3, 1, 1, '#3C7DD9'); f(14, 3, 2, 1, '#C8102E'); f(20, 3, 1, 1, '#2FA84F')
+    f(10, 7, 1, 1, '#FFFFFF'); f(14, 7, 2, 1, '#8E44AD'); f(19, 7, 1, 1, '#FFFFFF')
     f(25, 3, 1, 3, '#FFD84D', 'spark'); f(24, 4, 3, 1, '#FFD84D', 'spark')
   },
   // Manager: headset with a mic boom; the baton conducts the crew.
