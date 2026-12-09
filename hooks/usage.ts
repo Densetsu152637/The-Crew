@@ -19,7 +19,7 @@ export type UsageChart = { mode: UsageWindow; metric: UsageMetric; start: number
 
 // A figure in the metric's unit: a count, a cost or a number of tokens.
 export const fmtMetric = (v: number, metric: UsageMetric): string =>
-  metric === 'cost' ? fmtCost(v) : metric === 'tokens' ? fmtTokens(v) : String(Math.round(v))
+  metric === 'cost' ? `≈${fmtCost(v)}` : metric === 'tokens' ? fmtTokens(v) : String(Math.round(v))
 export const DAY_MS = 24 * 3600_000
 export const USAGE_COLS: Record<Exclude<UsageWindow, 'total'>, [ms: number, cols: number]> = { day: [DAY_MS, 96], week: [7 * DAY_MS, 84] }
 export const USAGE_H = 64

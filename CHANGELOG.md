@@ -6,6 +6,8 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-09
+
 ### Breaking
 - **Savvy-flow retired.** A `savvy-*` agent type is no longer drawn as its tier: it falls to the plain crab labelled with its type (public rule 4 is gone; rule 5 is now rule 4). Savvy workers no longer get a step-reporting line added to their brief, and a savvy launch no longer puts up the band by itself.
 - **`autoOpen`** takes `any` (default) or `off`. `savvy` is gone; a stored `savvy` reads as `any`. `off` keeps the panel from opening on its own, for subagents and for reported plans.
@@ -276,7 +278,16 @@ First stable release. The [public surface](docs/public-surface.md) now follows s
 ### Added
 - First release as crew-progress, a fork of [savvy-progress](https://github.com/johnnyvizz/claude-kit/tree/main/plugins/savvy-progress) by johnnyvizz (MIT): the main session's own row (model, effort, context, estimated cost, time), a costume per workflow profile and the panel opening at session start.
 
-[Unreleased]: https://github.com/Densetsu152637/The-Crew/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/Densetsu152637/The-Crew/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/Densetsu152637/The-Crew/compare/v1.9.1...v2.0.0
+[1.9.1]: https://github.com/Densetsu152637/The-Crew/compare/v1.9.0...v1.9.1
+[1.9.0]: https://github.com/Densetsu152637/The-Crew/compare/v1.8.1...v1.9.0
+[1.8.1]: https://github.com/Densetsu152637/The-Crew/compare/v1.8.0...v1.8.1
+[1.8.0]: https://github.com/Densetsu152637/The-Crew/compare/v1.7.0...v1.8.0
+[1.7.0]: https://github.com/Densetsu152637/The-Crew/compare/v1.6.1...v1.7.0
+[1.6.1]: https://github.com/Densetsu152637/The-Crew/compare/v1.6.0...v1.6.1
+[1.6.0]: https://github.com/Densetsu152637/The-Crew/compare/v1.5.0...v1.6.0
+[1.5.0]: https://github.com/Densetsu152637/The-Crew/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Densetsu152637/The-Crew/compare/v1.2.0...v1.4.0
 [1.2.0]: https://github.com/Densetsu152637/The-Crew/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/Densetsu152637/The-Crew/compare/v1.1.1...v1.1.2

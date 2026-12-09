@@ -342,8 +342,8 @@ test('extras: the terminal chart has its scale at the left and a marker line und
   // In cost the scale is the run's $10.00, its blocks shifted right to leave it room.
   await ui.press({ key: 'usage-metric-cost' })
   ;({ bars, marks } = await lines())
-  expect(bars).toMatch(/^\$10\.00 [ ▁▂▃▄▅▆▇█]*█/)
-  expect(marks.startsWith('       ')).toBe(true)
+  expect(bars).toMatch(/^≈\$10\.00 [ ▁▂▃▄▅▆▇█]*█/)
+  expect(marks.startsWith('        ')).toBe(true)
   expect(bars.length).toBeLessThanOrEqual(pane.bodyColumns)
   await ui.unmount()
 })
@@ -373,9 +373,9 @@ test('extras: the usage chart stacks agents, estimated cost or tokens, labelled 
   expect(String((await chart())?.props.alt)).toBe('Subagent usage, Day: 1 agents, max 1')
   await ui.press({ key: 'usage-metric-cost' })
   // The run's 90 s sit in one 15-minute column, so it holds the whole of its cost.
-  expect(String((await chart())?.props.alt)).toBe('Subagent usage, Day, Cost: 1 agents, max $10.00, each run spread evenly over its time')
-  expect(String((await chart())?.props.source)).toMatch(/>\$\d+\.\d\d</)
-  expect(await ui.find({ type: 'Text', text: /generalist \$10\.00/ })).toBeDefined()
+  expect(String((await chart())?.props.alt)).toBe('Subagent usage, Day, Cost: 1 agents, max ≈$10.00, each run spread evenly over its time')
+  expect(String((await chart())?.props.source)).toMatch(/>≈\$\d+\.\d\d</)
+  expect(await ui.find({ type: 'Text', text: /generalist ≈\$10\.00/ })).toBeDefined()
   await ui.press({ key: 'usage-metric-tokens' })
   expect(String((await chart())?.props.alt)).toMatch(/^Subagent usage, Day, Tokens: 1 agents, max 2\.00M, each run spread evenly over its time$/)
   await ui.unmount()
