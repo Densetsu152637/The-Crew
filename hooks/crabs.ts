@@ -104,11 +104,18 @@ export const CRAB_CSS = `<style>
 @media (prefers-reduced-motion: reduce){.run,.run g{animation:none!important}}
 </style>`
 
-// CRAB_CSS less the props' rules of other costumes: what a drawing of `costumes` needs.
-export const crabCss = (costumes: readonly string[]): string =>
-  CRAB_CSS.split('\n')
-    .filter(l => !l.startsWith('.c-') || costumes.some(c => l.startsWith(`.c-${c}.`)))
-    .join('\n')
+// CRAB_CSS less the props' rules of other costumes, and less the keyframes no kept rule animates: what a
+// drawing of `costumes` needs. Every costume's keyframes in every running row came to some 1k characters each.
+const KEYFRAMES = /@keyframes ([\w-]+)\{(?:[^{}]|\{[^{}]*\})*\}/g
+export const crabCss = (costumes: readonly string[]): string => {
+  const lines = CRAB_CSS.replace(KEYFRAMES, '')
+    .split('\n')
+    .filter(l => l.trim() && (!l.startsWith('.c-') || costumes.some(c => l.startsWith(`.c-${c}.`))))
+  const used = new Set([...lines.join('\n').matchAll(/animation:([\w-]+)/g)].map(m => m[1]))
+  const frames = [...CRAB_CSS.matchAll(KEYFRAMES)].filter(m => used.has(m[1])).map(m => m[0])
+  // The last line closes the style element; the keyframes go before it.
+  return [...lines.slice(0, -1), ...frames, ...lines.slice(-1)].join('\n')
+}
 
 export const COSTUMES: Record<string, (f: Fill, t: string) => void> = {
   // Root: the main session, crowned. On the spikes' tips a blue gem (left), a ruby (centre) and a green gem
@@ -264,20 +271,25 @@ export const CRAB_SCALE = 1.1
 // A group's pixels are paths, one per run of a colour in paint order, so a crab is a
 // few KB rather than a rect per pixel: the pane's whole drawing has a size bound.
 export const crab = (x: number, y: number, costume: string, dim = false, isWalking = false, scale = CRAB_SCALE): string => {
-  const groups = new Map<string, { c: string; d: string }[]>([['bd', []]])
+  // A run's boxes, kept apart until drawn: a box that continues the last one on its row (same top and
+  // height, starting where it ends) widens it, so a crown of single pixels is a few strokes, not one per pixel.
+  type Box = { x: number; y: number; w: number; h: number }
+  const groups = new Map<string, { c: string; boxes: Box[] }[]>([['bd', []]])
   const f: Fill = (cx, cy, w, h, c, cls = 'bd') => {
     if (!groups.has(cls)) groups.set(cls, [])
     const runs = groups.get(cls) ?? []
-    const box = `M${cx} ${cy}h${w}v${h}h-${w}z`
-    const last = runs[runs.length - 1]
-    if (last?.c === c) last.d += box
-    else runs.push({ c, d: box })
+    let last = runs[runs.length - 1]
+    if (last?.c !== c) runs.push((last = { c, boxes: [] }))
+    const prev = last.boxes[last.boxes.length - 1]
+    if (prev && prev.y === cy && prev.h === h && prev.x + prev.w === cx) prev.w += w
+    else last.boxes.push({ x: cx, y: cy, w, h })
   }
+  const d = (boxes: readonly Box[]) => boxes.map(b => `M${b.x} ${b.y}h${b.w}v${b.h}h-${b.w}z`).join('')
   const draw = COSTUMES[costume] ?? ((g: Fill) => crabBody(g))
   draw(f, colorOf(costume))
-  const group = (cls: string) => `<g class="${cls}">${(groups.get(cls) ?? []).map(r => `<path fill="${r.c}" d="${r.d}"/>`).join('')}</g>`
+  const group = (cls: string) => `<g class="${cls}">${(groups.get(cls) ?? []).map(r => `<path fill="${r.c}" d="${d(r.boxes)}"/>`).join('')}</g>`
   const props = [...groups.keys()].filter(k => k !== 'bd' && k !== 'la' && k !== 'lb')
-  const body = `<g class="bd">${(groups.get('bd') ?? []).map(r => `<path fill="${r.c}" d="${r.d}"/>`).join('')}${props.map(group).join('')}</g>`
+  const body = `<g class="bd">${(groups.get('bd') ?? []).map(r => `<path fill="${r.c}" d="${d(r.boxes)}"/>`).join('')}${props.map(group).join('')}</g>`
   const place = `translate(${x},${y}) scale(${scale})`
   return `<g transform="${place}" opacity="${dim ? 0.45 : 1}" shape-rendering="crispEdges"><g class="c-${costume}${isWalking ? ' run' : ''}">${body}${group('la')}${group('lb')}</g></g>`
 }

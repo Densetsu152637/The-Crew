@@ -81,6 +81,8 @@ export const clockWidth = (ms: number, size: number): number => {
 }
 
 // The time `ms` ending at x, on the baseline y; `attrs` styles its glyphs as the text around it.
+// A coordinate to two places: sums of widths otherwise print as 372.79999999999995.
+const r2 = (n: number): number => Math.round(n * 100) / 100
 export const clock = (x: number, y: number, size: number, ms: number, attrs: string): string => {
   const dw = digitW(size)
   const lh = Math.ceil(size * 1.4)
@@ -94,19 +96,20 @@ export const clock = (x: number, y: number, size: number, ms: number, attrs: str
     // A strip slower than the minute's redraw carries only the glyphs it can reach before then.
     const at = Math.floor(((ms / 1000) % period) / s.unit)
     const isNear = (i: number) => s.unit < DESKTOP_MS / 1000 || (i - at + n) % n <= 2
-    const glyphs = s.glyphs.map((g, i) => (g && isNear(i) ? `<text x="${w}" y="${base + i * lh}">${g}</text>` : '')).join('')
-    return `<svg x="${right - w}" y="${y - base}" width="${w}" height="${lh}" overflow="hidden"><g text-anchor="end"${attrs}><g class="q${rules.length - 1}">${glyphs}</g></g></svg>`
+    const glyphs = s.glyphs.map((g, i) => (g && isNear(i) ? `<text x="${r2(w)}" y="${base + i * lh}">${g}</text>` : '')).join('')
+    return `<svg x="${r2(right - w)}" y="${y - base}" width="${r2(w)}" height="${lh}" overflow="hidden"><g text-anchor="end" class="q${rules.length - 1}">${glyphs}</g></svg>`
   }
   const colon = x - 2 * dw - colonW(size) / 2
   const cells = [
     cell(x, dw, SECONDS),
     cell(x - dw, dw, TENS),
-    `<text x="${colon}" y="${y}" text-anchor="middle"${attrs}>:</text>`,
+    `<text x="${r2(colon)}" y="${y}" text-anchor="middle">:</text>`,
     cell(x - 2 * dw - colonW(size), dw, MINUTES),
     cell(x - 3 * dw - colonW(size), 2 * dw + colonW(size), HEADS),
   ].join('')
   const frames = [10, 6, 60].map(n => `@keyframes q${n}x${lh}{to{transform:translateY(-${n * lh}px)}}`).join('')
-  return `<g class="clk" aria-label="${fmtTime(ms)}"><style>${rules.join('')}${frames}</style>${cells}</g>`
+  // The styling is written once, on a group around the strips: their glyphs and the colon inherit it.
+  return `<g class="clk" aria-label="${fmtTime(ms)}"><style>${rules.join('')}${frames}</style><g${attrs}>${cells}</g></g>`
 }
 
 export const crabWidth = (scale: number): number => Math.round(CRAB_BOX * scale * 100) / 100
@@ -118,15 +121,21 @@ export const rowCrab = (x: number, y: number, costume: string, dim = false, isWa
 // The engine refuses a pane whose tree passes 100,000 characters serialized (or 20,000 nodes), and the
 // desktop then shows the pane empty. A long session's rows passed it, so every drawing the pane returns
 // is spent from this budget, with room left for the elements around them.
-export const TREE_CHARS = 80_000
+export const TREE_CHARS = 90_000
 // What an agent's one-line row (past the budget for drawn rows) adds to the tree, at most.
 export const LITE_COST = 500
 // How many one-line rows the drawn rows leave room for.
 export const LITE_KEPT = 40
 // Each row is its own SVG, so each carries the motion CSS only when its body uses it:
 // a pulsing mark (`live`) or a walking crab (`run`).
-export const svg = (W: number, H: number, body: string): string =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${paneCss(body)}${body.includes('class="live"') ? LIVE_CSS : ''}${runningCrabCss(body)}${body}</svg>`
+// The font is named once per drawing, in its style, not on each of its texts: a running row's text and clock
+// named it a dozen times, some 80 characters each, against the pane's size bound.
+const FONT_ATTR = ` font-family="${FONT}"`
+export const svg = (W: number, H: number, body: string): string => {
+  const lean = body.replaceAll(FONT_ATTR, '')
+  const font = lean.length < body.length ? `<style>text{font-family:${FONT}}</style>` : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${font}${paneCss(lean)}${lean.includes('class="live"') ? LIVE_CSS : ''}${runningCrabCss(lean)}${lean}</svg>`
+}
 
 // The crab motion a drawing's walking crabs use, their own props' rules only.
 export const runningCrabCss = (body: string): string => {

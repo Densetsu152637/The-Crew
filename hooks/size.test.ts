@@ -77,8 +77,8 @@ test('size: a session with many subagents stays within the tree bound and lists 
   // Every agent is shown: running and highlighted runs as rows (each opening its thread), the rest in the finished strip.
   const rows = (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('view-')).length
   expect(rows + (await stripRuns(ui))).toBe(40)
-  // The usage chart counts every agent at work at once, past any lane limit: all 40 started together.
-  expect(alts).toContain('Subagent usage, Day: 40 agents, max 40')
+  // The ten running cards are drawn whole: they come before the chart, which gives way on a pane this full.
+  expect(alts.filter(a => /^Task \d+: .*running$/.test(a))).toHaveLength(10)
   await ui.unmount()
 })
 
@@ -183,5 +183,28 @@ test('size: the breakdown by role opens and folds on a busy session', { timeoutM
   await ui.press({ key: 'roles' })
   expect(await table()).toBe(true)
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
+  await ui.unmount()
+})
+
+// The running agents' cards are drawn whole while they fit, whatever the finished section and the breakdown by
+// role would take: a session of ten running beside twenty finished, as a busy workflow runs.
+test('size: every running card is drawn whole beside a busy finished section', { timeoutMs: 30_000 } as never, async ($, on) => {
+  await session($, on)
+  await crowd($, 30, 20)
+  const ui = await mount($)
+  const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
+  const cards = alts.filter(a => /^Task \d+: .*running$/.test(a))
+  expect(cards).toHaveLength(10)
+  expect(alts.some(a => a.startsWith('By role: '))).toBe(true)
+  expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
+  await ui.unmount()
+})
+
+// The usage chart counts every agent at work at once, past any lane limit: all 40 started together.
+test('size: the chart counts forty agents that worked at once', { timeoutMs: 30_000 } as never, async ($, on) => {
+  await session($, on)
+  await crowd($, 40, 40)
+  const ui = await mount($)
+  expect((await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))).toContain('Subagent usage, Day: 40 agents, max 40')
   await ui.unmount()
 })

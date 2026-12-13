@@ -582,6 +582,12 @@ function recheck($: EngineInterface, at: number): void {
 }
 
 // Ticks the running clocks (agents', and the main session's mid-turn).
+// The panel's time, written by an event only while no ticker writes it: each write redraws the pane, and a
+// redraw drops the buttons of the drawing before it, so a press landing just after one is lost.
+async function touchNow($: EngineInterface, at: number): Promise<void> {
+  if (!ticker) await update($, now, () => at)
+}
+
 async function tick($: EngineInterface): Promise<void> {
   const at = await $.clock.now()
   if (await isBusy($)) await update($, now, () => at)
@@ -1026,7 +1032,7 @@ export const register: Register = (on, options) => {
           steps: r.steps + 1,
         }
       })
-      await update($, now, () => at)
+      await touchNow($, at)
       return result
     }
 
@@ -1060,7 +1066,7 @@ export const register: Register = (on, options) => {
             },
       ),
     )
-    await update($, now, () => at)
+    await touchNow($, at)
     await syncTicker($, stepped)
     return result
   })
@@ -1504,10 +1510,46 @@ export const register: Register = (on, options) => {
       // room for up to LITE_KEPT later agents as one-line rows; past that budget the rest are one-line rows,
       // and past even those, counted on one line. Planned tasks take what is left. Section counts stay whole.
       let room = TREE_CHARS - jsonChars(headStrip) - (p.isHeaderOpen ? jsonChars(headGrid) : 0) - 3000 - (main ? rowCost(main, false) : 0)
-      // The breakdown by role sits above the main session's row and is placed first, before the chart and the rows
-      // spend the budget: otherwise a busy session leaves it no room and its toggle shows nothing. Only a table
-      // past a third of the room (a huge number of roles) gives way.
-      const hasTable = costTableChars > 0 && costTableChars <= room / 3
+      // When every running agent's card fits, the cards come first and nothing else takes their room: the
+      // breakdown by role, the chart, the finished strip's floor and the standout rows take what they leave.
+      // When they cannot all fit anyway (dozens running at once), the rest keep their share first, as before,
+      // and the running cards past what is left are one-line rows.
+      const full = new Set<AgentRun>()
+      const lite = new Set<AgentRun>()
+      // The finished runs drawn as rows are the ones that stand out (or the one run there is); the rest are a strip.
+      const listed = [...running, ...standouts]
+      const place = (rows: readonly AgentRun[], reserve: number) =>
+        rows.forEach((a, i) => {
+          // Once one row is a one-line row, every later one is too: their drawings are never built.
+          const cost = lite.size === 0 ? rowCost(a, Boolean(a.agentId)) : Infinity
+          // Weighed against the room rounded down, so a cost or a time growing by a character does not flip the
+          // last card between drawn and one-line from one redraw to the next.
+          if (lite.size === 0 && cost + Math.min(rows.length - i - 1, LITE_KEPT) * LITE_COST + reserve <= coarse(room)) {
+            room -= cost
+            full.add(a)
+          } else if (LITE_COST <= room) {
+            room -= LITE_COST
+            lite.add(a)
+          }
+        })
+      const isListed = Boolean(p.isStripList) && showStrip && rest.length > 0
+      const restIcons = showStrip && !isListed ? rest.map(stripIcon) : []
+      const floorWanted =
+        showStrip && rest.length > 0
+          ? PAGER_COST + (isListed ? LIST_FLOOR * LITE_COST : Number(memo.get(`sfl${JSON.stringify([W, restIcons.slice(0, STRIP_FLOOR)])}`, () => String(stripRoom(W, restIcons.slice(0, STRIP_FLOOR))))))
+          : 0
+      const standoutReserve = Math.min(standouts.length, LITE_KEPT) * LITE_COST
+      // Whether every running card fits beside a one-line row per standout and the strip's page controls; the
+      // sum stops as soon as it passes the room, so dozens running build no drawings to find out.
+      let runningCost = standoutReserve + PAGER_COST
+      for (const a of running) {
+        if (runningCost > coarse(room)) break
+        runningCost += rowCost(a, Boolean(a.agentId))
+      }
+      const isRunningFirst = runningCost <= coarse(room)
+      if (isRunningFirst) place(running, standoutReserve + PAGER_COST)
+      // The breakdown by role: first among the rest, where what is left holds it.
+      const hasTable = costTableChars > 0 && costTableChars <= (isRunningFirst ? coarse(room) : coarse(room) / 3)
       if (hasTable) room -= costTableChars
       // The chart takes at most a third of what is left: past that its columns are halved, coarser but whole, and
       // only one that still will not fit at a dozen columns is left out, with its controls.
@@ -1516,36 +1558,17 @@ export const register: Register = (on, options) => {
       while (usage) {
         const u = usage
         graph = memo.get(`us${JSON.stringify([W, u.mode, u.metric, u.start, u.end, u.cols, u.max, u.types, usageBack === 0])}`, () => usageSvg(W, u, usageBack === 0))
-        if (graph.length <= room / 3 || u.cols <= 12) break
+        if (graph.length <= coarse(room) / 3 || u.cols <= 12) break
         usage = usageOfCached(usageRuns, usageAt, usageMode, usageBack, Math.floor(u.cols / 2), usageMetric)
       }
-      // A graph that would take more than a third of what is left is not drawn: the rows come first.
-      const hasGraph = graph.length > 0 && graph.length <= room / 3
+      // A graph that would take more than a third of what is left is not drawn.
+      const hasGraph = graph.length > 0 && graph.length <= coarse(room) / 3
       if (hasGraph) room -= jsonChars(graph) + USAGE_CONTROLS_COST
-      // The finished runs drawn as rows are the ones that stand out (or the one run there is); the rest are a strip.
-      const listed = [...running, ...standouts]
-      // The runs not drawn as rows keep a floor of the room, whatever the rows above them take: enough for the
+      // The runs not drawn as rows keep a floor of what is left, whatever the rows after it take: enough for the
       // strip's first STRIP_FLOOR crabs or LIST_FLOOR of its listed rows, and the page controls.
-      const isListed = Boolean(p.isStripList) && showStrip && rest.length > 0
-      const restIcons = showStrip && !isListed ? rest.map(stripIcon) : []
-      const floor =
-        showStrip && rest.length > 0
-          ? PAGER_COST + (isListed ? LIST_FLOOR * LITE_COST : Number(memo.get(`sfl${JSON.stringify([W, restIcons.slice(0, STRIP_FLOOR)])}`, () => String(stripRoom(W, restIcons.slice(0, STRIP_FLOOR))))))
-          : 0
+      const floor = Math.max(0, Math.min(room, floorWanted))
       room -= floor
-      const full = new Set<AgentRun>()
-      const lite = new Set<AgentRun>()
-      listed.forEach((a, i) => {
-        // Once one row is a one-line row, every later one is too: their drawings are never built.
-        const cost = lite.size === 0 ? rowCost(a, Boolean(a.agentId)) : Infinity
-        if (lite.size === 0 && cost + Math.min(listed.length - i - 1, LITE_KEPT) * LITE_COST <= room) {
-          room -= cost
-          full.add(a)
-        } else if (LITE_COST <= room) {
-          room -= LITE_COST
-          lite.add(a)
-        }
-      })
+      place(isRunningFirst ? standouts : listed, 0)
       const plannedDrawing = (pl: Planned) => memo.get(`p${JSON.stringify([W, pl])}`, () => plannedSvg(W, pl))
       const shownPlanned: Planned[] = []
       for (const pl of planned) {

@@ -2,7 +2,7 @@
 // Pure: imports nothing that runs the engine, so tools/ can import it under Node's type stripping.
 
 import type { AgentRun, Flow, Phase, PlannedTask } from '../types'
-import { COSTUMES, CRAB_BOX, CRAB_CSS, crab, colorOf } from './crabs.ts'
+import { COSTUMES, CRAB_BOX, crab, crabCss, colorOf } from './crabs.ts'
 import { FONT, PROFILES, clip, fitText, norm, textWidth, roleWord, tr, xml } from './format.ts'
 import { rowCrab, startText, statusMark, svg } from './draw.ts'
 
@@ -181,7 +181,7 @@ ${group(faint, color, ' opacity="0.45"')}
 <text x="${pillX + pillW / 2}" y="${BAR_H / 2 + 4}" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="600" fill="#ffffff">${xml(text)}</text>
 </g>
 <text class="m" ${percentAt} font-family="${FONT}" font-size="12.5" font-variant-numeric="tabular-nums">${percent}</text>
-${isWorking ? CRAB_CSS : ''}${crab(W - CRAB_W + 1, 0, 'other', false, isWorking, 0.8)}
+${isWorking ? crabCss(['other']) : ''}${crab(W - CRAB_W + 1, 0, 'other', false, isWorking, 0.8)}
 </svg>`
 }
 
