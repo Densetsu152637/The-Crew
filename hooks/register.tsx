@@ -3,7 +3,7 @@ import type { AgentInfo, AgentStatus as HostStatus, EngineInterface, Register, S
 
 import type { AgentRun, Flow, Panel } from '../types'
 
-import { INDEX_KEY, fitSnapshot, hasTelemetry, jsonBytes, projectKey, promote, readIndex, reviveSnapshot, snapshotKey, touchIndex } from './keep.ts'
+import { INDEX_KEY, fitSnapshot, hasTelemetry, projectKey, textBytes, promote, readIndex, reviveSnapshot, snapshotKey, touchIndex } from './keep.ts'
 import { recordRoots, resetArchiveScan, scanArchived } from './archive.ts'
 import type { Snapshot } from './keep.ts'
 import { CLAY, COSTUMES, colorOf } from './crabs.ts'
@@ -12,7 +12,7 @@ import type { Usage } from './format.ts'
 import { CRAB_COL, DESKTOP_MS, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, COMPACT_H, SECTION_H, badgeOf, compactDetails, compactRowSvg, compactTitleWidth, costByRole, costLine, costRows, costTableHeight, costTableSvg, crewStats, ctxBar, headerLines, headerRows, detailRows, detailsHeight, detailsSvg, headerStripHeight, headerStripSvg, sectionSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
 import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
 import type { Planned, ProgressInput } from './flow.ts'
-import { USAGE_COLS, axisLabel, usageHeight, usageOf, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure } from './usage.ts'
+import { USAGE_COLS, axisLabel, usageHeight, usageOfCached, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure } from './usage.ts'
 import type { UsageChart, UsageWindow, UsageMetric } from './usage.ts'
 import { stripAlt, stripIcon, stripPages, stripRoom, stripSvg } from './strip.ts'
 
@@ -210,6 +210,9 @@ const makeMemo = (): Memo => {
   }
 }
 
+// Subagents (by agent id) known to have a row, so a model request of one reads no state to find out. Filled as
+// rows are found or made; an agent whose row is let go is dropped (see `forget`).
+const rowedAgents = new Set<string>()
 // Finished subagents (by agent id): a row stored in the conversation of one of these means it was reused.
 const finishedAgents = new Set<string>()
 // A reused subagent always starts from a new input: a brief (`prompt`) or a message sent to it (`delivery`).
@@ -233,6 +236,7 @@ const heard = (agentId: string, at: number): void => {
 // An agent whose row was let go: nothing kept for it stays behind, however long the session runs. (The size cap
 // folds rows only in the stored copy, which is loaded after `session.start` has cleared all of these.)
 const forget = (agentId: string): void => {
+  rowedAgents.delete(agentId)
   heardAt.delete(agentId)
   inTool.delete(agentId)
   abortedAgents.delete(agentId)
@@ -326,8 +330,17 @@ let saveTimer: Timer | undefined
 
 // Stores `snapshot` and the index. A refusal (the store full of older copies) drops the least recently
 // saved other sessions one at a time and tries again; the session's previous copy stays until a new one lands.
-async function writeSnapshot($: EngineInterface, snapshot: Snapshot): Promise<void> {
-  const bytes = jsonBytes(snapshot)
+// The store's index is read, changed and written back by more than one writer (a save, the archive scan):
+// they run one at a time, so neither writes over the other's change.
+let storeChain: Promise<unknown> = Promise.resolve()
+const inOrder = <T,>(f: () => Promise<T>): Promise<T> => {
+  const run = storeChain.then(f, f)
+  storeChain = run.catch(() => undefined)
+  return run
+}
+
+const writeSnapshot = ($: EngineInterface, snapshot: Snapshot, bytes: number): Promise<void> => inOrder(() => writeSnapshotNow($, snapshot, bytes))
+async function writeSnapshotNow($: EngineInterface, snapshot: Snapshot, bytes: number): Promise<void> {
   const { index, dropped } = touchIndex(await $.store.get(INDEX_KEY), sessionId, bytes)
   for (const id of dropped) await $.store.delete(snapshotKey(id))
   const others = index.slice(1)
@@ -371,13 +384,21 @@ async function discardArchived($: EngineInterface): Promise<void> {
       HOME: await $.env.get('HOME'),
       USERPROFILE: await $.env.get('USERPROFILE'),
     })
-    const archived = await scanArchived($, roots)
-    archived.delete(sessionId)
-    if (archived.size === 0) return
-    const index = readIndex(await $.store.get(INDEX_KEY))
-    const kept = index.filter(e => !archived.has(e.id))
-    for (const e of index) if (archived.has(e.id)) await $.store.delete(snapshotKey(e.id))
-    if (kept.length !== index.length) await $.store.set(INDEX_KEY, kept)
+    const { ids: archived, commit } = await scanArchived($, roots)
+    // This session's own copy is never discarded while it runs; its record is read again later (after a
+    // `/clear`, this process goes on as another session and may discard it then).
+    const isOwn = archived.delete(sessionId)
+    if (archived.size > 0) {
+      await inOrder(async () => {
+        const index = readIndex(await $.store.get(INDEX_KEY))
+        for (const e of index) if (archived.has(e.id)) await $.store.delete(snapshotKey(e.id))
+        // Read again just before the write: a save between the two keeps its entry.
+        const now = readIndex(await $.store.get(INDEX_KEY))
+        const kept = now.filter(e => !archived.has(e.id))
+        if (kept.length !== now.length) await $.store.set(INDEX_KEY, kept)
+      })
+    }
+    if (!isOwn) commit()
   } catch {
     // Tried again at the next scan.
   } finally {
@@ -409,11 +430,21 @@ async function saveSnapshot($: EngineInterface): Promise<void> {
     }
     // A session with nothing on its panel takes no place in the store, so it never pushes a busy one out.
     if (!hasTelemetry(snapshot)) return
-    await writeSnapshot($, fitSnapshot(snapshot))
+    // Serialized once: its size for the index, and its text to skip a write that would store what is stored.
+    const fitted = fitSnapshot(snapshot)
+    const json = JSON.stringify(fitted)
+    const same = `${sessionId}|${json.replace(/"savedAt":\d+,/, '')}`
+    if (same === lastSaved) return
+    lastSaved = ''
+    await writeSnapshot($, fitted, textBytes(json))
+    lastSaved = same
   } catch {
     // The store is a convenience: a refusal leaves the panel, and the previous copy, as they are.
   }
 }
+
+// What the last write stored (its session id and text, `savedAt` left out); '' when unknown.
+let lastSaved = ''
 
 const scheduleSave = ($: EngineInterface): void => {
   if (sessionId && !saveTimer) saveTimer = $.clock.after(SAVE_MS, () => void saveSnapshot($))
@@ -455,8 +486,9 @@ const isBusy = async ($: EngineInterface): Promise<boolean> =>
 let hostTimer: Timer | undefined
 let recheckTimer: Timer | undefined
 
-async function syncTicker($: EngineInterface): Promise<void> {
-  const isAgentBusy = (await read($, agents)).some(a => a.status === 'running')
+// `list` is the rows as a caller just wrote them, which spares a read.
+async function syncTicker($: EngineInterface, list?: readonly AgentRun[]): Promise<void> {
+  const isAgentBusy = (list ?? (await read($, agents))).some(a => a.status === 'running')
   if (isAgentBusy && !hostTimer) hostTimer = $.clock.every(HOST_MS, () => void reconcileHost($))
   if (!isAgentBusy && hostTimer) {
     hostTimer.cancel()
@@ -580,12 +612,18 @@ const bandClock = async ($: EngineInterface): Promise<number> => {
 // memory, which carry ids no list names) is no subagent and gets none; a host with no list names none, and
 // the row is then named from its task. True when a row was added.
 async function adoptAgent($: EngineInterface, agentId: string, at: number, prompt?: string): Promise<boolean> {
-  if ((await read($, agents)).some(a => a.agentId === agentId)) return false
+  // An agent known to have a row needs no read: each model request of a subagent asks.
+  if (rowedAgents.has(agentId)) return false
+  if ((await read($, agents)).some(a => a.agentId === agentId)) {
+    rowedAgents.add(agentId)
+    return false
+  }
   const host = await hostAgents($)
   const info = host?.find(l => l.id === agentId)
   if (host && !info) return false
   const run = newRun(agentId, at, info, prompt)
   await update($, agents, list => (list.some(a => a.agentId === agentId) ? list : [...list, run]))
+  rowedAgents.add(agentId)
   finishedAgents.delete(agentId)
   heard(agentId, at)
   return true
@@ -636,6 +674,8 @@ export const register: Register = (on, options) => {
     heardAt.clear()
     inTool.clear()
     abortedAgents.clear()
+    rowedAgents.clear()
+    lastSaved = ''
     memo.reset()
     paneSurfaces.clear()
     band = undefined
@@ -893,10 +933,12 @@ export const register: Register = (on, options) => {
     if (started.deny !== undefined) return started
 
     const at = await $.clock.now()
+    let isPriorDone = false
     await update($, agents, list => {
-      const round = 1 + list.filter(a => norm(a.description) === norm(e.description) && e.description).length
+      const id = started.agentId ?? e.tool_use_id
+      const round = 1 + list.filter(a => a.id !== id && norm(a.description) === norm(e.description) && e.description).length
       const run: AgentRun = {
-        id: started.agentId ?? e.tool_use_id,
+        id,
         agentId: started.agentId,
         type: e.subagentType,
         role: roleOfSpawn(e.subagentType, e.prompt),
@@ -912,11 +954,20 @@ export const register: Register = (on, options) => {
         steps: 0,
         round,
       }
+      // The run may have been adopted already (its first step, its brief stored, heard before the spawn
+      // answered): that row keeps what it counted and its state, and takes the spawn's name, role and type.
+      const prior = list.find(a => a.id === run.id)
+      isPriorDone = prior !== undefined && prior.status !== 'running'
+      const row: AgentRun = prior
+        ? { ...prior, type: run.type, role: run.role, description: run.description, round, model: prior.model || run.model, contextMax: prior.contextMax || run.contextMax, startedAt: Math.min(prior.startedAt, run.startedAt) }
+        : run
       // Every row is kept: a cap dropped the oldest ones, their totals with them, and a reused one never showed running.
-      return [...list.filter(a => a.id !== run.id), run]
+      return [...list.filter(a => a.id !== run.id), row]
     })
     if (started.agentId) {
-      finishedAgents.delete(started.agentId)
+      rowedAgents.add(started.agentId)
+      if (isPriorDone) finishedAgents.add(started.agentId)
+      else finishedAgents.delete(started.agentId)
       heard(started.agentId, at)
     }
     await update($, now, () => at)
@@ -989,7 +1040,7 @@ export const register: Register = (on, options) => {
       finishedAgents.delete(agentId)
       await update($, agents, list => renew(list, agentId, at))
     }
-    await update($, agents, list =>
+    const stepped = await update($, agents, list =>
       list.map((a): AgentRun =>
         a.agentId !== agentId
           ? a
@@ -1010,7 +1061,7 @@ export const register: Register = (on, options) => {
       ),
     )
     await update($, now, () => at)
-    await syncTicker($)
+    await syncTicker($, stepped)
     return result
   })
 
@@ -1137,8 +1188,15 @@ export const register: Register = (on, options) => {
     const isTicking = (a: AgentRun) => isDesktop && isBusyNow && a.endedAt === undefined
     memo.begin()
     // A drawing is rebuilt only when what it shows changed: a run that ended no longer depends on the time.
+    // A run is serialized once per redraw for its keys, however many drawings and budget checks ask for it.
+    const runJson = new Map<AgentRun, string>()
+    const jsonOf = (a: AgentRun): string => {
+      let j = runJson.get(a)
+      if (j === undefined) runJson.set(a, (j = JSON.stringify(a)))
+      return j
+    }
     const rowKey = (W: number, a: AgentRun, titled: boolean) =>
-      JSON.stringify([W, titled, a, isTicking(a) ? `m${minute}` : a.endedAt === undefined ? at : 0])
+      `${W}|${titled}|${isTicking(a) ? `m${minute}` : a.endedAt === undefined ? at : 0}|${jsonOf(a)}`
     const agentDrawing = (W: number, a: AgentRun, titled = true) =>
       memo.get(`a${rowKey(W, a, titled)}`, () => agentSvg(W, a, isTicking(a) ? clockAt : at, titled, isTicking(a)))
     const crabDrawing = (a: AgentRun) => memo.get(`c${JSON.stringify([costumeOf(a), a.status])}`, () => agentCrabSvg(a))
@@ -1341,16 +1399,17 @@ export const register: Register = (on, options) => {
         />
       ) : null
       const costTableH = costTableHeight(deskBreakdown)
+      const costTableSource = deskBreakdown.length ? memo.get(`ct${JSON.stringify([W, deskBreakdown, t.cost])}`, () => costTableSvg(W, deskBreakdown, t.cost)) : ''
       const costTable = deskBreakdown.length ? (
         <Svg
           key="cost-table"
-          source={memo.get(`ct${JSON.stringify([W, deskBreakdown, t.cost])}`, () => costTableSvg(W, deskBreakdown, t.cost))}
+          source={costTableSource}
           alt={`${s.byRole}: ${deskBreakdown.map(g => costLine(g, t.cost)).join('; ')}`}
           width={W}
           height={costTableH}
         />
       ) : null
-      const costTableChars = deskBreakdown.length ? jsonChars(memo.get(`ct${JSON.stringify([W, deskBreakdown, t.cost])}`, () => costTableSvg(W, deskBreakdown, t.cost))) + 80 * deskBreakdown.length + 300 : 0
+      const costTableChars = deskBreakdown.length ? jsonChars(costTableSource) + 80 * deskBreakdown.length + 300 : 0
       // A section's heading and rule as one drawn line, with a dot per agent in its role's colour.
       const section = (key: string, text: string, colors: readonly string[] = [], width = W) => (
         <Svg key={key} source={memo.get(`sec${JSON.stringify([width, text, colors])}`, () => sectionSvg(width, text, colors))} alt={text} width={width} height={SECTION_H} />
@@ -1452,13 +1511,13 @@ export const register: Register = (on, options) => {
       if (hasTable) room -= costTableChars
       // The chart takes at most a third of what is left: past that its columns are halved, coarser but whole, and
       // only one that still will not fit at a dozen columns is left out, with its controls.
-      let usage = showChart && finished.length > 0 ? usageOf(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined, usageMetric) : null
+      let usage = showChart && finished.length > 0 ? usageOfCached(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined, usageMetric) : null
       let graph = ''
       while (usage) {
         const u = usage
         graph = memo.get(`us${JSON.stringify([W, u.mode, u.metric, u.start, u.end, u.cols, u.max, u.types, usageBack === 0])}`, () => usageSvg(W, u, usageBack === 0))
         if (graph.length <= room / 3 || u.cols <= 12) break
-        usage = usageOf(usageRuns, usageAt, usageMode, usageBack, Math.floor(u.cols / 2), usageMetric)
+        usage = usageOfCached(usageRuns, usageAt, usageMode, usageBack, Math.floor(u.cols / 2), usageMetric)
       }
       // A graph that would take more than a third of what is left is not drawn: the rows come first.
       const hasGraph = graph.length > 0 && graph.length <= room / 3
@@ -1708,7 +1767,7 @@ export const register: Register = (on, options) => {
             {showChart && finished.length > 0 &&
               (() => {
                 // The scale's gutter comes out of the line's width: measured on a first pass, its figure from the second.
-                const chartOf = (w: number) => usageOf(usageRuns, usageAt, usageMode, usageBack, Math.max(8, w), usageMetric)
+                const chartOf = (w: number) => usageOfCached(usageRuns, usageAt, usageMode, usageBack, Math.max(8, w), usageMetric)
                 const gutter = usageGutter(chartOf(cols - 2))
                 const u = chartOf(cols - 2 - gutter)
                 const lead = Math.max(gutter, usageGutter(u))

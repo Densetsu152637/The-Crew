@@ -25,10 +25,13 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 - **By role did not toggle on a busy session.** The table was placed only after the rows had spent the pane's size bound, so with many agents it never appeared and its button only flipped its arrow. It is now placed first.
 - **The pane reopened after you closed it.** Auto-open kept only the last reason it opened for, so a subagent starting and a plan arriving took turns reopening it. Each reason now opens it once per session.
 - **`/clear` wrote over the cleared session's copy.** The process goes on under a new id without a session start, and the copy kept the old one. A session's end now writes its copy, and later copies follow the current id.
+- **A spawn that answered late reset its run.** A subagent's first step can be heard before its spawn answers; the spawn then replaced that row with a fresh one, its tokens, cost and steps lost. It now keeps the row's counts and gives it the spawn's name and role.
+- **The archive scan** no longer marks a desktop record as read before its copies are discarded, so a failed discard is tried again; and it no longer writes over the index entry a save made while it ran.
 - **A refused resume** left its run untracked as finished, and the usage chart could keep stale axis labels in the Total window.
 
 ### Performance
 - Rows past the size bound no longer build drawings they never show; the finished strip's layout is not redone when a header figure changes length; the engine's agent list is matched against the rows in one pass; unused code is gone.
+- The usage chart's figures are counted once per change of its runs, not on every redraw. A subagent's model request reads no agent list to find its row. Each row is serialized once per redraw for its keys, and a drawing's size is measured once. A save serializes its copy once and writes nothing when the copy is what is already stored.
 
 ### Removed
 - **The panel's own thread view.** A run's name now only opens its transcript in the app's main view. Where the app will not show one, the press does nothing; the panel no longer draws the thread itself, reads no subagent conversation, and drops the `viewing` panel field and the `the-crew.threadRows` state key.

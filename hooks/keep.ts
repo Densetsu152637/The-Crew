@@ -56,7 +56,11 @@ export const INDEX_KEY = 'sessions'
 
 /** The length of `value` as stored: JSON text, its non-ASCII characters at their UTF-8 width. */
 export function jsonBytes(value: unknown): number {
-  const s = JSON.stringify(value) ?? ''
+  return textBytes(JSON.stringify(value) ?? '')
+}
+
+/** The UTF-8 length of JSON text already serialized. */
+export function textBytes(s: string): number {
   let n = s.length
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i)

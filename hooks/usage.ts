@@ -307,3 +307,29 @@ export const usageMarks = (u: UsageChart, isNow: boolean, gutter = 0): string =>
   }
   return ' '.repeat(gutter) + line.join('').trimEnd()
 }
+
+// A cheap fingerprint of every field a chart reads from its runs: a redraw whose runs did not change reuses the
+// chart counted before instead of walking every run over every column again.
+const hashText = (h: number, t: string): number => {
+  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619)
+  return h
+}
+const runsHash = (list: readonly AgentRun[]): number => {
+  let h = 2166136261
+  for (const a of list) {
+    const idle = a.idle?.at(-1)
+    h = hashText(h, `${a.id}|${a.role}|${a.type}|${a.status}|${a.startedAt}|${a.endedAt ?? ''}|${a.costUsd}|${a.inputTokens}|${a.outputTokens}|${a.folded ?? ''}|${a.idleMs ?? ''}|${a.idle?.length ?? 0}|${idle ? idle.join(',') : ''};`)
+  }
+  return h >>> 0
+}
+const chartCache = new Map<string, UsageChart>()
+// usageOf, remembered for the last few windows asked for (a redraw asks for one to three widths).
+export const usageOfCached = (list: readonly AgentRun[], at: number, mode: UsageWindow, back: number, wanted?: number, metric: UsageMetric = 'agents'): UsageChart => {
+  const key = `${list.length}:${runsHash(list)}:${at}:${mode}:${back}:${wanted ?? ''}:${metric}`
+  const hit = chartCache.get(key)
+  if (hit) return hit
+  if (chartCache.size >= 16) chartCache.clear()
+  const chart = usageOf(list, at, mode, back, wanted, metric)
+  chartCache.set(key, chart)
+  return chart
+}

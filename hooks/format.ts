@@ -129,7 +129,16 @@ export const xml = (s: string): string =>
   s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
 
 // What `s` takes in the pane's tree, which carries it as a JSON string: its quotes and backslashes escaped.
-export const jsonChars = (s: string): number => JSON.stringify(s).length - 2
+// A string's length once serialized into the tree, remembered: the same drawing is measured on every redraw.
+const charsKept = new Map<string, number>()
+export const jsonChars = (s: string): number => {
+  let n = charsKept.get(s)
+  if (n === undefined) {
+    if (charsKept.size >= 1000) charsKept.clear()
+    charsKept.set(s, (n = JSON.stringify(s).length - 2))
+  }
+  return n
+}
 
 export const clip = (s: string, max: number): string => (s.length > max ? s.slice(0, Math.max(1, max - 1)) + '…' : s)
 

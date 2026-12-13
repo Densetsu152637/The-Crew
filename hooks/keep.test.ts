@@ -364,3 +364,25 @@ test('keep: after /clear the copy follows the new session id', async ($, on) => 
   expect(held.has('session:sess-2')).toBe(true)
   expect(JSON.stringify(held.get('session:sess-1'))).toBe(cleared)
 })
+
+test('keep: a save that would store what is stored writes nothing', async ($, on) => {
+  const held = memoryStore(on)
+  await process($, on, 'sess-1', THREAD)
+  await runSubagent($)
+  const first = held.get('session:sess-1')
+  await $.turn.complete({ turnId: 'm2', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  expect(held.get('session:sess-1')).toBe(first)
+})
+
+// A subagent's first step can be heard before its spawn answers: the spawn names the row it adopted, keeping its counts.
+test('keep: a spawn answering after its run was adopted keeps what the row counted', async ($, on) => {
+  const held = memoryStore(on)
+  await process($, on, 'sess-1', THREAD)
+  const stream = ($.turn.step as (e: unknown) => AsyncIterable<unknown>)({ index: 0, messageCount: 1, turnId: 's1', model: 'claude-haiku-4-5', agentId: 'a1' })
+  for await (const _ of stream) void _
+  await $.agent.spawn(SPAWN as never)
+  await $.turn.complete({ turnId: 'm2', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  const copy = held.get('session:sess-1') as { agents: { agentId?: string; description: string; steps: number; status: string }[] }
+  expect(copy.agents).toHaveLength(1)
+  expect(copy.agents[0]).toMatchObject({ agentId: 'a1', description: 'Side work', steps: 1, status: 'running' })
+})

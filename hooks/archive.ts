@@ -77,9 +77,14 @@ const seen = new Map<string, number>()
 
 export const resetArchiveScan = (): void => seen.clear()
 
-/** The engine session ids of every session the desktop app has archived, as its records stand now. */
-export async function scanArchived($: EngineInterface, roots: readonly string[]): Promise<Set<string>> {
+/**
+ * The engine session ids of every session the desktop app has archived, as its records stand now, and a
+ * `commit` that marks the records read as seen. The caller commits once it has acted on the ids, so a record
+ * whose copies could not be discarded is read again at the next scan.
+ */
+export async function scanArchived($: EngineInterface, roots: readonly string[]): Promise<{ ids: Set<string>; commit: () => void }> {
   const ids = new Set<string>()
+  const read = new Map<string, number>()
   for (const folder of await sessionFolders($, roots)) {
     for (const path of await records($, folder)) {
       let mtime = 0
@@ -91,11 +96,11 @@ export async function scanArchived($: EngineInterface, roots: readonly string[])
       if (seen.get(path) === mtime) continue
       try {
         for (const id of archivedIds(JSON.parse((await $.fs.read(path)) as string))) ids.add(id)
-        seen.set(path, mtime)
+        read.set(path, mtime)
       } catch {
         // Unreadable or mid-write: tried again next scan.
       }
     }
   }
-  return ids
+  return { ids, commit: () => read.forEach((mtime, path) => seen.set(path, mtime)) }
 }
