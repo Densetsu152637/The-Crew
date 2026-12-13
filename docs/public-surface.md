@@ -97,8 +97,8 @@ Removing an option, changing a default, or changing what a value means is major.
 
 These can change in any release, and nothing outside the mod should read or rely on them:
 
-- Session state keys (`the-crew.agents`, `the-crew.flow`, `the-crew.now`, `the-crew.panel`, `the-crew.root`, `the-crew.threadRows`) and the contract in `types/index.d.ts`.
-- The SVG markup, alt text, element keys, button and tile labels (such as `Cost (est.)`) and layout of the panel, the band and the thread view.
+- Session state keys (`the-crew.agents`, `the-crew.flow`, `the-crew.now`, `the-crew.panel`, `the-crew.root`) and the contract in `types/index.d.ts`.
+- The SVG markup, alt text, element keys, button and tile labels (such as `Cost (est.)`) and layout of the panel, and the band.
 - Costume art, colours, animations and their timings; the gallery images in `media/costumes` and the panel drawings in `media/panel` (rendered from `tools/fixtures/`).
 - The cost estimate, its price table, and the figures shown.
 - Whether and when the panel opens beyond the options above; the text of tool results after the leading `ok` or `ignored`; transcript, debug and error wording.

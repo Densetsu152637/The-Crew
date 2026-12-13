@@ -52,8 +52,6 @@ export const STRINGS = {
     ctx: 'ctx',
     main: 'Main session',
     isIdle: 'idle',
-    backToAgents: 'Agents',
-    noThread: 'No messages yet.',
     hidden: 'more not shown',
     costByRole: 'Cost by role',
     byRole: 'By role',

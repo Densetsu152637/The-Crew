@@ -63,8 +63,6 @@ export type AgentRun = {
 export type Panel = {
   isCompact: boolean
   autoOpenedFor: string
-  /** The run whose thread the desktop pane shows in place of the agents; '' for none. */
-  viewing?: string
   /** The cost-by-role breakdown under the header is open; not kept with a session's copy. */
   isCostOpen?: boolean
   /** The desktop header's full grid of figures is pinned open under its one-row strip. */
@@ -94,7 +92,6 @@ declare module 'claude-code' {
       root: AgentRun | null
       panel: Panel
       now: number
-      threadRows: number
     }
   }
 }

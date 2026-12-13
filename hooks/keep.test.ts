@@ -94,7 +94,7 @@ const COPY = {
     },
   ],
   root: null,
-  panel: { isCompact: false, viewing: 'g1' },
+  panel: { isCompact: false },
   threads: {
     a1: [
       { role: 'user', text: 'Check the build.', toolUses: [] },
@@ -121,13 +121,11 @@ test('keep: a finished subagent is copied to the store as telemetry, never its c
   expect(ids(held)).toEqual(['sess-1'])
 })
 
-test('keep: a resumed session shows its subagents again, the run it ended in as failed, and its thread from the engine', async ($, on) => {
+test('keep: a resumed session shows its subagents again, the run it ended in as failed', async ($, on) => {
   memoryStore(on, { 'session:sess-1': COPY, sessions: ['sess-1'] })
   await process($, on, 'sess-1', THREAD)
   const ui = await mount($)
   await showEach(ui)
-  expect((await ui.findAll({ type: 'Markdown' })).map(el => String(el.props.text))).toContain('The build is fine.')
-  await ui.press({ key: 'back' })
   const rows = (await ui.findAll({ type: 'Svg' })).filter(el => String(el.props.alt).replace(/^.* — /, '') === 'Side work: Haiku 4.5, finished')
   // An ended run reads as finished, with the error mark (a red cross) on its row.
   expect(rows).toHaveLength(1)
@@ -186,7 +184,6 @@ test('keep: a damaged row is let go alone; the rest of the copy comes back', asy
   memoryStore(on, { 'session:sess-1': damaged, sessions: ['sess-1'] })
   await process($, on, 'sess-1', THREAD)
   const ui = await mount($)
-  await ui.press({ key: 'back' })
   await showEach(ui)
   // A finished row's alt leads with the badges it earned ("Longest agent — Side work: ...").
   const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt).replace(/^.* — /, ''))
@@ -208,7 +205,7 @@ test('keep: a folded copy draws one row for the earlier subagents, its totals in
     startedAt: NOW - 9_000_000, endedAt: NOW - 8_000_000, contextTokens: 0, contextMax: 0, inputTokens: 1.1e12, outputTokens: 5e9,
     costUsd: 41_000, steps: 90_000, round: 0, folded: 9000, foldedFailed: 12,
   }
-  memoryStore(on, { 'session:sess-1': { ...COPY, shape: 2, panel: { ...COPY.panel, viewing: '' }, agents: [fold, ...COPY.agents] }, sessions: ['sess-1'] })
+  memoryStore(on, { 'session:sess-1': { ...COPY, shape: 2, agents: [fold, ...COPY.agents] }, sessions: ['sess-1'] })
   await process($, on, 'sess-1', THREAD)
   const ui = await mount($)
   await showEach(ui)
@@ -224,7 +221,7 @@ test("keep: the finished overview counts a folded copy's failures", async ($, on
     startedAt: NOW - 9_000_000, endedAt: NOW - 8_000_000, contextTokens: 0, contextMax: 0, inputTokens: 0, outputTokens: 0,
     costUsd: 0, steps: 0, round: 0, folded: 9000, foldedFailed: 12,
   }
-  memoryStore(on, { 'session:sess-1': { ...COPY, shape: 2, panel: { ...COPY.panel, viewing: '' }, agents: [fold, ...COPY.agents] }, sessions: ['sess-1'] })
+  memoryStore(on, { 'session:sess-1': { ...COPY, shape: 2, agents: [fold, ...COPY.agents] }, sessions: ['sess-1'] })
   await process($, on, 'sess-1', THREAD)
   const ui = await mount($)
   // The folded 9000 with 12 failed, and Side work, running when the old process ended, now failed.
@@ -238,12 +235,12 @@ const otherRun = (id: string, role: string, from: number, to: number) => ({
   startedAt: NOW - from, endedAt: NOW - to, contextTokens: 0, contextMax: 0, inputTokens: 10, outputTokens: 10, costUsd: 0, steps: 1, round: 1,
 })
 const OTHERS = {
-  'session:other-a': { shape: 2, savedAt: NOW - 3_000_000, flow: null, root: null, panel: { isCompact: false, viewing: '' }, cwd: '/repo', agents: [otherRun('r1', 'explorer', 7_200_000, 5_400_000)] },
+  'session:other-a': { shape: 2, savedAt: NOW - 3_000_000, flow: null, root: null, panel: { isCompact: false }, cwd: '/repo', agents: [otherRun('r1', 'explorer', 7_200_000, 5_400_000)] },
   'session:other-b': {
-    shape: 2, savedAt: NOW - 2_000_000, flow: null, root: null, panel: { isCompact: false, viewing: '' }, cwd: '/repo',
+    shape: 2, savedAt: NOW - 2_000_000, flow: null, root: null, panel: { isCompact: false }, cwd: '/repo',
     agents: [{ ...otherRun('crew:folded', 'other', 9_000_000, 8_000_000), type: 'folded', folded: 5, foldedFailed: 0 }, otherRun('r2', 'critic', 6_000_000, 5_000_000)],
   },
-  'session:elsewhere': { shape: 2, savedAt: NOW - 1_000_000, flow: null, root: null, panel: { isCompact: false, viewing: '' }, cwd: '/other', agents: [otherRun('r3', 'tester', 6_000_000, 5_000_000)] },
+  'session:elsewhere': { shape: 2, savedAt: NOW - 1_000_000, flow: null, root: null, panel: { isCompact: false }, cwd: '/other', agents: [otherRun('r3', 'tester', 6_000_000, 5_000_000)] },
   sessions: ['other-a', 'other-b', 'elsewhere'],
 }
 
@@ -289,7 +286,7 @@ test('keep: the usage chart counts this project\'s stored sessions in All sessio
 // A Windows project, `C:\Repo`, whose session starts in a subfolder of it.
 const WIN = { cwd: 'C:\\Repo\\src', root: 'C:\\Repo' }
 const stored = (agents: unknown[], cwd?: string) => ({
-  shape: 2, savedAt: NOW - 2_000_000, flow: null, root: null, panel: { isCompact: false, viewing: '' }, ...(cwd ? { cwd } : {}), agents,
+  shape: 2, savedAt: NOW - 2_000_000, flow: null, root: null, panel: { isCompact: false }, ...(cwd ? { cwd } : {}), agents,
 })
 const usageAlt = async (ui: { findAll: (q: never) => Promise<{ props: Record<string, unknown> }[]> }) =>
   (await ui.findAll({ type: 'Svg' } as never)).map(el => String(el.props.alt)).find(alt => alt.startsWith('Subagent usage'))

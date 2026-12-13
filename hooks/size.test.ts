@@ -96,23 +96,6 @@ test('size: a long session\'s finished runs are all on the strip\'s pages, withi
   await ui.unmount()
 })
 
-test('size: a long thread with many tool calls stays within the tree bound', async ($, on) => {
-  const thread = Array.from({ length: 300 }, (_, i) => ({
-    role: 'assistant',
-    text: `Step ${i}: "quoted" ${'words '.repeat(600)}`,
-    toolUses: [{ tool_use_id: `u${i}`, tool: 'Bash', input: { command: 'ls' } }],
-  }))
-  await session($, on, thread)
-  await crowd($, 1, 0)
-  const ui = await mount($)
-  await showEach(ui)
-  await ui.press({ key: 'view-a-t0' })
-  expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
-  const texts = (await ui.findAll({ type: 'Markdown' })).map(el => String(el.props.text))
-  expect(texts.at(-1)?.startsWith('Step 299: ')).toBe(true)
-  await ui.unmount()
-})
-
 // Failed crabs carry a mark each, the costliest kind: hundreds of them, every costume, still within the bound.
 test('size: hundreds of failed subagents keep both strips within the tree bound', { timeoutMs: 90_000 } as never, async ($, on) => {
   await session($, on)

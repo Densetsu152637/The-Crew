@@ -21,7 +21,7 @@ export type Snapshot = {
   flow: Flow | null
   agents: AgentRun[]
   root: AgentRun | null
-  panel: Pick<Panel, 'isCompact' | 'viewing'>
+  panel: Pick<Panel, 'isCompact'>
   /** The session's project root (see projectKey), so the usage chart can gather a project's sessions; absent before 2.0. */
   cwd?: string
 }
@@ -206,7 +206,6 @@ export function reviveSnapshot(stored: unknown): Snapshot | undefined {
     root: root ? { ...root, status: root.status === 'running' ? 'idle' : root.status } : null,
     panel: {
       isCompact: panel.isCompact === true,
-      viewing: typeof panel.viewing === 'string' ? panel.viewing : '',
     },
     ...(typeof stored.cwd === 'string' && stored.cwd ? { cwd: stored.cwd } : {}),
   }

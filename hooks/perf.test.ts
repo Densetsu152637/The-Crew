@@ -231,72 +231,16 @@ const note = async ($: Engine, agentId: string, text: string) => {
   await current?.settle()
 }
 
-const thread = async ($: Engine) => {
+test('perf: pressing a run and its later rows read no conversation', async ($, on) => {
+  const { clock, calls } = await session($, on)
+  await spawn($)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
   await showEach(ui)
   await ui.press({ key: 'view-a1' })
-  return ui
-}
-const texts = async (ui: Awaited<ReturnType<typeof thread>>) => (await ui.findAll({ type: 'Markdown' })).map(el => String(el.props.text))
-
-test('perf: a thread is fetched once, not on every clock tick', async ($, on) => {
-  const { clock, calls } = await session($, on)
-  await spawn($)
-  const ui = await thread($)
-  expect(calls.messages).toBe(1)
-  await clock.advance(5000)
-  expect(calls.messages).toBe(1)
-  await ui.unmount()
-})
-
-test('thread: a row stored for the viewed agent is fetched once and shown', async ($, on) => {
-  const { calls } = await session($, on)
-  await spawn($)
-  const ui = await thread($)
-  expect(await texts(ui)).toEqual(['Looking.'])
-  rows.a1?.push({ role: 'assistant', text: 'Found it.', toolUses: [] })
   await note($, 'a1', 'Found it.')
-  expect(calls.messages).toBe(2)
-  expect(await texts(ui)).toEqual(['Looking.', 'Found it.'])
-  await ui.unmount()
-})
-
-test("thread: another agent's rows fetch nothing", async ($, on) => {
-  const { calls } = await session($, on)
-  await spawn($)
-  await $.agent.spawn({ ...SPAWN, tool_use_id: 't2', description: 'Other work' } as never)
-  const ui = await thread($)
-  await note($, 'a2', 'Elsewhere.')
-  expect(calls.messages).toBe(1)
-  await ui.unmount()
-})
-
-test('thread: a step whose row is stored later still shows once it is stored', async ($, on) => {
-  const { calls } = await session($, on)
-  await spawn($)
-  const ui = await thread($)
-  const stepped = $.turn.step as (e: unknown) => AsyncIterable<unknown>
-  for await (const _ of stepped({ index: 0, messageCount: 1, turnId: 's1', model: 'claude-haiku-4-5', agentId: 'a1' })) void _
-  // The step's reply is not stored yet: the thread is as it was.
-  expect(await texts(ui)).toEqual(['Looking.'])
-  rows.a1?.push({ role: 'assistant', text: 'Late reply.', toolUses: [] })
-  await note($, 'a1', 'Late reply.')
-  expect(await texts(ui)).toEqual(['Looking.', 'Late reply.'])
-  expect(calls.messages).toBeLessThanOrEqual(3)
-  await ui.unmount()
-})
-
-test('thread: closing the thread stops the fetches', async ($, on) => {
-  const { calls } = await session($, on)
-  await spawn($)
-  const ui = await thread($)
-  await ui.press({ key: 'back' })
-  const before = calls.messages
-  await note($, 'a1', 'After close.')
-  expect(calls.messages).toBe(before)
-  // Its turn ending reads nothing either: a conversation is read only while its thread is open.
+  await clock.advance(5000)
   await finish($)
-  expect(calls.messages).toBe(before)
+  expect(calls.messages).toBe(0)
   await ui.unmount()
 })
 
@@ -412,7 +356,7 @@ test('band: the twinkle restarts in phase when its progress changes, and stays s
   expect((await sources($, 'AbovePrompt')).join('')).not.toContain('infinite')
 })
 
-test("session.append: a row of an agent whose thread is not open reads no state", async ($, on) => {
+test("session.append: a row of a running agent reads no state", async ($, on) => {
   let reads = 0
   on('state.get', (_$, e, next) => {
     reads++

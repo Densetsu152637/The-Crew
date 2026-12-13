@@ -24,6 +24,9 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 - **Finished titles ran under their badges.** The pressable title laid over a finished row was fitted to 45% of the row while its badges may start at a third of it; it now takes the drawing's own title width, so it stops short of the badges.
 
 ### Removed
+- **The panel's own thread view.** A run's name now only opens its transcript in the app's main view. Where the app will not show one, the press does nothing; the panel no longer draws the thread itself, reads no subagent conversation, and drops the `viewing` panel field and the `the-crew.threadRows` state key.
+
+### Removed
 - **The dotted grid backdrop**, which the desktop painted over the panel's content.
 
 ## [2.0.0] - 2026-12-09

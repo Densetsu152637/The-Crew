@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { AgentInfo, AgentStatus as HostStatus, EngineInterface, Register, SessionContextUsage, SessionMessage, SessionUsage, Timer } from 'claude-code'
+import type { AgentInfo, AgentStatus as HostStatus, EngineInterface, Register, SessionContextUsage, SessionUsage, Timer } from 'claude-code'
 
 import type { AgentRun, Flow, Panel } from '../types'
 
@@ -25,13 +25,10 @@ const panel = atom({ plugin: 'the-crew', key: 'panel' } as const, {
   isCompact: false,
   usageBack: 0,
   autoOpenedFor: '',
-  viewing: '',
 })
 const now = atom({ plugin: 'the-crew', key: 'now' } as const, 0)
 // The main session's own usage, drawn as the panel's pinned first row.
 const root = atom({ plugin: 'the-crew', key: 'root' } as const, null)
-// Counts the rows the viewed subagent's conversation has kept: the open thread reads it, so a new row redraws the pane.
-const threadRows = atom({ plugin: 'the-crew', key: 'threadRows' } as const, 0)
 
 const TOOL = 'mcp__the-crew__progress'
 const STEP_TOOL = 'mcp__the-crew__step'
@@ -154,55 +151,6 @@ const settle = (
   return woken.reduce((out, id) => renew(out, id, at), isChanged ? ended : list)
 }
 
-// A thread in the pane: its newest messages, each cut to THREAD_TEXT (the brief to BRIEF_TEXT), as many as
-// fit what the tree budget leaves, spent newest first.
-const THREAD_TEXT = 4000
-const BRIEF_TEXT = 1200
-
-// A run of tool calls in a thread is one line, as the main transcript groups them: "Read 3 files, ran 2 commands".
-const TOOL_GROUPS: [RegExp, (n: number) => string][] = [
-  [/^Read$/, n => `read ${n} file${n > 1 ? 's' : ''}`],
-  [/^(Edit|MultiEdit|Write|NotebookEdit)$/, n => `edited ${n} file${n > 1 ? 's' : ''}`],
-  [/^(Bash|PowerShell)$/, n => `ran ${n} command${n > 1 ? 's' : ''}`],
-  [/^(Grep|Glob)$/, n => `searched ${n} pattern${n > 1 ? 's' : ''}`],
-  [/^(WebFetch|WebSearch)$/, n => `looked up ${n} page${n > 1 ? 's' : ''}`],
-  [/^(Agent|Task)$/, n => `started ${n} agent${n > 1 ? 's' : ''}`],
-]
-
-const toolSummary = (tools: readonly string[]): string => {
-  const counts = new Map<string, { n: number; say: (n: number) => string }>()
-  for (const tool of tools) {
-    const name = tool.startsWith('mcp__') ? tool.split('__').slice(2).join('__') || tool : tool
-    const group = TOOL_GROUPS.find(([re]) => re.test(name))
-    const key = group ? group[0].source : name
-    const say = group ? group[1] : (n: number) => (n > 1 ? `${name} ×${n}` : name)
-    counts.set(key, { n: (counts.get(key)?.n ?? 0) + 1, say })
-  }
-  const line = [...counts.values()].map(c => c.say(c.n)).join(', ')
-  return line.charAt(0).toUpperCase() + line.slice(1)
-}
-
-// A thread as the transcript reads: each message's words, and each run of tool calls between them as one
-// summary line. A tool result carries no words of its own and is left out.
-type ThreadItem = { kind: 'text'; isUser: boolean; text: string } | { kind: 'tools'; tools: string[] }
-
-const threadItems = (messages: readonly SessionMessage[]): ThreadItem[] => {
-  const items: ThreadItem[] = []
-  let isFirstUser = true
-  for (const m of messages) {
-    if (m.text.trim()) {
-      const isUser = m.role === 'user'
-      items.push({ kind: 'text', isUser, text: clip(m.text.trim(), isUser && isFirstUser ? BRIEF_TEXT : THREAD_TEXT) })
-      if (isUser) isFirstUser = false
-    }
-    if (m.toolUses.length === 0) continue
-    const last = items[items.length - 1]
-    if (last?.kind === 'tools') last.tools.push(...m.toolUses.map(u => u.tool))
-    else items.push({ kind: 'tools', tools: m.toolUses.map(u => u.tool) })
-  }
-  return items
-}
-
 // A fresh row for the main session, counted from `startedAt` (SessionUsage.startedAt).
 const newRoot = (startedAt: number): AgentRun => ({
   id: `crew-${ROOT_ID}`,
@@ -259,25 +207,6 @@ const makeMemo = (): Memo => {
   }
 }
 
-// A subagent's thread as last fetched; `version` says which events it was fetched after.
-type Thread = { version: number; found: SessionMessage[] | { deny: string } }
-
-// Opens the agents pane, or closes it when it is up; true when it ends up open.
-// Moves the pane's window; a pane that cannot be scrolled (no surface, a test)
-// still shows what it holds, so a refusal or a throw is let go.
-async function scrollPane($: EngineInterface, to: 'start' | 'end'): Promise<void> {
-  try {
-    await $.ui.scroll({ in: PANE, to })
-  } catch {
-    // Nothing to move.
-  }
-}
-
-// A thread opens on its newest message and keeps up with the ones that follow,
-// as the pane's end does until the person scrolls away from it.
-// The agent whose thread is open ('' for none), kept apart from the panel's state so a row stored for
-// any other agent is let go without a read.
-let viewingAgent = ''
 // Finished subagents (by agent id): a row stored in the conversation of one of these means it was reused.
 const finishedAgents = new Set<string>()
 // A reused subagent always starts from a new input: a brief (`prompt`) or a message sent to it (`delivery`).
@@ -306,24 +235,18 @@ const forget = (agentId: string): void => {
   abortedAgents.delete(agentId)
 }
 
-// Pressing a run's name puts its transcript in the app's main view, as picking it from the tasks list does. Only
-// where the app will not (no transcript for it in the tasks list, a surface that draws none) is the thread drawn
-// in the pane in place of the agents.
-async function openThread($: EngineInterface, id: string, agentId: string, refresh: () => void): Promise<void> {
-  if (agentId) {
-    try {
-      const shown = await $.ui.view({ agentId })
-      if (!shown.deny) return
-    } catch {
-      // A host without the view: draw the thread in the pane.
-    }
+// Pressing a run's name puts its transcript in the app's main view, as picking it from the tasks list does.
+// Where the app will not show one, the press does nothing.
+async function openThread($: EngineInterface, agentId: string): Promise<void> {
+  if (!agentId) return
+  try {
+    await $.ui.view({ agentId })
+  } catch {
+    // A host without the view: nothing to open.
   }
-  viewingAgent = agentId
-  refresh()
-  await update($, panel, prev => ({ ...prev, viewing: id }))
-  await scrollPane($, 'end')
 }
 
+// Opens the agents pane, or closes it when it is up; true when it ends up open.
 async function togglePane($: EngineInterface): Promise<boolean> {
   const isOpen = (await $.ui.panes()).some(p => p.id === PANE)
   if (isOpen) {
@@ -344,12 +267,6 @@ async function autoOpen($: EngineInterface, key: string): Promise<void> {
 }
 
 const memo = makeMemo()
-// Per agent: how many events changed its thread, and the thread as fetched at some count.
-const threadVersion = new Map<string, number>()
-const threads = new Map<string, Thread>()
-const touchThread = (agentId: string | undefined): void => {
-  if (agentId) threadVersion.set(agentId, (threadVersion.get(agentId) ?? 0) + 1)
-}
 
 // --- keeping the panel between runs of a session. The engine holds a plugin's state for the process
 // only, so a session resumed later would start with an empty panel. A copy of its telemetry (see keep.ts)
@@ -475,7 +392,7 @@ async function saveSnapshot($: EngineInterface): Promise<void> {
       flow: await read($, flow),
       agents: await read($, agents),
       root: await read($, root),
-      panel: { isCompact: p.isCompact, viewing: p.viewing ?? '' },
+      panel: { isCompact: p.isCompact },
       ...(project ? { cwd: project } : {}),
     }
     // A session with nothing on its panel takes no place in the store, so it never pushes a busy one out.
@@ -698,7 +615,6 @@ export const register: Register = (on, options) => {
     inTool.clear()
     abortedAgents.clear()
     memo.reset()
-    threads.clear()
     paneSurfaces.clear()
     band = undefined
     saveTimer?.cancel()
@@ -727,12 +643,10 @@ export const register: Register = (on, options) => {
     resetArchiveScan()
     void discardArchived($)
     archiveTimer = $.clock.every(ARCHIVE_SCAN_MS, () => void discardArchived($))
-    // What the panel's state says now: finished subagents and the open thread, for the hooks that mirror them.
+    // What the panel's state says now: finished subagents, for the hook that mirrors them.
     const kept = await read($, agents)
     finishedAgents.clear()
     for (const a of kept) if (a.agentId && a.status !== 'running') finishedAgents.add(a.agentId)
-    const open = (await read($, panel)).viewing
-    viewingAgent = kept.find(a => a.id === open)?.agentId ?? ''
     await $.tool.register({
       name: 'progress',
       description:
@@ -1074,9 +988,8 @@ export const register: Register = (on, options) => {
   })
 
   // Each row a subagent's conversation keeps (its reply, a tool call's result, a message sent to it):
-  // `next` answers once the row is stored, so the refetch then sees it. A row of a finished subagent
-  // means it was reused: its row is running again. Only the thread being viewed redraws; any other
-  // agent's rows are let go without a state read.
+  // a row of a finished subagent means it was reused: its row is running again. Any other agent's rows
+  // are let go without a state read.
   on('session.append', async ($, e, next) => {
     const stored = await next(e)
     const agentId = e.agentId
@@ -1095,10 +1008,6 @@ export const register: Register = (on, options) => {
       await update($, now, () => at)
       await syncTicker($)
     }
-    if (agentId === viewingAgent) {
-      touchThread(agentId)
-      await update($, threadRows, n => n + 1)
-    }
     return stored
   })
 
@@ -1106,7 +1015,6 @@ export const register: Register = (on, options) => {
     const agentId = e.agentId
     if (agentId) {
       const at = await $.clock.now()
-      touchThread(agentId)
       // A turn ended, but the engine may hold the agent's loop on work it owns (a background command, an Agent
       // call, a plan's approval): it is still at work, and its row stays running until the list says it ended.
       // Not for a teammate, whose listed status may be stale, nor after an interruption.
@@ -1118,7 +1026,7 @@ export const register: Register = (on, options) => {
       else finishedAgents.add(agentId)
       // An interrupted run is woken by an event of its own, not by a list that may not have caught up.
       if (e.reason === 'aborted') abortedAgents.add(agentId)
-      // Its conversation is read only while its thread is open (the render keeps that copy); a row follows its events alone.
+      // A row follows its events alone; its conversation is not read.
       await update($, agents, list =>
         list.map((a): AgentRun => {
           if (a.agentId !== agentId) return a
@@ -1179,16 +1087,6 @@ export const register: Register = (on, options) => {
     return measured
   })
 
-  // Scrolled back down to a thread's end, the pane follows it again.
-  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    const moved = await next(e)
-    const isAtEnd = e.offset >= e.contentRows - e.bodyRows
-    if (!moved.deny && e.origin.kind === 'person' && e.by > 0 && isAtEnd && (await read($, panel)).viewing) {
-      void scrollPane($, 'end')
-    }
-    return moved
-  })
-
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const s = tr()
     const ui = $.ui.resolve(e)
@@ -1198,14 +1096,12 @@ export const register: Register = (on, options) => {
     const p: Panel = await read($, panel)
     // The main session's row, pinned first; absent only before the session started.
     const main = rootRow(await read($, root))
-    // A thread is not redrawn by the clock: it reads the time off the clock once, and not from the ticking `now`.
     const isDesktop = e.surface === 'desktop' && 'Svg' in ui
     if (!paneSurfaces.has(e.surface)) {
       paneSurfaces.add(e.surface)
       await syncTicker($)
     }
-    const isThread = isDesktop && Boolean(p.viewing && list.find(a => a.id === p.viewing)?.agentId)
-    const at = Math.max(isThread ? await $.clock.now() : await read($, now), ...list.map(a => a.startedAt), main?.startedAt ?? 0, 0)
+    const at = Math.max(await read($, now), ...list.map(a => a.startedAt), main?.startedAt ?? 0, 0)
     // While anything runs, the desktop draws each running time from the clock now, to count on by itself;
     // such a drawing is kept for the minute, as the panel's `now` moves only once a minute there.
     const isBusyNow = list.some(a => a.status === 'running') || main?.status === 'running'
@@ -1213,7 +1109,6 @@ export const register: Register = (on, options) => {
     const minute = Math.floor(clockAt / DESKTOP_MS)
     const isTicking = (a: AgentRun) => isDesktop && isBusyNow && a.endedAt === undefined
     memo.begin()
-    if (!isThread) threads.clear()
     // A drawing is rebuilt only when what it shows changed: a run that ended no longer depends on the time.
     const rowKey = (W: number, a: AgentRun, titled: boolean) =>
       JSON.stringify([W, titled, a, isTicking(a) ? `m${minute}` : a.endedAt === undefined ? at : 0])
@@ -1370,7 +1265,7 @@ export const register: Register = (on, options) => {
     const summary = headerLines(headerRows(t, sessionRate(everyone, at), averageRate(t), false, crew)).join('; ')
 
     if (e.surface === 'desktop' && 'Svg' in ui) {
-      const { Svg, Markdown } = ui
+      const { Svg } = ui
       // A wide pane (WIDE_COLUMNS or more) lays the agents in two columns: running and planned at the left, the
       // finished section at the right, each column W wide; the header spans both (WF).
       const WF = Math.min(1800, Math.max(120, (e.props.bodyColumns || 40) * 8 - 8 - PANE_GUTTER))
@@ -1448,7 +1343,7 @@ export const register: Register = (on, options) => {
                 key={`view-${a.id}`}
                 label={fitText(a.description || a.type, 13, W - CRAB_COL - MARK_COL - 8)}
                 plain
-                onPress={() => openThread($, a.id, a.agentId ?? '', () => touchThread(a.agentId))}
+                onPress={() => openThread($, a.agentId ?? '')}
               />
             </Box>
           )}
@@ -1474,7 +1369,7 @@ export const register: Register = (on, options) => {
               <Svg source={compactDrawing(a, !view)} alt={labels.length ? `${labels.join(', ')} — ${alt}` : alt} width={W} height={COMPACT_H} />
               {view && (
                 <Box position="absolute" top={0} left={4} right={0} alignItems="flex-start">
-                  <Button key={`view-${a.id}`} label={fitText(a.description || a.type, 13, Math.max(0, compactTitleWidth(W, a, at, badgesOf(a)) - 8))} plain onPress={() => openThread($, a.id, a.agentId ?? '', () => touchThread(a.agentId))} />
+                  <Button key={`view-${a.id}`} label={fitText(a.description || a.type, 13, Math.max(0, compactTitleWidth(W, a, at, badgesOf(a)) - 8))} plain onPress={() => openThread($, a.agentId ?? '')} />
                 </Box>
               )}
             </Box>
@@ -1486,71 +1381,11 @@ export const register: Register = (on, options) => {
       }
       const isCompactRow = (a: AgentRun) => a.status !== 'running'
 
-      // A subagent's row: pressing its title opens its thread in the pane, in place
-      // of the agents (the desktop app keeps its main view to itself). Neither an
-      // Svg nor a Box takes a press, so the title is a Button laid over the row.
+      // A subagent's row: pressing its title opens its transcript in the app's main view.
+      // Neither an Svg nor a Box takes a press, so the title is a Button laid over the row.
       const agentRow = (a: AgentRun, state: string) => {
         const alt = `${a.description}: ${modelName(a.model)}${a.status === 'failed' && a.failReason ? `, ${a.failReason}` : ''}, ${state}`
         return isCompactRow(a) ? compactRow(a, alt) : drawn(a, alt, Boolean(a.agentId))
-      }
-
-      // A subagent's thread in place of the agents, its row on top and a way back above
-      // and below it: the one below is in view while the pane follows the newest message.
-      const viewing = p.viewing ? list.find(a => a.id === p.viewing) : undefined
-      if (viewing?.agentId) {
-        const back = (key: string) => (
-          <Button
-            key={key}
-            label={`‹ ${s.backToAgents}`}
-            plain
-            onPress={async () => {
-              viewingAgent = ''
-              await update($, panel, prev => ({ ...prev, viewing: '' }))
-              await scrollPane($, 'start')
-            }}
-          />
-        )
-        // The thread is fetched again when an event of this agent changed it, not on the clock.
-        await read($, threadRows)
-        const version = threadVersion.get(viewing.agentId) ?? 0
-        let cached = threads.get(viewing.agentId)
-        if (!cached || cached.version !== version) {
-          const found = await $.session.messages({ agentId: viewing.agentId })
-          cached = { version, found }
-          threads.set(viewing.agentId, cached)
-        }
-        const found = cached.found
-        const items = 'deny' in found ? [] : threadItems(found)
-        // What the tree has left after the row and the back buttons, spent newest first; JSON's escapes count.
-        let budget = TREE_CHARS - rowCost(viewing, false) - 1000
-        let first = items.length
-        while (first > 0) {
-          const it = items[first - 1]
-          const cost = (it?.kind === 'text' ? JSON.stringify(it.text).length : 0) + 150
-          if (cost > budget && first < items.length) break
-          budget -= cost
-          first--
-        }
-        const thread =
-          'deny' in found
-            ? [<Text key="deny" dimColor>{found.deny}</Text>]
-            : items.slice(first).map((it, i) =>
-                it.kind === 'text' ? (
-                  <Markdown key={`m-${i}`} text={it.text} dimColor={it.isUser} />
-                ) : (
-                  <Text key={`t-${i}`} dimColor wrap="truncate-end">
-                    {`⎿ ${toolSummary(it.tools)}`}
-                  </Text>
-                ),
-              )
-        return (
-          <Box flexDirection="column" gap={1}>
-            {back('back')}
-            {drawn(viewing, `${viewing.description}: ${modelName(viewing.model)}`)}
-            {thread.length > 0 ? thread : <Text dimColor>{s.noThread}</Text>}
-            {back('back-end')}
-          </Box>
-        )
       }
 
       if (p.isCompact) {
@@ -1629,7 +1464,7 @@ export const register: Register = (on, options) => {
       // The breakdown by role takes what the rows leave: on a pane at its size bound, the rows come first.
       const hasTable = costTableChars > 0 && costTableChars <= room
       if (hasTable) room -= costTableChars
-      // The runs not drawn as rows: a strip of crabs, or listed, one-line rows each opening its thread, in place
+      // The runs not drawn as rows: a strip of crabs, or listed, one-line rows each opening its transcript, in place
       // of the strip. Either pages past what the room left holds, so every run is on one page.
       room += floor
       const pageRoom = room - PAGER_COST
@@ -1650,7 +1485,7 @@ export const register: Register = (on, options) => {
       const stripList = isListed ? stripRuns : []
       const restPager = showStrip && rest.length > 0 ? pager('strip-pages', restPage, restStarts.length, restFrom, restShown, rest.length) : null
       const hidden = listed.length - full.size - lite.size + planned.length - shownPlanned.length + (!showStrip ? rest.length : 0)
-      // One line per agent past the budget: its title (opening its thread) and its state in words.
+      // One line per agent past the budget: its title (opening its transcript) and its state in words.
       const liteRow = (a: AgentRun) => (
         <Box key={`lite-${a.id}`} flexDirection="row" gap={1}>
           {a.agentId ? (
@@ -1658,7 +1493,7 @@ export const register: Register = (on, options) => {
               key={`view-${a.id}`}
               label={fitText(a.description || a.type, 13, W / 2)}
               plain
-              onPress={() => openThread($, a.id, a.agentId ?? '', () => touchThread(a.agentId))}
+              onPress={() => openThread($, a.agentId ?? '')}
             />
           ) : (
             <Text wrap="truncate-end">{fitText(a.description || a.type, 13, W / 2)}</Text>

@@ -437,14 +437,15 @@ test('extras: each crab in the finished strip names its run on hover, and List s
   expect((await ui.find({ type: 'Button', key: 'strip-list' }))?.props.label).toBe('▸ List')
   await ui.press({ key: 'strip-list' })
   expect((await ui.find({ type: 'Button', key: 'strip-list' }))?.props.label).toBe('▾ List')
-  // Each listed run is a one-line row whose name opens its thread.
+  // Each listed run is a one-line row whose name opens its transcript.
   const names = listed.map(run => run.slice(0, run.lastIndexOf(': ')))
   const buttons = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label))
   for (const name of names) expect(buttons).toContain(name)
-  // Pressing one opens its thread in place of the agents.
+  // Pressing one asks the app for its transcript; the pane keeps the list.
   const first = (await ui.findAll({ type: 'Button' })).find(b => String(b.props.label) === names[0])
   await ui.press({ key: String(first?.key) })
-  expect((await ui.find({ type: 'Button', key: 'back' }))?.props.label).toBe('‹ Agents')
+  expect(await ui.find({ type: 'Button', key: 'back' })).toBeUndefined()
+  expect((await ui.find({ type: 'Button', key: 'strip-list' }))?.props.label).toBe('▾ List')
   await ui.unmount()
 })
 
