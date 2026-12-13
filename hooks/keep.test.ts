@@ -33,7 +33,7 @@ const THREAD = [
 
 // A process of the session `sessionId`: subagent `a1` runs one turn and finishes. `messages` answers its thread.
 // `at` places it in another folder: where it starts, and its project root.
-const process = async ($: Engine, on: On, sessionId: string, messages: unknown, at = { cwd: '/repo', root: '/repo' }) => {
+const process = async ($: Engine, on: On, sessionId: string | (() => string), messages: unknown, at = { cwd: '/repo', root: '/repo' }) => {
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { LANG: 'en_US.UTF-8' })
   on('session.root', () => ({ value: at.root }) as never)
@@ -42,7 +42,7 @@ const process = async ($: Engine, on: On, sessionId: string, messages: unknown, 
   on('command.register', (_$, e) => ({ value: { command: e.name } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', async () => ({ cwd: '/repo' }) as never)
-  on('session.id', () => ({ value: sessionId }) as never)
+  on('session.id', () => ({ value: typeof sessionId === 'function' ? sessionId() : sessionId }) as never)
   on('session.messages', () => ({ value: messages }) as never)
   on('agent.spawn', () => ({ model: 'claude-haiku-4-5', agentId: 'a1' }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
@@ -349,4 +349,18 @@ test('keep: All sessions with no other session of this project saved says so und
   await ui.press({ key: 'usage-scope-all' })
   expect(await usageAlt(ui)).toBe('Subagent usage, Day, 1 sessions: 1 agents, max 1')
   expect(await ui.find({ type: 'Text', text: note })).toBeDefined()
+})
+
+// `/clear` goes on under a new id without a `session.start`: the cleared session keeps its copy, and what follows is
+// copied under the new id instead of over it.
+test('keep: after /clear the copy follows the new session id', async ($, on) => {
+  const held = memoryStore(on)
+  let id = 'sess-1'
+  await process($, on, () => id, THREAD)
+  await runSubagent($)
+  const cleared = JSON.stringify(held.get('session:sess-1'))
+  id = 'sess-2'
+  await $.turn.complete({ turnId: 'm2', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  expect(held.has('session:sess-2')).toBe(true)
+  expect(JSON.stringify(held.get('session:sess-1'))).toBe(cleared)
 })

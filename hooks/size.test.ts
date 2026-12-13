@@ -168,3 +168,20 @@ test('layout: a wide pane draws two columns, finished runs as short rows, and en
     await ui.unmount()
   }
 })
+
+// A busy session still shows its breakdown by role: the table is small and is placed before the rows spend the budget.
+test('size: the breakdown by role opens and folds on a busy session', { timeoutMs: 30_000 } as never, async ($, on) => {
+  await session($, on)
+  await crowd($, 60, 20)
+  const ui = await mount($)
+  const table = async () => (await ui.findAll({ type: 'Svg' })).some(el => String(el.props.alt).startsWith('By role: '))
+  expect(String((await ui.find({ type: 'Button', key: 'roles' }))?.props.label).startsWith('▾')).toBe(true)
+  expect(await table()).toBe(true)
+  await ui.press({ key: 'roles' })
+  expect(String((await ui.find({ type: 'Button', key: 'roles' }))?.props.label).startsWith('▸')).toBe(true)
+  expect(await table()).toBe(false)
+  await ui.press({ key: 'roles' })
+  expect(await table()).toBe(true)
+  expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_BOUND)
+  await ui.unmount()
+})

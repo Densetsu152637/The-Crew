@@ -161,7 +161,6 @@ export const rowSvg = (f: Flow, W: number, isWorking: boolean, at: number): stri
   const percent = `${Math.round(ratio(f) * 100)}%`
   const titleAt = 'x="16"'
   const percentAt = `x="${W - CRAB_W - 6}" y="${H / 2 + 4.5}" text-anchor="end"`
-  const crabW = CRAB_BOX * 0.8
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
 <style>

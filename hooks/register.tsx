@@ -6,7 +6,7 @@ import type { AgentRun, Flow, Panel } from '../types'
 import { INDEX_KEY, fitSnapshot, hasTelemetry, jsonBytes, projectKey, promote, readIndex, reviveSnapshot, snapshotKey, touchIndex } from './keep.ts'
 import { recordRoots, resetArchiveScan, scanArchived } from './archive.ts'
 import type { Snapshot } from './keep.ts'
-import { CLAY, COSTUMES, crab, colorOf } from './crabs.ts'
+import { CLAY, COSTUMES, colorOf } from './crabs.ts'
 import { PROFILES, PROFILE_TAG, ROOT_ID, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, jsonChars, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, roleWord, totals, tr, windowOf, withIdle } from './format.ts'
 import type { Usage } from './format.ts'
 import { CRAB_COL, DESKTOP_MS, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, COMPACT_H, SECTION_H, badgeOf, compactDetails, compactRowSvg, compactTitleWidth, costByRole, costLine, costRows, costTableHeight, costTableSvg, crewStats, ctxBar, headerLines, headerRows, detailRows, detailsHeight, detailsSvg, headerStripHeight, headerStripSvg, sectionSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
@@ -24,7 +24,7 @@ const agents = atom({ plugin: 'the-crew', key: 'agents' } as const, [])
 const panel = atom({ plugin: 'the-crew', key: 'panel' } as const, {
   isCompact: false,
   usageBack: 0,
-  autoOpenedFor: '',
+  autoOpened: [] as string[],
 })
 const now = atom({ plugin: 'the-crew', key: 'now' } as const, 0)
 // The main session's own usage, drawn as the panel's pinned first row.
@@ -46,6 +46,9 @@ const PAGER_COST = 800
 // LIST_FLOOR rows. Many running agents would otherwise leave a crab or two a page.
 const STRIP_FLOOR = 24
 const LIST_FLOOR = 6
+// A room in tree characters, rounded down to this step before it keys a cached layout.
+const ROOM_STEP = 2000
+const coarse = (room: number): number => Math.floor(room / ROOM_STEP) * ROOM_STEP
 // A finished run reused (resumed by a message, a turn started in its loop) is running
 // again: its totals stay, and the time it sat finished is left out of its elapsed time.
 const reactivated = (a: AgentRun, at: number): AgentRun =>
@@ -260,9 +263,11 @@ async function togglePane($: EngineInterface): Promise<boolean> {
 }
 
 async function autoOpen($: EngineInterface, key: string): Promise<void> {
+  // Each reason opens the pane once: the keys already used are kept, so a closed pane is not reopened by
+  // a different reason taking turns with an earlier one.
   const p = await read($, panel)
-  if (p.autoOpenedFor === key) return
-  await update($, panel, prev => ({ ...prev, autoOpenedFor: key }))
+  if ((p.autoOpened ?? []).includes(key)) return
+  await update($, panel, prev => ({ ...prev, autoOpened: [...(prev.autoOpened ?? []), key] }))
   void $.ui.open({ id: PANE, title: tr().pane })
 }
 
@@ -383,6 +388,13 @@ async function discardArchived($: EngineInterface): Promise<void> {
 async function saveSnapshot($: EngineInterface): Promise<void> {
   saveTimer = undefined
   if (!sessionId) return
+  // After a `/clear` the process goes on under a new id with no `session.start`: the copy follows the current id,
+  // so the cleared session's copy (written at its `session.end`) is not overwritten by what comes after it.
+  try {
+    sessionId = (await $.session.id()) || sessionId
+  } catch {
+    // Keep the id we have.
+  }
   try {
     const p: Panel = await read($, panel)
     const project = await projectRoot($)
@@ -501,9 +513,11 @@ async function reconcilePass($: EngineInterface): Promise<void> {
   const isWakeable = (agentId: string) => !abortedAgents.has(agentId)
   const apply = (list: AgentRun[]): AgentRun[] => {
     const settled = settle(list, host, at, isHeld, isWakeable)
-    const missing = trusted(host).filter(h => isHostWorking(h.status) && !list.some(a => a.agentId === h.id))
+    const rowed = new Set(list.map(a => a.agentId))
+    const missing = trusted(host).filter(h => isHostWorking(h.status) && !rowed.has(h.id))
     return missing.length ? [...settled, ...missing.map(h => newRun(h.id, at, h))] : settled
   }
+  // `update` always writes (and redraws): only a pass that changes something calls it.
   const list = await read($, agents)
   if (apply(list) === list) return
   const next = await update($, agents, apply)
@@ -600,6 +614,14 @@ const newRun = (agentId: string, at: number, info?: { description?: string; type
 }
 
 export const register: Register = (on, options) => {
+  // A session ending (an exit, a `/clear`, a resume of another) writes its copy now, under its own id.
+  on('session.end', async ($, e, next) => {
+    saveTimer?.cancel()
+    saveTimer = undefined
+    if (sessionId && e.sessionId === sessionId) await saveSnapshot($)
+    return next(e)
+  })
+
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     // Scroll samples a development build kept; nothing reads them.
@@ -619,11 +641,14 @@ export const register: Register = (on, options) => {
     band = undefined
     saveTimer?.cancel()
     saveTimer = undefined
+    const before = sessionId
     try {
       sessionId = await $.session.id()
     } catch {
       sessionId = ''
     }
+    // Another session in the same process (not a reload, which starts with no id) may open the pane again.
+    if (before && sessionId !== before) await update($, panel, prev => ({ ...prev, autoOpened: [] }))
     sessionCwd = typeof e.cwd === 'string' ? projectKey(e.cwd) : ''
     otherSessions = null
     // A panel with nothing on it yet starts collapsed when `startCollapsed` says so, else as it is; a resumed copy then sets its own.
@@ -828,6 +853,7 @@ export const register: Register = (on, options) => {
     const sent = await next(e)
     // Refused, nothing resumed: the row is as it was.
     if (sent.deny !== undefined) {
+      finishedAgents.add(row.agentId as string)
       await update($, agents, rows => rows.map(a => (a.id === row.id && a.status === 'running' ? row : a)))
       await syncTicker($)
     }
@@ -848,6 +874,7 @@ export const register: Register = (on, options) => {
       await syncTicker($)
       const started = await next(e)
       if (started.deny !== undefined) {
+        if (before.status !== 'running') finishedAgents.add(resumed)
         await update($, agents, list => list.map(a => (a.id === before.id && a.status === 'running' && before.status !== 'running' ? before : a)))
         await syncTicker($)
       }
@@ -1101,7 +1128,7 @@ export const register: Register = (on, options) => {
       paneSurfaces.add(e.surface)
       await syncTicker($)
     }
-    const at = Math.max(await read($, now), ...list.map(a => a.startedAt), main?.startedAt ?? 0, 0)
+    const at = list.reduce((m, a) => Math.max(m, a.startedAt), Math.max(await read($, now), main?.startedAt ?? 0, 0))
     // While anything runs, the desktop draws each running time from the clock now, to count on by itself;
     // such a drawing is kept for the minute, as the panel's `now` moves only once a minute there.
     const isBusyNow = list.some(a => a.status === 'running') || main?.status === 'running'
@@ -1170,7 +1197,7 @@ export const register: Register = (on, options) => {
     const usageRuns = others.runs.length ? [...list, ...others.runs] : list
     const usageScopeWord = isAllSessions ? `, ${others.sessions + 1} ${s.sessionsWord}` : ''
     // Earlier pages back only while a subagent started before the window shown.
-    const firstStart = Math.min(Infinity, ...usageRuns.filter(a => !isFolded(a)).map(a => a.startedAt))
+    const firstStart = usageRuns.reduce((m, a) => (isFolded(a) ? m : Math.min(m, a.startedAt)), Infinity)
     const hasEarlier = usageMode !== 'total' && usageAt - (usageBack + 1) * USAGE_COLS[usageMode][0] > firstStart
     const usageControls =
       showChart && finished.length > 0 ? (
@@ -1393,7 +1420,8 @@ export const register: Register = (on, options) => {
         const runs = [...(main ? [main] : []), ...byStart(list)]
         const icons = [...runs.map(stripIcon), ...planned.map(pl => ({ k: Object.hasOwn(COSTUMES, pl.role) ? pl.role : 'other', c: colorOf(pl.role || 'other'), status: 'planned', dim: true }))]
         // Past what one strip holds, the strip pages; the main session, first, is always on the first page.
-        const compactRoom = TREE_CHARS - jsonChars(headStrip) - (p.isHeaderOpen ? jsonChars(headGrid) : 0) - 4000 - PAGER_COST - costTableChars
+        // Rounded down to a coarse step, so a header whose figures change length does not lay the strip out again.
+        const compactRoom = coarse(TREE_CHARS - jsonChars(headStrip) - (p.isHeaderOpen ? jsonChars(headGrid) : 0) - 4000 - PAGER_COST - costTableChars)
         const key = JSON.stringify([W, compactRoom, icons])
         const starts = JSON.parse(memo.get(`scp${key}`, () => JSON.stringify(stripPages(W, icons, compactRoom)))) as number[]
         const page = Math.min(p.stripPage ?? 0, starts.length - 1)
@@ -1417,13 +1445,18 @@ export const register: Register = (on, options) => {
       // room for up to LITE_KEPT later agents as one-line rows; past that budget the rest are one-line rows,
       // and past even those, counted on one line. Planned tasks take what is left. Section counts stay whole.
       let room = TREE_CHARS - jsonChars(headStrip) - (p.isHeaderOpen ? jsonChars(headGrid) : 0) - 3000 - (main ? rowCost(main, false) : 0)
+      // The breakdown by role sits above the main session's row and is placed first, before the chart and the rows
+      // spend the budget: otherwise a busy session leaves it no room and its toggle shows nothing. Only a table
+      // past a third of the room (a huge number of roles) gives way.
+      const hasTable = costTableChars > 0 && costTableChars <= room / 3
+      if (hasTable) room -= costTableChars
       // The chart takes at most a third of what is left: past that its columns are halved, coarser but whole, and
       // only one that still will not fit at a dozen columns is left out, with its controls.
       let usage = showChart && finished.length > 0 ? usageOf(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined, usageMetric) : null
       let graph = ''
       while (usage) {
         const u = usage
-        graph = memo.get(`us${JSON.stringify([W, u.mode, u.start, u.types, usageBack === 0])}`, () => usageSvg(W, u, usageBack === 0))
+        graph = memo.get(`us${JSON.stringify([W, u.mode, u.metric, u.start, u.end, u.cols, u.max, u.types, usageBack === 0])}`, () => usageSvg(W, u, usageBack === 0))
         if (graph.length <= room / 3 || u.cols <= 12) break
         usage = usageOf(usageRuns, usageAt, usageMode, usageBack, Math.floor(u.cols / 2), usageMetric)
       }
@@ -1444,7 +1477,8 @@ export const register: Register = (on, options) => {
       const full = new Set<AgentRun>()
       const lite = new Set<AgentRun>()
       listed.forEach((a, i) => {
-        const cost = rowCost(a, Boolean(a.agentId))
+        // Once one row is a one-line row, every later one is too: their drawings are never built.
+        const cost = lite.size === 0 ? rowCost(a, Boolean(a.agentId)) : Infinity
         if (lite.size === 0 && cost + Math.min(listed.length - i - 1, LITE_KEPT) * LITE_COST <= room) {
           room -= cost
           full.add(a)
@@ -1461,13 +1495,11 @@ export const register: Register = (on, options) => {
         room -= cost
         shownPlanned.push(pl)
       }
-      // The breakdown by role takes what the rows leave: on a pane at its size bound, the rows come first.
-      const hasTable = costTableChars > 0 && costTableChars <= room
-      if (hasTable) room -= costTableChars
       // The runs not drawn as rows: a strip of crabs, or listed, one-line rows each opening its transcript, in place
       // of the strip. Either pages past what the room left holds, so every run is on one page.
       room += floor
-      const pageRoom = room - PAGER_COST
+      // Rounded down, so rows whose drawings change length by a little leave the strip's pages as they were.
+      const pageRoom = coarse(room - PAGER_COST)
       const restKey = JSON.stringify([W, pageRoom, restIcons])
       const perList = Math.max(1, Math.floor(pageRoom / LITE_COST))
       const restStarts: number[] = isListed

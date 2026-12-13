@@ -31,7 +31,7 @@ export const usageOf = (list: readonly AgentRun[], at: number, mode: UsageWindow
   let end: number
   let cols: number
   if (mode === 'total') {
-    start = Math.min(at, ...timed.map(a => a.startedAt))
+    start = timed.reduce((m, a) => Math.min(m, a.startedAt), at)
     end = Math.max(at, start + 1)
     cols = wanted ?? 96
   } else {

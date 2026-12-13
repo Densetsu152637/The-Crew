@@ -51,3 +51,16 @@ test('autoOpen off: neither a subagent nor a plan opens the panel', { options: {
   await $.tool.call({ tool: 'mcp__the-crew__progress', title: 'Plan', tasks: [{ title: 'One' }] } as never)
   expect(opened).toEqual([])
 })
+
+// Each reason opens the pane once: a closed pane is not reopened by reasons taking turns.
+test('autoOpen: each reason opens the panel once, however they alternate', async ($, on) => {
+  on('agent.spawn', (_$: any, e: any) => ({ model: 'claude-opus-5-5', agentId: `a-${e.tool_use_id}` }))
+  const opened = await startSession($, on)
+  const spawn = (id: string) => $.agent.spawn({ tool_use_id: id, prompt: 'p', description: 'Work', subagentType: 'general-purpose', provider: 'engine', parentModel: 'claude-opus-5-5', background: false, fork: false } as never)
+  await spawn('t1')
+  await $.tool.call({ tool: 'mcp__the-crew__progress', title: 'Plan', tasks: [{ title: 'One' }] } as never)
+  await spawn('t2')
+  await spawn('t3')
+  // Start, the first subagent, the plan: three reasons, three opens; the later subagents open nothing.
+  expect(opened).toEqual(['crew-agents', 'crew-agents', 'crew-agents'])
+})

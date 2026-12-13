@@ -49,6 +49,9 @@ const spawn = ($: Engine, description: string, subagentType: string, prompt: str
 // The desktop row drawn for `description`: its SVG source, the crab's included.
 const rowOf = async ($: Engine, description: string): Promise<string> => {
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  // The breakdown by role is placed before the rows; folded, it leaves every running row drawn whole.
+  const roles = await ui.find({ type: 'Button', key: 'roles' })
+  if (String(roles?.props.label).startsWith('▾')) await ui.press({ key: 'roles' })
   const rows = await ui.findAll({ type: 'Svg' })
   const at = rows.findIndex(el => String(el.props.alt).startsWith(`${description}:`))
   await ui.unmount()

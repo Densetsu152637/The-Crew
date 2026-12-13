@@ -16,12 +16,19 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 - **Short finished rows.** A finished run is one 34 px line (crab, title, badges, cost, time, status); its model, context, rate and steps show on hover. Running rows keep their full height and gain a bar in the role's colour.
 - **Section headings.** Each section's rule and heading are one drawn line, with a dot per running agent in its role's colour.
 - **Usage chart.** Every window shows eight evenly spaced, labelled markers, the last at its end (`now`); labels shrink before any is dropped. Its controls share one row that wraps, and its legend is gone: the breakdown by role above the main session names the roles in the same colours.
-- **Breakdown by role.** On the desktop, a table in a tile above the main session's row once a subagent ran (colour, runs, share bar, estimated cost, per cent, total row). Its button, **▾ By role · ≈$12.34**, folds it away and carries the session's estimated cost either way, in place of the header's cost tile. The panel state gains `isRolesClosed`. The table it drops columns on a narrow pane, and gives way when the rows need the pane's whole size bound. The terminal keeps **▸ Cost by role**, as aligned columns with a block bar.
+- **Breakdown by role.** On the desktop, a table in a tile above the main session's row once a subagent ran (colour, runs, share bar, estimated cost, per cent, total row). Its button, **▾ By role · ≈$12.34**, folds it away and carries the session's estimated cost either way, in place of the header's cost tile. The panel state gains `isRolesClosed`. The table drops columns on a narrow pane; it is placed before the rows, so a busy session's rows give way to it (fold it to give them the room back). The terminal keeps **▸ Cost by role**, as aligned columns with a block bar.
 
 ### Fixed
 - **Pane scrolling snapped back to the top.** A development hook left in the release wrote to the plugin's store on every scroll, which redrew the pane, which moved the scroll again: a loop of scroll events that threw the pane back to its top. It is gone, and its stored samples are deleted at session start.
 - **Pane scrolling clipped its end.** The pane is sized by its content, most text rows are drawings now, and a spacer at the end covers the rows the desktop draws taller than the engine counts them, so the pane scrolls to its last row.
 - **Finished titles ran under their badges.** The pressable title laid over a finished row was fitted to 45% of the row while its badges may start at a third of it; it now takes the drawing's own title width, so it stops short of the badges.
+- **By role did not toggle on a busy session.** The table was placed only after the rows had spent the pane's size bound, so with many agents it never appeared and its button only flipped its arrow. It is now placed first.
+- **The pane reopened after you closed it.** Auto-open kept only the last reason it opened for, so a subagent starting and a plan arriving took turns reopening it. Each reason now opens it once per session.
+- **`/clear` wrote over the cleared session's copy.** The process goes on under a new id without a session start, and the copy kept the old one. A session's end now writes its copy, and later copies follow the current id.
+- **A refused resume** left its run untracked as finished, and the usage chart could keep stale axis labels in the Total window.
+
+### Performance
+- Rows past the size bound no longer build drawings they never show; the finished strip's layout is not redone when a header figure changes length; the engine's agent list is matched against the rows in one pass; unused code is gone.
 
 ### Removed
 - **The panel's own thread view.** A run's name now only opens its transcript in the app's main view. Where the app will not show one, the press does nothing; the panel no longer draws the thread itself, reads no subagent conversation, and drops the `viewing` panel field and the `the-crew.threadRows` state key.

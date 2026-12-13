@@ -62,7 +62,8 @@ export type AgentRun = {
 
 export type Panel = {
   isCompact: boolean
-  autoOpenedFor: string
+  /** The reasons that already opened the pane this session ('session-start', 'any-agent', a flow's title): each opens it once. */
+  autoOpened?: string[]
   /** The cost-by-role breakdown under the header is open; not kept with a session's copy. */
   isCostOpen?: boolean
   /** The desktop header's full grid of figures is pinned open under its one-row strip. */
