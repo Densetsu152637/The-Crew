@@ -343,8 +343,8 @@ test('anim: every running drawing carries the CSS that moves it', async ($, on) 
 })
 
 // A pane row's images sit in flow, side by side: an image laid over another by an absolute Box was
-// not painted by the desktop. The pane's content as a whole sits in one absolute Box over its grid;
-// no Svg may be in a second one inside it, and each says what it shows.
+// not painted by the desktop, and the pane's old backdrop grid, laid in an absolute Box, was painted over its
+// content. No Svg may sit in an absolute Box, and each says what it shows.
 test('rows: every image is in flow and has an alt', async ($, on) => {
   await session($, on)
   await $.turn.start({ text: 'go', turnId: 'm1' } as never)
@@ -365,7 +365,7 @@ test('rows: every image is in flow and has an alt', async ($, on) => {
   walk(await ui.drawn(), 0)
   await ui.unmount()
   expect(found.length).toBeGreaterThanOrEqual(10)
-  expect(found.filter(f => f.absolute > 1)).toHaveLength(0)
+  expect(found.filter(f => f.absolute > 0)).toHaveLength(0)
   expect(found.filter(f => !f.alt)).toHaveLength(0)
 })
 

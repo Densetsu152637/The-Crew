@@ -11,7 +11,10 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 - **Cost by role.** On the desktop the breakdown is a table in a tile: each role's colour, name, runs, a bar of its share, its estimated cost and per cent, in aligned columns, with a total row. The terminal lists the same columns aligned, with a block bar of each share.
 
 ### Fixed
-- **Pane scrolling clipped its end.** The pane's height came from an estimate of its rows; content taller than the estimate was cut off and could not be scrolled to. The content now sizes the pane, and the dotted grid is drawn behind it, cut to its height.
+- **Pane scrolling clipped its end.** The pane's height came from an estimate of its rows; content taller than the estimate was cut off and could not be scrolled to. The content now sizes the pane.
+
+### Removed
+- **The pane's dotted grid backdrop.** Laid out of the flow, the desktop painted it over the panel's content; the pane now has a plain background.
 
 ## [2.0.0] - 2026-12-09
 

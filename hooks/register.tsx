@@ -9,7 +9,7 @@ import type { Snapshot } from './keep.ts'
 import { CLAY, COSTUMES, crab, colorOf } from './crabs.ts'
 import { PROFILES, PROFILE_TAG, ROOT_ID, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, jsonChars, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, roleWord, totals, tr, windowOf, withIdle } from './format.ts'
 import type { Usage } from './format.ts'
-import { CRAB_COL, DESKTOP_MS, LINE_H, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, costByRole, costLine, costRows, costTableHeight, costTableSvg, crewStats, ctxBar, gridSvg, gridTiles, headerHeight, headerLines, headerRows, headerSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
+import { CRAB_COL, DESKTOP_MS, LINE_H, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, costByRole, costLine, costRows, costTableHeight, costTableSvg, crewStats, ctxBar, headerHeight, headerLines, headerRows, headerSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
 import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
 import type { Planned, ProgressInput } from './flow.ts'
 import { USAGE_COLS, axisLabel, legendLines, usageHeight, usageOf, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure } from './usage.ts'
@@ -39,8 +39,6 @@ const COMMAND = 'crew'
 const PANE = 'crew-agents'
 // The usage chart's controls: its window and paging, its metric, its scope, a row each.
 const USAGE_CONTROL_ROWS = 3
-// The backdrop grid's height: the content's estimate with room to spare, as the pane cuts it to the content's own.
-const gridOf = (estimate: number): number => Math.ceil((estimate * 1.25 + LINE_H * 8) / 16) * 16
 // What those controls add to the tree, at most.
 const USAGE_CONTROLS_COST = 1500
 // What a strip's page controls add to the tree, at most: kept out of the room the page itself takes.
@@ -1634,16 +1632,9 @@ export const register: Register = (on, options) => {
         (hasGraph ? usageHeight : 0)
       lastDrawn = { gridH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
       return (
-        <Box flexDirection="column" position="relative" overflow="hidden">
-          {/* The content sizes the pane, so the pane scrolls to its very end however tall its rows draw. The grid is
-              laid behind it out of the flow, drawn taller than the content's estimate and cut to the content's
-              height by this Box: an estimate that falls short no longer clips the content's last rows. */}
-          <Box flexDirection="column" position="absolute" top={0} left={0}>
-            {gridTiles(gridOf(gridH)).map((tileH, i) => (
-              <Svg key={`grid-${i}`} source={memo.get(`g${W}x${tileH}`, () => gridSvg(W, tileH))} alt="dotted grid" width={W} height={tileH} />
-            ))}
-          </Box>
-          <Box flexDirection="column" position="relative">
+        <Box flexDirection="column">
+          {/* The content sizes the pane, so the pane scrolls to its very end however tall its rows draw. */}
+          <Box flexDirection="column">
             <Svg source={header} alt={title ? `${title}: ${summary}` : summary} width={W} height={headerH} />
             {controls}
             {costTable}

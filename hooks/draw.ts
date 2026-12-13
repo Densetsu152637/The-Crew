@@ -9,20 +9,10 @@ import { FONT, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fm
 // taller than the pane, and the 8 px a column is reckoned at can run a little wide, so drawings stop short of it.
 export const PANE_GUTTER = 20
 
-// The pane's backdrop: a dotted grid as tall as the content laid over it; the
-// row SVGs are transparent, so it shows through between their marks.
-export const GRID_STEP = 16
-// A Text or Button row on the desktop is about 20px; the grid errs taller.
+// A Text or Button row on the desktop is about 20px; the estimate errs taller.
 export const LINE_H = 24
-// The engine refuses an Svg taller than 4096px, so a long grid is stacked from
-// tiles of at most this height; a multiple of GRID_STEP keeps the dots aligned.
+// The engine refuses an Svg taller than 4096px; a drawing that could grow past it (the strip) stops there.
 export const GRID_TILE = 4096
-export const gridTiles = (H: number) => Array.from({ length: Math.ceil(H / GRID_TILE) }, (_, i) => Math.min(GRID_TILE, H - i * GRID_TILE))
-export const gridSvg = (W: number, H: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-<style>.d{fill:#d9d8d4}@media (prefers-color-scheme: dark){.d{fill:#3a3a38}}</style>
-<defs><pattern id="g" width="${GRID_STEP}" height="${GRID_STEP}" patternUnits="userSpaceOnUse"><circle class="d" cx="${GRID_STEP / 2}" cy="${GRID_STEP / 2}" r="1"/></pattern></defs>
-<rect width="${W}" height="${H}" fill="url(#g)"/>
-</svg>`
 
 // Per class: the property it sets, its light colour and its dark one. A drawing carries the rules of the
 // classes it uses, as every character of the pane counts against its tree's bound (TREE_CHARS).
