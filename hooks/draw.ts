@@ -277,6 +277,33 @@ export const headerHeight = (title: string, crew: CrewStats | null): number => {
 // The header's tiles as words, for its alt: one line per row, each label as spoken (`Estimated cost`).
 export const headerLines = (rows: Tile[][]): string[] => rows.map(r => r.map(t => `${t.spoken ?? t.k} ${t.v}`).join(' · '))
 
+// What Details opens under the one-row header: only the figures that row leaves out (input and output tokens,
+// Avg tok/s, and once a subagent ran, Peak subagents and Avg parallelism), lined up as one grid.
+export const detailRows = (t: ReturnType<typeof totals>, avg: number, crew: CrewStats | null): Tile[][] => {
+  const s = tr()
+  return [
+    [
+      { k: s.input, v: fmtTokens(t.input) },
+      { k: s.output, v: fmtTokens(t.output) },
+      { k: s.avgRate, v: fmtRate(avg, false, 1) },
+    ],
+    ...(crew
+      ? [
+          [
+            { k: s.peakSubagents, v: String(crew.peak) },
+            { k: s.avgParallel, v: `${crew.parallel.toFixed(1)}×` },
+          ],
+        ]
+      : []),
+  ]
+}
+export const detailsHeight = (crew: CrewStats | null): number => {
+  const rows = crew ? 2 : 1
+  return rows * HEADER_TILES.height + (rows - 1) * HEADER_ROW_GAP + 4
+}
+export const detailsSvg = (W: number, t: ReturnType<typeof totals>, avg: number, crew: CrewStats | null): string =>
+  svg(W, detailsHeight(crew), tileGrid(W, 0, detailRows(t, avg, crew), HEADER_TILES, HEADER_ROW_GAP))
+
 // The header folded to one row: the crowned crab of the main session, walking while it works, then the figures
 // that matter most at a glance (cost, time, rate, agents at work, runs done). The full grid opens under it on
 // hover or from Details.
@@ -505,8 +532,8 @@ export const costTableSvg = (W: number, groups: readonly CostGroup[], total: num
   const H = costTableHeight(groups)
   const pad = 10
   const size = 12
-  const num = `font-family="${FONT}" font-size="${size}" font-variant-numeric="tabular-nums"`
-  const head = `font-family="${FONT}" font-size="10"`
+  const num = `font-size="${size}" font-variant-numeric="tabular-nums"`
+  const head = `font-size="10"`
   const fmt = opts.fmt ?? ((v: number) => `≈${fmtCost(v)}`)
   const costs = groups.map(g => fmt(g.cost))
   const totalCost = fmt(total)
@@ -542,7 +569,7 @@ export const costTableSvg = (W: number, groups: readonly CostGroup[], total: num
     const share = total > 0 ? g.cost / total : 0
     body += `<line class="ln" x1="${pad}" y1="${y}" x2="${W - pad}" y2="${y}"/>`
     body += `<rect x="${pad}" y="${y + COST_ROW_H / 2 - 5}" width="10" height="10" rx="2" fill="${g.color}"/>`
-    body += `<text class="t" ${startText(nameX, ty)} font-family="${FONT}" font-size="${size}">${xml(fitText(g.label, size, nameW))}</text>`
+    body += `<text class="t" ${startText(nameX, ty)} font-size="${size}">${xml(fitText(g.label, size, nameW))}</text>`
     if (barW >= 24) {
       const by = y + COST_ROW_H / 2 - 3
       body += `<rect class="k" x="${barX.toFixed(1)}" y="${by}" width="${barW.toFixed(1)}" height="6" rx="3"/>`
@@ -556,11 +583,12 @@ export const costTableSvg = (W: number, groups: readonly CostGroup[], total: num
   const y = rowY(groups.length)
   const ty = y + COST_ROW_H / 2 + 4
   body += `<line class="yl" x1="${pad}" y1="${y}" x2="${W - pad}" y2="${y}" opacity=".5"/>`
-  body += `<text class="t" ${startText(nameX, ty)} font-family="${FONT}" font-size="${size}" font-weight="600">${xml(s.costTotal)}</text>`
+  body += `<text class="t" ${startText(nameX, ty)} font-size="${size}" font-weight="600">${xml(s.costTotal)}</text>`
   if (hasRuns) body += `<text class="s" ${endText(xRuns, ty)} ${num}>×${runs}</text>`
   body += `<text class="t" ${endText(xCost, ty)} ${num} font-weight="600">${xml(totalCost)}</text>`
   if (hasPct) body += `<text class="s" ${endText(xPct, ty)} ${num}>${total > 0 ? 100 : 0}%</text>`
-  return svg(W, H, body)
+  // The font is set once for the whole table: the pane's tree has a size bound, and a table row has six texts.
+  return svg(W, H, `<g font-family="${FONT}">${body}</g>`)
 }
 
 // --- the finished subagents' overview: their counts, then the runs that stand out, each drawn as its own row.

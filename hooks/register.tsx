@@ -9,7 +9,7 @@ import type { Snapshot } from './keep.ts'
 import { CLAY, COSTUMES, crab, colorOf } from './crabs.ts'
 import { PROFILES, PROFILE_TAG, ROOT_ID, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, jsonChars, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, roleWord, totals, tr, windowOf, withIdle } from './format.ts'
 import type { Usage } from './format.ts'
-import { CRAB_COL, DESKTOP_MS, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, COMPACT_H, SECTION_H, badgeOf, compactDetails, compactRowSvg, costByRole, costLine, costRows, costTableHeight, costTableSvg, crewStats, ctxBar, headerHeight, headerLines, headerRows, headerStripHeight, headerStripSvg, headerSvg, sectionSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
+import { CRAB_COL, DESKTOP_MS, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, COMPACT_H, SECTION_H, badgeOf, compactDetails, compactRowSvg, costByRole, costLine, costRows, costTableHeight, costTableSvg, crewStats, ctxBar, headerLines, headerRows, detailRows, detailsHeight, detailsSvg, headerStripHeight, headerStripSvg, sectionSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
 import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
 import type { Planned, ProgressInput } from './flow.ts'
 import { USAGE_COLS, axisLabel, usageHeight, usageOf, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure } from './usage.ts'
@@ -1407,29 +1407,38 @@ export const register: Register = (on, options) => {
         () => headerStripSvg(WH, title, tc, rate, isBusyNow, running.length, crewNow, isMainWorking),
       )
       const headStripH = headerStripHeight(title)
-      const headGrid = memo.get(
-        `h${JSON.stringify([WH, '', tc.cost, tc.input, tc.output, fmtRate(rate), fmtRate(avg), isBusyNow ? minute : tc.time, crewNow?.finished, crewNow?.completed, crewNow?.peak, crewNow?.parallel.toFixed(1)])}`,
-        () => headerSvg(WH, '', tc, rate, avg, isBusyNow, crewNow),
-      )
-      const headGridH = headerHeight('', crewNow)
+      const headGrid = memo.get(`hd${JSON.stringify([WH, tc.input, tc.output, fmtRate(avg), crewNow?.peak, crewNow?.parallel.toFixed(1)])}`, () => detailsSvg(WH, tc, avg, crewNow))
+      const headGridH = detailsHeight(crewNow)
+      const detailsAlt = `${s.sessionDetails}: ${headerLines(detailRows(tc, avg, crewNow)).join('; ')}`
       const headerBlock = (
         <Box key="header" flexDirection="column">
           <Svg key="header-strip" source={headStrip} alt={title ? `${title}: ${summary}` : summary} width={WH} height={headStripH} />
-          {p.isHeaderOpen && <Svg key="header-grid" source={headGrid} alt={`${s.sessionDetails}: ${summary}`} width={WH} height={headGridH} />}
+          {p.isHeaderOpen && <Svg key="header-grid" source={headGrid} alt={detailsAlt} width={WH} height={headGridH} />}
         </Box>
       )
-      // The desktop's breakdown: a table in a tile, each role's colour, runs, share and cost, and a total row.
-      const costTableH = costTableHeight(breakdown)
-      const costTable = breakdown.length ? (
+      const toggleDetails = (
+        <Button key="details" label={`${p.isHeaderOpen ? '▾' : '▸'} ${s.details}`} plain onPress={() => update($, panel, prev => ({ ...prev, isHeaderOpen: !prev.isHeaderOpen }))} />
+      )
+      const deskControls = (
+        <Box key="controls" flexDirection="row" flexWrap="wrap" columnGap={3}>
+          {toggleCompact}
+          {toggleDetails}
+        </Box>
+      )
+      // The desktop's deskBreakdown by role, always shown above the main session's row once a subagent ran: a table in a
+      // tile, each role's colour, runs, share bar, estimated cost and per cent, and a total row.
+      const deskBreakdown = list.length ? costByRole(everyone) : []
+      const costTableH = costTableHeight(deskBreakdown)
+      const costTable = deskBreakdown.length ? (
         <Svg
           key="cost-table"
-          source={memo.get(`ct${JSON.stringify([W, breakdown, t.cost])}`, () => costTableSvg(W, breakdown, t.cost))}
-          alt={`${s.costByRole}: ${breakdown.map(g => costLine(g, t.cost)).join('; ')}`}
+          source={memo.get(`ct${JSON.stringify([W, deskBreakdown, t.cost])}`, () => costTableSvg(W, deskBreakdown, t.cost))}
+          alt={`${s.byRole}: ${deskBreakdown.map(g => costLine(g, t.cost)).join('; ')}`}
           width={W}
           height={costTableH}
         />
       ) : null
-      const costTableChars = breakdown.length ? memo.get(`ct${JSON.stringify([W, breakdown, t.cost])}`, () => costTableSvg(W, breakdown, t.cost)).length + 300 * breakdown.length + 400 : 0
+      const costTableChars = deskBreakdown.length ? jsonChars(memo.get(`ct${JSON.stringify([W, deskBreakdown, t.cost])}`, () => costTableSvg(W, deskBreakdown, t.cost))) + 80 * deskBreakdown.length + 300 : 0
       // A section's heading and rule as one drawn line, with a dot per agent in its role's colour.
       const section = (key: string, text: string, colors: readonly string[] = [], width = W) => (
         <Svg key={key} source={memo.get(`sec${JSON.stringify([width, text, colors])}`, () => sectionSvg(width, text, colors))} alt={text} width={width} height={SECTION_H} />
@@ -1571,7 +1580,7 @@ export const register: Register = (on, options) => {
         return (
           <Box flexDirection="column">
             {headerBlock}
-            {controls}
+            {deskControls}
             {costTable}
             {strip}
             {pager('strip-pages', page, starts.length, from, shown, icons.length)}
@@ -1581,7 +1590,7 @@ export const register: Register = (on, options) => {
       // Rows are drawn in order (running, then finished newest first) while the tree budget lasts, keeping
       // room for up to LITE_KEPT later agents as one-line rows; past that budget the rest are one-line rows,
       // and past even those, counted on one line. Planned tasks take what is left. Section counts stay whole.
-      let room = TREE_CHARS - jsonChars(headStrip) - (p.isHeaderOpen ? jsonChars(headGrid) : 0) - 3000 - costTableChars - (main ? rowCost(main, false) : 0)
+      let room = TREE_CHARS - jsonChars(headStrip) - (p.isHeaderOpen ? jsonChars(headGrid) : 0) - 3000 - (main ? rowCost(main, false) : 0)
       // The chart takes at most a third of what is left: past that its columns are halved, coarser but whole, and
       // only one that still will not fit at a dozen columns is left out, with its controls.
       let usage = showChart && finished.length > 0 ? usageOf(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined, usageMetric) : null
@@ -1595,15 +1604,6 @@ export const register: Register = (on, options) => {
       // A graph that would take more than a third of what is left is not drawn: the rows come first.
       const hasGraph = graph.length > 0 && graph.length <= room / 3
       if (hasGraph) room -= jsonChars(graph) + USAGE_CONTROLS_COST
-      // Under the chart, its roles as a table in the chart's colours: runs, and estimated cost (or tokens, when the
-      // chart stacks tokens) in the window, with a bar of each role's share. It stands in for the chart's legend.
-      const tableMetric: UsageMetric = usageMetric === 'tokens' ? 'tokens' : 'cost'
-      const tableChart = hasGraph && usage ? (usage.metric === tableMetric ? usage : usageOf(usageRuns, usageAt, usageMode, usageBack, usage.cols, tableMetric)) : null
-      const roleGroups = (tableChart?.types ?? []).map(t => ({ label: roleWord(t.role), n: t.runs, cost: t.total, color: t.color })).sort((x, y) => y.cost - x.cost || x.label.localeCompare(y.label))
-      const roleTotal = roleGroups.reduce((n, g) => n + g.cost, 0)
-      const roleOpts = tableMetric === 'tokens' ? { valueLabel: s.tokensMetric, fmt: fmtTokens } : {}
-      const roleTable = roleGroups.length ? memo.get(`rt${JSON.stringify([W, roleGroups, tableMetric])}`, () => costTableSvg(W, roleGroups, roleTotal, roleOpts)) : ''
-      if (roleTable) room -= jsonChars(roleTable) + 400
       // The finished runs drawn as rows are the ones that stand out (or the one run there is); the rest are a strip.
       const listed = [...running, ...standouts]
       // The runs not drawn as rows keep a floor of the room, whatever the rows above them take: enough for the
@@ -1635,6 +1635,9 @@ export const register: Register = (on, options) => {
         room -= cost
         shownPlanned.push(pl)
       }
+      // The breakdown by role takes what the rows leave: on a pane at its size bound, the rows come first.
+      const hasTable = costTableChars > 0 && costTableChars <= room
+      if (hasTable) room -= costTableChars
       // The runs not drawn as rows: a strip of crabs, or listed, one-line rows each opening its thread, in place
       // of the strip. Either pages past what the room left holds, so every run is on one page.
       room += floor
@@ -1683,19 +1686,10 @@ export const register: Register = (on, options) => {
         1 + (hasGraph ? 2 : 0) + (isEmpty ? 1 : 0) + (hidden > 0 ? 1 : 0) + (usageNote && hasGraph ? 1 : 0) + (rest.length && showStrip ? 1 : 0) + (restPager ? 1 : 0) + stripList.length + lite.size
       const spacerH = Math.ceil((textRows * 8 + 48) / 4) * 4
       lastDrawn = { gridH: spacerH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
-      const toggleDetails = (
-        <Button key="details" label={`${p.isHeaderOpen ? '▾' : '▸'} ${s.details}`} plain onPress={() => update($, panel, prev => ({ ...prev, isHeaderOpen: !prev.isHeaderOpen }))} />
-      )
-      const deskControls = (
-        <Box key="controls" flexDirection="row" flexWrap="wrap" columnGap={3}>
-          {toggleCompact}
-          {toggleDetails}
-          {!hasGraph && toggleCost}
-        </Box>
-      )
       const runningColors = running.map(a => colorOf(roleOf(a)))
       const finishedCount = finished.reduce((n, a) => n + (a.folded ?? 1), 0)
       const working = [
+        hasTable && costTable,
         main && drawn(main, `${main.description}: ${modelName(main.model)}, ${main.status === 'running' ? s.isRunning : s.isIdle}`),
         isEmpty && (
           <Text key="empty" dimColor>
@@ -1726,15 +1720,6 @@ export const register: Register = (on, options) => {
             height={usageHeight}
           />
         ),
-        roleTable && (
-          <Svg
-            key="role-table"
-            source={roleTable}
-            alt={`${s.byRole}: ${roleGroups.map(g => `${g.label} ×${g.n} ${tableMetric === 'tokens' ? fmtTokens(g.cost) : `≈${fmtCost(g.cost)}`}`).join('; ')}`}
-            width={W}
-            height={costTableHeight(roleGroups)}
-          />
-        ),
         hasGraph && usageNote,
         ...(overview?.rows.map(a => row(a, s.isFinished)) ?? []),
         ...shownHighlights.map(hl => row(hl.a, s.isFinished)),
@@ -1756,7 +1741,6 @@ export const register: Register = (on, options) => {
         <Box flexDirection="column">
           {headerBlock}
           {deskControls}
-          {costTable}
           {isWide ? (
             <Box key="columns" flexDirection="row" columnGap={COLUMN_GAP} alignItems="flex-start">
               <Box key="col-left" flexDirection="column" width={cells}>

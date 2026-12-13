@@ -74,12 +74,15 @@ test('extras: the cost breakdown lists each role, costliest first', async ($, on
   // Aligned columns: the role, its runs, its cost, a bar of its share and the share in per cent.
   expect(await ui.find({ type: 'Text', text: /general-purpose {2}×1 {2}≈\$10\.00 {2}█{10} {2}100%/ })).toBeDefined()
   await ui.unmount()
-  // On the desktop, a table in a tile: a header row, a row per role with its colour and share bar, and a total.
+  // On the desktop, a table in a tile above the main session's row, shown without a toggle: a header row, a row per
+  // role with its colour and share bar, and a total.
   const desk = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
-  // The panel's state is shared: the breakdown pressed open above is open here too.
-  const table = (await desk.findAll({ type: 'Svg' })).find(el => el.props.key === 'cost-table' || String(el.props.alt).startsWith('Cost by role'))
-  expect(String(table?.props.alt)).toMatch(/^Cost by role: general-purpose ×1 {2}≈\$10\.00 {2}100%/)
-  const src = String(table?.props.source)
+  expect(await desk.find({ type: 'Button', key: 'cost' })).toBeUndefined()
+  const svgs = await desk.findAll({ type: 'Svg' })
+  const at = svgs.findIndex(el => String(el.props.alt).startsWith('By role: '))
+  expect(String(svgs[at]?.props.alt)).toMatch(/^By role: general-purpose ×1 {2}≈\$10\.00 {2}100%/)
+  expect(String(svgs[at + 1]?.props.alt)).toBe('root crab')
+  const src = String(svgs[at]?.props.source)
   for (const word of ['>Role<', '>Runs<', '>Est. cost<', '>Total<', '>≈$10.00<', '>100%<']) expect(src).toContain(word)
   await desk.unmount()
 })
@@ -205,21 +208,24 @@ test('extras: the cost reads as an estimate: the tile says Cost (est.), the alt 
   await ui.unmount()
 })
 
-test('extras: the header tiles line up in columns from row to row', async ($, on) => {
+test('extras: Details opens only the figures the header row leaves out, its tiles lined up in columns', async ($, on) => {
   const clock = await session($, on)
   await sub($, 2_000_000)
   await clock.advance(90_000)
   await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
-  // The header is one row of key figures; Details opens the full grid under it.
+  // The header is one row of key figures; Details opens the rest under it.
   expect((await ui.findAll({ type: 'Svg' })).some(el => String(el.props.alt).startsWith('Session details'))).toBe(false)
   await ui.press({ key: 'details' })
-  const header = String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Session details: Estimated cost '))?.props.source)
+  const el = (await ui.findAll({ type: 'Svg' })).find(e => String(e.props.alt).startsWith('Session details: '))
+  expect(String(el?.props.alt)).toMatch(/^Session details: Input \S+ · Output \S+ · Avg tok\/s \S+; Peak subagents 1 · Avg parallelism \S+×$/)
+  const header = String(el?.props.source)
+  // Nothing the header row shows is repeated: no cost, time, Tokens/s or Completed.
+  for (const label of ['>Cost (est.)<', '>Time<', '>Tokens/s<', '>Completed<']) expect(header).not.toContain(label)
   const tiles = [...header.matchAll(/<rect class="tile" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/g)].map(m => ({ x: m[1], y: Number(m[2]), w: m[3] }))
   const rows = [...new Set(tiles.map(t => t.y))].map(y => tiles.filter(t => t.y === y).map(t => `${t.x}+${t.w}`))
-  expect(rows).toHaveLength(3)
-  expect(rows[1]).toEqual(rows[0])
-  expect(rows[2]).toEqual(rows[0])
+  expect(rows).toHaveLength(2)
+  expect(rows[1]).toEqual(rows[0]!.slice(0, 2))
   await ui.unmount()
 })
 
@@ -400,8 +406,6 @@ test('extras: the usage chart stacks agents, estimated cost or tokens, labelled 
   // The run's 90 s sit in one 15-minute column, so it holds the whole of its cost.
   expect(String((await chart())?.props.alt)).toBe('Subagent usage, Day, Cost: 1 agents, max ≈$10.00, each run spread evenly over its time')
   expect(String((await chart())?.props.source)).toMatch(/>≈\$\d+\.\d\d</)
-  // The roles under the chart, as a table in its colours.
-  expect(String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('By role'))?.props.alt)).toBe('By role: generalist ×1 ≈$10.00')
   await ui.press({ key: 'usage-metric-tokens' })
   expect(String((await chart())?.props.alt)).toMatch(/^Subagent usage, Day, Tokens: 1 agents, max 2\.00M, each run spread evenly over its time$/)
   await ui.unmount()
