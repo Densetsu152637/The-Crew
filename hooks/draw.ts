@@ -277,11 +277,39 @@ export const headerHeight = (title: string, crew: CrewStats | null): number => {
 // The header's tiles as words, for its alt: one line per row, each label as spoken (`Estimated cost`).
 export const headerLines = (rows: Tile[][]): string[] => rows.map(r => r.map(t => `${t.spoken ?? t.k} ${t.v}`).join(' · '))
 
+// The header folded to one row: the crowned crab of the main session, walking while it works, then the figures
+// that matter most at a glance (cost, time, rate, agents at work, runs done). The full grid opens under it on
+// hover or from Details.
+export const STRIP_TILES: TileLayout = { sizes: [[14, 10], [13, 10], [11, 9], [9, 8]], height: 38, labelY: 14, figureY: 31 }
+export const HEADER_CRAB = 42
+export const headerStripTiles = (t: ReturnType<typeof totals>, rate: number, ticks: boolean, running: number, crew: CrewStats | null): Tile[] => {
+  const s = tr()
+  return [
+    { k: s.cost, spoken: s.estimatedCost, v: '≈' + fmtCost(t.cost) },
+    { k: s.time, v: fmtTime(t.time), ...(ticks ? { clockMs: t.time } : {}) },
+    { k: s.rate, v: fmtRate(rate, false) },
+    { k: s.agentsTile, v: running ? `${running} ${s.runningShort}` : s.idleShort, ...(running ? { color: '#3B9C5F' } : {}) },
+    ...(crew ? [{ k: s.doneTile, v: `${crew.completed}/${crew.finished}`, ...(crew.completed < crew.finished ? { note: `${crew.finished - crew.completed}✕`, noteColor: '#D0453F' } : {}) }] : []),
+  ]
+}
+export const headerStripHeight = (title: string): number => (title ? 26 : 0) + STRIP_TILES.height + 4
+export const headerStripSvg = (W: number, title: string, t: ReturnType<typeof totals>, rate: number, isTicking: boolean, running: number, crew: CrewStats | null, isMainWorking: boolean): string => {
+  const top = title ? 26 : 0
+  const tiles = headerStripTiles(t, rate, isTicking && t.time < CLOCK_MAX, running, crew)
+  return svg(
+    W,
+    headerStripHeight(title),
+    `${title ? `<text class="t" ${startText(0, 15)} font-family="${FONT}" font-size="14" font-weight="600">${xml(fitText(title, 14, W))}</text>` : ''}
+<rect class="tile" x="0" y="${top}" width="${HEADER_CRAB - 4}" height="${STRIP_TILES.height}" rx="8"/>${rowCrab(3, top + 3, 'root', false, isMainWorking)}
+<g transform="translate(${HEADER_CRAB},0)">${tileGrid(W - HEADER_CRAB, top, [tiles], STRIP_TILES, 0)}</g>`,
+  )
+}
+
 // `titled: false` leaves the title out, for a row whose title is drawn as a pressable over it.
 // A row is three images side by side, in flow: the crab, the text, the status mark. Only the text
 // changes every second (the elapsed time); the other two depend on the row's costume and state alone,
 // so their markup holds while it runs and their CSS animations are not started over.
-export const CRAB_COL = 40
+export const CRAB_COL = 44
 export const MARK_COL = 22
 export const rowTextW = (W: number): number => W - CRAB_COL - MARK_COL
 
@@ -340,11 +368,96 @@ ${statsSvg}
 
 export const rowLine = (w: number): string => `<line class="ln" x1="0" y1="65.5" x2="${w}" y2="65.5"/>`
 
+// A running row carries a bar in its role's colour at its left edge, so live work stands out from the rest.
 export const agentCrabSvg = (a: AgentRun): string =>
-  svg(CRAB_COL, 66, `${rowCrab(0, 14, costumeOf(a), false, a.status === 'running')}${rowLine(CRAB_COL)}`)
+  svg(
+    CRAB_COL,
+    66,
+    `${a.status === 'running' ? `<rect x="0" y="6" width="3" height="54" rx="1.5" fill="${colorOf(roleOf(a))}"/>` : ''}${rowCrab(5, 14, costumeOf(a), false, a.status === 'running')}${rowLine(CRAB_COL)}`,
+  )
 
 export const agentMarkSvg = (a: AgentRun): string =>
   svg(MARK_COL, 66, `${statusMark(MARK_COL - 8, 16, a.status, colorOf(roleOf(a)))}${rowLine(MARK_COL)}`)
+
+// A finished run as one short line: a small crab, its title, any badges it earned (Longest, Costliest...), its
+// estimated cost and time, and its status mark. The rest of its stats open under it on hover.
+export const COMPACT_H = 34
+export const COMPACT_CRAB = 30
+export const BADGE_H = 16
+// Each badge in a colour of its own, whatever the run's role: time blue, cost amber, context violet, failure red.
+export const BADGE_COLORS: Record<string, string> = { Longest: '#3A7BD5', Costliest: '#C98A12', 'Most context': '#8E5CC4', 'Latest failure': '#D0453F' }
+export const badgeWidth = (label: string): number => Math.ceil(textWidth(label, 10)) + 12
+export const badge = (x: number, y: number, label: string, color: string): string =>
+  `<rect x="${x}" y="${y}" width="${badgeWidth(label)}" height="${BADGE_H}" rx="8" fill="${color}" fill-opacity=".16"/><text ${startText(x + 6, y + 11.5)} font-family="${FONT}" font-size="10" font-weight="600" fill="${color}">${xml(label)}</text>`
+export const compactRowSvg = (W: number, a: AgentRun, at: number, badges: readonly string[] = [], titled = true): string => {
+  const color = colorOf(roleOf(a))
+  const y = COMPACT_H / 2
+  const right = W - MARK_COL
+  const statsX = right - 4
+  const textX = COMPACT_CRAB + 4
+  // The stats keep to the row: on a narrow pane the time goes, then the cost.
+  const room = statsX - textX
+  const stats = [`≈${fmtCost(a.costUsd)}  ${fmtTime(elapsed(a, at))}`, `≈${fmtCost(a.costUsd)}`, ''].find(t => textWidth(t, 11) <= room * 0.6) ?? ''
+  const statsW = textWidth(stats, 11)
+  // Badges sit left of the stats while the title keeps at least a third of the row; past that they drop, last first.
+  // The badges that fit, first first; they are laid from the stats leftward, so the first ends up leftmost.
+  const room0 = statsX - statsW - 10 - (textX + (W - textX) / 3)
+  const kept: string[] = []
+  let used = 0
+  for (const b of badges) {
+    if (used + badgeWidth(b) > room0) break
+    used += badgeWidth(b) + 4
+    kept.push(b)
+  }
+  let bx = statsX - statsW - 10
+  const pills: string[] = []
+  for (const b of [...kept].reverse()) {
+    bx -= badgeWidth(b)
+    pills.push(badge(bx, y - BADGE_H / 2, b, BADGE_COLORS[b] ?? color))
+    bx -= 4
+  }
+  const titleW = Math.max(0, bx - textX - 6)
+  return svg(
+    W,
+    COMPACT_H,
+    `${crab(3, 5, costumeOf(a), false, false, (COMPACT_CRAB - 6) / CRAB_BOX)}
+${titled ? `<text class="t" ${startText(textX, y + 4.5)} font-family="${FONT}" font-size="13" font-weight="600">${xml(fitText(a.description || a.type, 13, titleW))}</text>` : ''}
+${pills.join('')}
+${stats ? `<text class="s" ${endText(statsX, y + 4)} font-family="${FONT}" font-size="11" font-variant-numeric="tabular-nums">${xml(stats)}</text>` : ''}
+${statusMark(W - 8, y, a.status, color)}
+<line class="ln" x1="0" y1="${COMPACT_H - 0.5}" x2="${W}" y2="${COMPACT_H - 0.5}"/>`,
+  )
+}
+
+// A finished run's details, as its hover line reads them: role, model, context, tokens, rate, steps or why it failed.
+export const compactDetails = (a: AgentRun, at: number): string => {
+  const s = tr()
+  const parts = [roleLabel(a), runModel(a), `${s.ctx} ${ctxOf(a)}%`, fmtTokens(a.contextTokens), fmtRate(rateOf(a, at))]
+  if (a.stepTotal) parts.push(`${a.stepDone ?? 0}/${a.stepTotal}${a.stepNote ? ' ' + a.stepNote : ''}`)
+  if (a.status === 'failed' && a.failReason) parts.push(a.failReason)
+  return parts.join(' · ')
+}
+
+// A section's heading and its rule as one line: "RUNNING · 3", a dot per agent in its role's colour, then the rule.
+export const SECTION_H = 24
+export const sectionSvg = (W: number, label: string, colors: readonly string[] = []): string => {
+  const y = 15
+  const lw = textWidth(label, 10) * 1.12 + 1
+  const dots = colors.slice(0, Math.max(0, Math.floor((W - lw - 40) / 9)))
+  const dotsSvg = dots.map((c, i) => `<circle cx="${(lw + 10 + i * 9).toFixed(1)}" cy="${y - 3.5}" r="3" fill="${c}"/>`).join('')
+  const lineX = lw + 10 + dots.length * 9 + (dots.length ? 4 : 0)
+  return svg(
+    W,
+    SECTION_H,
+    `<text class="s" ${startText(0, y)} font-family="${FONT}" font-size="10" font-weight="600" letter-spacing=".8">${xml(label.toUpperCase())}</text>${dotsSvg}<line class="ln" x1="${lineX.toFixed(1)}" y1="${y - 3.5}" x2="${W}" y2="${y - 3.5}"/>`,
+  )
+}
+
+// The short words a standout run's badges read, by its highlight's label.
+export const badgeOf = (label: string): string => {
+  const s = tr()
+  return label === s.longestAgent ? s.badgeLongest : label === s.costliestAgent ? s.badgeCostliest : label === s.fullestAgent ? s.badgeFullest : label === s.latestFailure ? s.badgeFailure : label
+}
 
 // Each role's runs and cost, costliest first: the main session as root, a subagent by the word under its title,
 // each in its role's colour.
@@ -387,34 +500,42 @@ export const costRows = (groups: readonly CostGroup[], total: number, barW = 10)
 // the figures right-aligned in columns; a total row closes it.
 export const COST_ROW_H = 22
 export const costTableHeight = (groups: readonly CostGroup[]): number => (groups.length ? (groups.length + 2) * COST_ROW_H + 8 : 0)
-export const costTableSvg = (W: number, groups: readonly CostGroup[], total: number): string => {
+export type TableOpts = { valueLabel?: string; fmt?: (v: number) => string }
+export const costTableSvg = (W: number, groups: readonly CostGroup[], total: number, opts: TableOpts = {}): string => {
   const H = costTableHeight(groups)
   const pad = 10
   const size = 12
   const num = `font-family="${FONT}" font-size="${size}" font-variant-numeric="tabular-nums"`
   const head = `font-family="${FONT}" font-size="10"`
-  const costs = groups.map(g => `≈${fmtCost(g.cost)}`)
-  const totalCost = `≈${fmtCost(total)}`
+  const fmt = opts.fmt ?? ((v: number) => `≈${fmtCost(v)}`)
+  const costs = groups.map(g => fmt(g.cost))
+  const totalCost = fmt(total)
   const runs = groups.reduce((n, g) => n + g.n, 0)
   const s = tr()
+  const valueLabel = opts.valueLabel ?? s.costAmount
   // Columns from the right: share (%), cost, runs; the bar takes what the name leaves between them.
   const pctW = textWidth('100%', size)
-  const costW = Math.max(textWidth(s.costAmount, 10), ...[...costs, totalCost].map(c => textWidth(c, size)))
+  const costW = Math.max(textWidth(valueLabel, 10), ...[...costs, totalCost].map(c => textWidth(c, size)))
   const runsW = Math.max(textWidth(s.costRuns, 10), ...groups.map(g => textWidth(`×${g.n}`, size)), textWidth(`×${runs}`, size))
-  const xPct = W - pad
-  const xCost = Math.round(xPct - pctW - 14)
-  const xRuns = Math.round(xCost - costW - 14)
   const nameX = pad + 16
-  const nameW = Math.round(Math.min(Math.max(0, ...groups.map(g => textWidth(g.label, size))), Math.max(40, (W - 2 * pad) * 0.32)))
+  // On a narrow pane the share in per cent goes first, then the runs, so the name keeps at least 40 px.
+  const hasPct = W - pad - pctW - 14 - costW - 14 - runsW - 14 >= nameX + 40
+  const xPct = W - pad
+  const xCost = Math.round(hasPct ? xPct - pctW - 14 : W - pad)
+  const hasRuns = xCost - costW - 14 - runsW >= nameX + 40
+  const xRuns = Math.round(xCost - costW - 14)
+  const nameEnd = (hasRuns ? xRuns - runsW : xCost - costW) - 12
+  const nameW = Math.round(Math.max(0, Math.min(Math.max(0, ...groups.map(g => textWidth(g.label, size))), Math.max(40, (W - 2 * pad) * 0.32), nameEnd - nameX)))
   const barX = nameX + nameW + 12
-  const barW = Math.max(0, xRuns - runsW - 14 - barX)
+  const barW = Math.max(0, (hasRuns ? xRuns - runsW : xCost - costW) - 14 - barX)
   const rowY = (i: number) => 4 + (i + 1) * COST_ROW_H
   let body = `<rect class="tile" x="0" y="0" width="${W}" height="${H}" rx="4"/>`
   // The header row: the columns' names, dim.
   const hy = 4 + COST_ROW_H / 2 + 4
   body += `<text class="m" ${startText(nameX, hy)} ${head}>${xml(s.costRole)}</text>`
   if (barW >= 24) body += `<text class="m" ${startText(barX, hy)} ${head}>${xml(s.costShare)}</text>`
-  body += `<text class="m" ${endText(xRuns, hy)} ${head}>${xml(s.costRuns)}</text><text class="m" ${endText(xCost, hy)} ${head}>${xml(s.costAmount)}</text><text class="m" ${endText(xPct, hy)} ${head}>%</text>`
+  if (hasRuns) body += `<text class="m" ${endText(xRuns, hy)} ${head}>${xml(s.costRuns)}</text>`
+  body += `<text class="m" ${endText(xCost, hy)} ${head}>${xml(valueLabel)}</text>${hasPct ? `<text class="m" ${endText(xPct, hy)} ${head}>%</text>` : ''}`
   groups.forEach((g, i) => {
     const y = rowY(i)
     const ty = y + COST_ROW_H / 2 + 4
@@ -427,18 +548,18 @@ export const costTableSvg = (W: number, groups: readonly CostGroup[], total: num
       body += `<rect class="k" x="${barX.toFixed(1)}" y="${by}" width="${barW.toFixed(1)}" height="6" rx="3"/>`
       if (share > 0) body += `<rect x="${barX.toFixed(1)}" y="${by}" width="${Math.max(3, barW * share).toFixed(1)}" height="6" rx="3" fill="${g.color}"/>`
     }
-    body += `<text class="s" ${endText(xRuns, ty)} ${num}>×${g.n}</text>`
+    if (hasRuns) body += `<text class="s" ${endText(xRuns, ty)} ${num}>×${g.n}</text>`
     body += `<text class="t" ${endText(xCost, ty)} ${num}>${xml(costs[i]!)}</text>`
-    body += `<text class="s" ${endText(xPct, ty)} ${num}>${shareOf(g.cost, total)}%</text>`
+    if (hasPct) body += `<text class="s" ${endText(xPct, ty)} ${num}>${shareOf(g.cost, total)}%</text>`
   })
   // The total row, over a firmer rule.
   const y = rowY(groups.length)
   const ty = y + COST_ROW_H / 2 + 4
   body += `<line class="yl" x1="${pad}" y1="${y}" x2="${W - pad}" y2="${y}" opacity=".5"/>`
   body += `<text class="t" ${startText(nameX, ty)} font-family="${FONT}" font-size="${size}" font-weight="600">${xml(s.costTotal)}</text>`
-  body += `<text class="s" ${endText(xRuns, ty)} ${num}>×${runs}</text>`
+  if (hasRuns) body += `<text class="s" ${endText(xRuns, ty)} ${num}>×${runs}</text>`
   body += `<text class="t" ${endText(xCost, ty)} ${num} font-weight="600">${xml(totalCost)}</text>`
-  body += `<text class="s" ${endText(xPct, ty)} ${num}>${total > 0 ? 100 : 0}%</text>`
+  if (hasPct) body += `<text class="s" ${endText(xPct, ty)} ${num}>${total > 0 ? 100 : 0}%</text>`
   return svg(W, H, body)
 }
 

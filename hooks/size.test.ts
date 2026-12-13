@@ -165,3 +165,23 @@ for (const columns of [20, 30, 40, 60]) {
     await ui.unmount()
   })
 }
+
+// A wide pane lays running and finished agents side by side; a finished run is one short row; a spacer ends the
+// pane so the engine's row count reaches the true end of what the desktop draws.
+test('layout: a wide pane draws two columns, finished runs as short rows, and ends on a spacer', async ($, on) => {
+  await session($, on)
+  // One finished run, with none to compare it to, is drawn as its own row.
+  await crowd($, 4, 1)
+  for (const columns of [60, 140]) {
+    const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: { ...pane, bodyColumns: columns } })
+    await showEach(ui)
+    expect(Boolean(await ui.find({ type: 'Box', key: 'columns' }))).toBe(columns >= 112)
+    const svgs = await ui.findAll({ type: 'Svg' })
+    expect(svgs.every(el => Number(el.props.width) <= columns * 8 - 28)).toBe(true)
+    const short = svgs.filter(el => /, finished$/.test(String(el.props.alt).replace(/^.* — /, '')))
+    expect(short.length).toBeGreaterThan(0)
+    for (const el of short) expect(Number(el.props.height)).toBe(34)
+    expect(String(svgs.at(-1)?.props.alt)).toBe('end of the agents')
+    await ui.unmount()
+  }
+})

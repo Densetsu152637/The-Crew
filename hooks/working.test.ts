@@ -73,7 +73,7 @@ const engine = async ($: Engine, on: On, initial: Listed[] = []) => {
 const panel = async ($: Engine) => {
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
   await showEach(ui)
-  const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
+  const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt).replace(/^.* — /, ''))
   const drawn = alts
     .filter(alt => /, (running|finished)$/.test(alt) && !alt.startsWith('Main session:'))
     .map(alt => `${alt.slice(0, alt.indexOf(': '))}: ${alt.slice(alt.lastIndexOf(', ') + 2)}`)
@@ -82,7 +82,7 @@ const panel = async ($: Engine) => {
   const running = drawn.filter(r => r.endsWith(': running'))
   // Rows under Running keep their order; finished ones, as highlights or in the strip, are listed by title.
   const rows = [...running, ...[...drawn.filter(r => !r.endsWith(': running')), ...strip].sort()]
-  const heading = (await ui.findAll({ text: /^Running · \d+$/ })).map(el => /Running · (\d+)/.exec(JSON.stringify(el))?.[1])[0]
+  const heading = alts.map(alt => /^Running · (\d+)$/.exec(alt)?.[1]).find(Boolean)
   await ui.unmount()
   return { rows, running: Number(heading ?? 0) }
 }

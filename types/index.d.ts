@@ -67,6 +67,8 @@ export type Panel = {
   viewing?: string
   /** The cost-by-role breakdown under the header is open; not kept with a session's copy. */
   isCostOpen?: boolean
+  /** The desktop header's full grid of figures is pinned open under its one-row strip. */
+  isHeaderOpen?: boolean
   /** The usage chart's window: the last day (the default), the last week, or the whole session. */
   usage?: 'day' | 'week' | 'total'
   /** How many windows back the usage chart is paged; 0 ends at now. */

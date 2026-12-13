@@ -111,3 +111,19 @@ test('view: a long thread keeps its newest messages within one drawing', async (
   expect(texts.at(-1)?.startsWith('59: ')).toBe(true)
   expect(texts.some(t => t.startsWith('0: '))).toBe(false)
 })
+
+test("view: pressing a run's name opens its transcript in the app's own view, where the app shows it", async ($, on) => {
+  const asked: unknown[] = []
+  on('ui.view', (_$, e) => {
+    asked.push(e)
+    return { value: {} } as never
+  })
+  await session($, on)
+  const ui = await mount($, 'desktop')
+  await ui.press({ key: 'view-a1' })
+  // The app's transcript shows it: the pane keeps the agents and draws no thread of its own.
+  expect(asked).toEqual([{ agentId: 'a1' }])
+  expect(await ui.findAll({ type: 'Markdown' })).toHaveLength(0)
+  expect(await ui.find({ type: 'Button', key: 'back' })).toBeUndefined()
+  await ui.unmount()
+})

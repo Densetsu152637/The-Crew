@@ -52,7 +52,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect((await bar.find({ key: 'crew-agents' }))?.props.label).toBe('×200')
 
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'crew-agents', props: pane })
-    expect(await ui.find({ text: /Planned · 200/ })).toBeDefined()
+    // The terminal heads the section with text, the desktop with a drawn heading whose alt says it.
+    const headed = (await ui.find({ text: /Planned · 200/ })) ?? (await ui.findAll({ type: 'Svg' })).find(el => /Planned · 200/.test(String(el.props.alt)))
+    expect(headed).toBeDefined()
     const drawn = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.source)).join('')
     expect(drawn).not.toContain('native code')
     expect(drawn).not.toContain('[object')

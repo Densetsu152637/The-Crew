@@ -9,10 +9,10 @@ import type { Snapshot } from './keep.ts'
 import { CLAY, COSTUMES, crab, colorOf } from './crabs.ts'
 import { PROFILES, PROFILE_TAG, ROOT_ID, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, jsonChars, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, roleWord, totals, tr, windowOf, withIdle } from './format.ts'
 import type { Usage } from './format.ts'
-import { CRAB_COL, DESKTOP_MS, LINE_H, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, costByRole, costLine, costRows, costTableHeight, costTableSvg, crewStats, ctxBar, headerHeight, headerLines, headerRows, headerSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
+import { CRAB_COL, DESKTOP_MS, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, COMPACT_H, SECTION_H, badgeOf, compactDetails, compactRowSvg, costByRole, costLine, costRows, costTableHeight, costTableSvg, crewStats, ctxBar, headerHeight, headerLines, headerRows, headerStripHeight, headerStripSvg, headerSvg, sectionSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
 import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
 import type { Planned, ProgressInput } from './flow.ts'
-import { USAGE_COLS, axisLabel, legendLines, usageHeight, usageOf, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure } from './usage.ts'
+import { USAGE_COLS, axisLabel, usageHeight, usageOf, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure } from './usage.ts'
 import type { UsageChart, UsageWindow, UsageMetric } from './usage.ts'
 import { stripAlt, stripIcon, stripPages, stripRoom, stripSvg } from './strip.ts'
 
@@ -38,7 +38,9 @@ const STEP_TOOL = 'mcp__the-crew__step'
 const COMMAND = 'crew'
 const PANE = 'crew-agents'
 // The usage chart's controls: its window and paging, its metric, its scope, a row each.
-const USAGE_CONTROL_ROWS = 3
+// From this many columns the desktop pane lays its agents in two columns, COLUMN_GAP cells apart.
+const WIDE_COLUMNS = 112
+const COLUMN_GAP = 2
 // What those controls add to the tree, at most.
 const USAGE_CONTROLS_COST = 1500
 // What a strip's page controls add to the tree, at most: kept out of the room the page itself takes.
@@ -304,7 +306,18 @@ const forget = (agentId: string): void => {
   abortedAgents.delete(agentId)
 }
 
+// Pressing a run's name puts its transcript in the app's main view, as picking it from the tasks list does. Only
+// where the app will not (no transcript for it in the tasks list, a surface that draws none) is the thread drawn
+// in the pane in place of the agents.
 async function openThread($: EngineInterface, id: string, agentId: string, refresh: () => void): Promise<void> {
+  if (agentId) {
+    try {
+      const shown = await $.ui.view({ agentId })
+      if (!shown.deny) return
+    } catch {
+      // A host without the view: draw the thread in the pane.
+    }
+  }
   viewingAgent = agentId
   refresh()
   await update($, panel, prev => ({ ...prev, viewing: id }))
@@ -1285,7 +1298,7 @@ export const register: Register = (on, options) => {
     const hasEarlier = usageMode !== 'total' && usageAt - (usageBack + 1) * USAGE_COLS[usageMode][0] > firstStart
     const usageControls =
       showChart && finished.length > 0 ? (
-        <Box key="usage-controls" flexDirection="column">
+        <Box key="usage-controls" flexDirection="row" flexWrap="wrap" columnGap={4}>
           <Box key="usage-window" flexDirection="row" gap={2}>
             {(['day', 'week', 'total'] as const).map(m => (
               <Button
@@ -1377,16 +1390,34 @@ export const register: Register = (on, options) => {
 
     if (e.surface === 'desktop' && 'Svg' in ui) {
       const { Svg, Markdown } = ui
-      const W = Math.min(900, Math.max(120, (e.props.bodyColumns || 40) * 8 - 8 - PANE_GUTTER))
+      // A wide pane (WIDE_COLUMNS or more) lays the agents in two columns: running and planned at the left, the
+      // finished section at the right, each column W wide; the header spans both (WF).
+      const WF = Math.min(1800, Math.max(120, (e.props.bodyColumns || 40) * 8 - 8 - PANE_GUTTER))
+      const isWide = (e.props.bodyColumns || 40) >= WIDE_COLUMNS
+      const W = isWide ? Math.min(860, Math.floor((WF - COLUMN_GAP * 8) / 2)) : Math.min(900, WF)
+      const WH = isWide ? 2 * W + COLUMN_GAP * 8 : W
       const tc = isBusyNow ? totals(everyone, clockAt) : t
       const rate = sessionRate(everyone, clockAt)
       const avg = averageRate(tc)
       const crewNow = isBusyNow ? crewStats(list, clockAt) : crew
-      const header = memo.get(
-        `h${JSON.stringify([W, title, tc.cost, tc.input, tc.output, fmtRate(rate), fmtRate(avg), isBusyNow ? minute : tc.time, crewNow?.finished, crewNow?.completed, crewNow?.peak, crewNow?.parallel.toFixed(1)])}`,
-        () => headerSvg(W, title, tc, rate, avg, isBusyNow, crewNow),
+      // The header folds to one row: the crowned crab and the key figures. Details opens the full grid under it.
+      const isMainWorking = main?.status === 'running'
+      const headStrip = memo.get(
+        `hs${JSON.stringify([WH, title, tc.cost, fmtRate(rate), isBusyNow ? minute : tc.time, running.length, crewNow?.finished, crewNow?.completed, isMainWorking])}`,
+        () => headerStripSvg(WH, title, tc, rate, isBusyNow, running.length, crewNow, isMainWorking),
       )
-      const headerH = headerHeight(title, crewNow)
+      const headStripH = headerStripHeight(title)
+      const headGrid = memo.get(
+        `h${JSON.stringify([WH, '', tc.cost, tc.input, tc.output, fmtRate(rate), fmtRate(avg), isBusyNow ? minute : tc.time, crewNow?.finished, crewNow?.completed, crewNow?.peak, crewNow?.parallel.toFixed(1)])}`,
+        () => headerSvg(WH, '', tc, rate, avg, isBusyNow, crewNow),
+      )
+      const headGridH = headerHeight('', crewNow)
+      const headerBlock = (
+        <Box key="header" flexDirection="column">
+          <Svg key="header-strip" source={headStrip} alt={title ? `${title}: ${summary}` : summary} width={WH} height={headStripH} />
+          {p.isHeaderOpen && <Svg key="header-grid" source={headGrid} alt={`${s.sessionDetails}: ${summary}`} width={WH} height={headGridH} />}
+        </Box>
+      )
       // The desktop's breakdown: a table in a tile, each role's colour, runs, share and cost, and a total row.
       const costTableH = costTableHeight(breakdown)
       const costTable = breakdown.length ? (
@@ -1399,12 +1430,9 @@ export const register: Register = (on, options) => {
         />
       ) : null
       const costTableChars = breakdown.length ? memo.get(`ct${JSON.stringify([W, breakdown, t.cost])}`, () => costTableSvg(W, breakdown, t.cost)).length + 300 * breakdown.length + 400 : 0
-      // A rule between the main session, the running subagents and the finished ones.
-      const divider = (key: string) => <Svg key={key} source={memo.get(`d${W}`, () => svg(W, 9, `<line class="ln" x1="0" y1="4.5" x2="${W}" y2="4.5"/>`))} alt="section divider" width={W} height={9} />
-      const section = (key: string, text: string) => (
-        <Text key={key} dimColor>
-          {text}
-        </Text>
+      // A section's heading and rule as one drawn line, with a dot per agent in its role's colour.
+      const section = (key: string, text: string, colors: readonly string[] = [], width = W) => (
+        <Svg key={key} source={memo.get(`sec${JSON.stringify([width, text, colors])}`, () => sectionSvg(width, text, colors))} alt={text} width={width} height={SECTION_H} />
       )
 
       // A row's drawing: crab, text and status mark side by side each its own
@@ -1416,10 +1444,10 @@ export const register: Register = (on, options) => {
           <Svg source={agentDrawing(W, a, !view)} alt={alt} width={rowTextW(W)} height={66} />
           <Svg source={markDrawing(a)} alt={statusWord(a.status)} width={MARK_COL} height={66} />
           {view && (
-            <Box position="absolute" top={0} left={5} right={0} alignItems="flex-start">
+            <Box position="absolute" top={0} left={6} right={0} alignItems="flex-start">
               <Button
                 key={`view-${a.id}`}
-                label={fitText(a.description || a.type, 13, W - 42 - 22)}
+                label={fitText(a.description || a.type, 13, W - CRAB_COL - MARK_COL - 8)}
                 plain
                 onPress={() => openThread($, a.id, a.agentId ?? '', () => touchThread(a.agentId))}
               />
@@ -1430,14 +1458,41 @@ export const register: Register = (on, options) => {
 
       // What a row adds to the serialized tree: its three drawings, their alts and the elements around them.
       const rowCost = (a: AgentRun, view: boolean): number =>
-        jsonChars(crabDrawing(a)) + jsonChars(agentDrawing(W, a, !view)) + jsonChars(markDrawing(a)) + 3 * a.description.length + 600
+        a !== main && isCompactRow(a)
+          ? jsonChars(compactDrawing(a, !view)) + 4 * a.description.length + 900
+          : jsonChars(crabDrawing(a)) + jsonChars(agentDrawing(W, a, !view)) + jsonChars(markDrawing(a)) + 3 * a.description.length + 600
+
+      // A finished run as one short line, with the badges it earned; its other stats open under it on hover.
+      const badgesOf = (a: AgentRun): string[] => (overview?.highlights.find(hl => hl.a === a)?.labels ?? []).map(badgeOf)
+      const compactDrawing = (a: AgentRun, titled: boolean) =>
+        memo.get(`cr${JSON.stringify([W, titled, a.id, a.description, a.status, a.costUsd, a.endedAt, badgesOf(a)])}`, () => compactRowSvg(W, a, at, badgesOf(a), titled))
+      const compactRow = (a: AgentRun, alt: string) => {
+        const view = Boolean(a.agentId)
+        const labels = overview?.highlights.find(hl => hl.a === a)?.labels ?? []
+        return (
+          <Box key={`crow-${a.id}`} flexDirection="column">
+            <Box key={`row-${a.id}`} flexDirection="row">
+              <Svg source={compactDrawing(a, !view)} alt={labels.length ? `${labels.join(', ')} — ${alt}` : alt} width={W} height={COMPACT_H} />
+              {view && (
+                <Box position="absolute" top={0} left={4} right={0} alignItems="flex-start">
+                  <Button key={`view-${a.id}`} label={fitText(a.description || a.type, 13, W * 0.45)} plain onPress={() => openThread($, a.id, a.agentId ?? '', () => touchThread(a.agentId))} />
+                </Box>
+              )}
+            </Box>
+            <Box flexDirection="column" display="none" hover={{ display: 'flex' }}>
+              <Text dimColor wrap="truncate-end">{`   ${compactDetails(a, at)}`}</Text>
+            </Box>
+          </Box>
+        )
+      }
+      const isCompactRow = (a: AgentRun) => a.status !== 'running'
 
       // A subagent's row: pressing its title opens its thread in the pane, in place
       // of the agents (the desktop app keeps its main view to itself). Neither an
       // Svg nor a Box takes a press, so the title is a Button laid over the row.
       const agentRow = (a: AgentRun, state: string) => {
         const alt = `${a.description}: ${modelName(a.model)}${a.status === 'failed' && a.failReason ? `, ${a.failReason}` : ''}, ${state}`
-        return drawn(a, alt, Boolean(a.agentId))
+        return isCompactRow(a) ? compactRow(a, alt) : drawn(a, alt, Boolean(a.agentId))
       }
 
       // A subagent's thread in place of the agents, its row on top and a way back above
@@ -1504,7 +1559,7 @@ export const register: Register = (on, options) => {
         const runs = [...(main ? [main] : []), ...byStart(list)]
         const icons = [...runs.map(stripIcon), ...planned.map(pl => ({ k: Object.hasOwn(COSTUMES, pl.role) ? pl.role : 'other', c: colorOf(pl.role || 'other'), status: 'planned', dim: true }))]
         // Past what one strip holds, the strip pages; the main session, first, is always on the first page.
-        const compactRoom = TREE_CHARS - jsonChars(header) - 4000 - PAGER_COST - costTableChars
+        const compactRoom = TREE_CHARS - jsonChars(headStrip) - (p.isHeaderOpen ? jsonChars(headGrid) : 0) - 4000 - PAGER_COST - costTableChars
         const key = JSON.stringify([W, compactRoom, icons])
         const starts = JSON.parse(memo.get(`scp${key}`, () => JSON.stringify(stripPages(W, icons, compactRoom)))) as number[]
         const page = Math.min(p.stripPage ?? 0, starts.length - 1)
@@ -1515,7 +1570,7 @@ export const register: Register = (on, options) => {
         const strip = <Svg key="strip" source={source} alt={`${pageRuns.length} ${s.agentsCount}: ${stripAlt(pageRuns)}`} width={W} height={height} />
         return (
           <Box flexDirection="column">
-            <Svg source={header} alt={title ? `${title}: ${summary}` : summary} width={W} height={headerH} />
+            {headerBlock}
             {controls}
             {costTable}
             {strip}
@@ -1526,7 +1581,7 @@ export const register: Register = (on, options) => {
       // Rows are drawn in order (running, then finished newest first) while the tree budget lasts, keeping
       // room for up to LITE_KEPT later agents as one-line rows; past that budget the rest are one-line rows,
       // and past even those, counted on one line. Planned tasks take what is left. Section counts stay whole.
-      let room = TREE_CHARS - jsonChars(header) - 3000 - costTableChars - (main ? rowCost(main, false) : 0)
+      let room = TREE_CHARS - jsonChars(headStrip) - (p.isHeaderOpen ? jsonChars(headGrid) : 0) - 3000 - costTableChars - (main ? rowCost(main, false) : 0)
       // The chart takes at most a third of what is left: past that its columns are halved, coarser but whole, and
       // only one that still will not fit at a dozen columns is left out, with its controls.
       let usage = showChart && finished.length > 0 ? usageOf(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined, usageMetric) : null
@@ -1540,6 +1595,15 @@ export const register: Register = (on, options) => {
       // A graph that would take more than a third of what is left is not drawn: the rows come first.
       const hasGraph = graph.length > 0 && graph.length <= room / 3
       if (hasGraph) room -= jsonChars(graph) + USAGE_CONTROLS_COST
+      // Under the chart, its roles as a table in the chart's colours: runs, and estimated cost (or tokens, when the
+      // chart stacks tokens) in the window, with a bar of each role's share. It stands in for the chart's legend.
+      const tableMetric: UsageMetric = usageMetric === 'tokens' ? 'tokens' : 'cost'
+      const tableChart = hasGraph && usage ? (usage.metric === tableMetric ? usage : usageOf(usageRuns, usageAt, usageMode, usageBack, usage.cols, tableMetric)) : null
+      const roleGroups = (tableChart?.types ?? []).map(t => ({ label: roleWord(t.role), n: t.runs, cost: t.total, color: t.color })).sort((x, y) => y.cost - x.cost || x.label.localeCompare(y.label))
+      const roleTotal = roleGroups.reduce((n, g) => n + g.cost, 0)
+      const roleOpts = tableMetric === 'tokens' ? { valueLabel: s.tokensMetric, fmt: fmtTokens } : {}
+      const roleTable = roleGroups.length ? memo.get(`rt${JSON.stringify([W, roleGroups, tableMetric])}`, () => costTableSvg(W, roleGroups, roleTotal, roleOpts)) : ''
+      if (roleTable) room -= jsonChars(roleTable) + 400
       // The finished runs drawn as rows are the ones that stand out (or the one run there is); the rest are a strip.
       const listed = [...running, ...standouts]
       // The runs not drawn as rows keep a floor of the room, whatever the rows above them take: enough for the
@@ -1613,77 +1677,104 @@ export const register: Register = (on, options) => {
       const row = (a: AgentRun, state: string) => (full.has(a) ? agentRow(a, state) : lite.has(a) ? liteRow(a) : null)
       // A highlight is named only over a row the budget left room for.
       const shownHighlights = overview ? overview.highlights.filter(hl => full.has(hl.a) || lite.has(hl.a)) : []
-      const lines =
-        1 + (isEmpty ? 1 : 0) + (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0) + (planned.length > 0 ? 1 : 0) + (hidden > 0 ? 1 : 0) +
-        shownHighlights.reduce((n, hl) => n + hl.labels.length, 0) +
-        (rest.length && showStrip ? 1 : 0) +
-        (restPager ? 1 : 0) +
-        stripList.length
-      const dividers = (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0)
-      const gridH =
-        headerH +
-        costTableH +
-        (lines + lite.size) * LINE_H +
-        ((main ? 1 : 0) + full.size) * 66 +
-        shownPlanned.length * 46 +
-        dividers * 9 +
-        (restStrip?.height ?? 0) +
-        (hasGraph && usage ? (USAGE_CONTROL_ROWS + legendLines(usage, W) + (usageNote ? 1 : 0)) * LINE_H : 0) +
-        (hasGraph ? usageHeight : 0)
-      lastDrawn = { gridH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
+      // The rows drawn as text (buttons, notes, one-line rows): the engine counts each as one row of the pane,
+      // while the desktop draws them taller, so a spacer at the end lets the pane scroll to its true end.
+      const textRows =
+        1 + (hasGraph ? 2 : 0) + (isEmpty ? 1 : 0) + (hidden > 0 ? 1 : 0) + (usageNote && hasGraph ? 1 : 0) + (rest.length && showStrip ? 1 : 0) + (restPager ? 1 : 0) + stripList.length + lite.size
+      const spacerH = Math.ceil((textRows * 8 + 48) / 4) * 4
+      lastDrawn = { gridH: spacerH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
+      const toggleDetails = (
+        <Button key="details" label={`${p.isHeaderOpen ? '▾' : '▸'} ${s.details}`} plain onPress={() => update($, panel, prev => ({ ...prev, isHeaderOpen: !prev.isHeaderOpen }))} />
+      )
+      const deskControls = (
+        <Box key="controls" flexDirection="row" flexWrap="wrap" columnGap={3}>
+          {toggleCompact}
+          {toggleDetails}
+          {!hasGraph && toggleCost}
+        </Box>
+      )
+      const runningColors = running.map(a => colorOf(roleOf(a)))
+      const finishedCount = finished.reduce((n, a) => n + (a.folded ?? 1), 0)
+      const working = [
+        main && drawn(main, `${main.description}: ${modelName(main.model)}, ${main.status === 'running' ? s.isRunning : s.isIdle}`),
+        isEmpty && (
+          <Text key="empty" dimColor>
+            {s.empty}
+          </Text>
+        ),
+        running.length > 0 && section('h-run', `${s.running} · ${running.length}`, runningColors),
+        ...running.map(a => row(a, s.isRunning)),
+      ]
+      const plannedPart = [
+        planned.length > 0 && section('h-plan', `${s.planned} · ${planned.length}`),
+        ...shownPlanned.map(pl => <Svg key={`plan-${pl.n}`} source={plannedDrawing(pl)} alt={`${pl.n}. ${pl.title}: ${s.isPlanned}`} width={W} height={46} />),
+        hidden > 0 && (
+          <Text key="h-hidden" dimColor>
+            {`+${hidden} ${s.hidden}`}
+          </Text>
+        ),
+      ]
+      const finishedPart = [
+        finished.length > 0 && section('h-done', `${s.finished} · ${finishedCount}`),
+        hasGraph && usageControls,
+        hasGraph && usage && (
+          <Svg
+            key="usage"
+            source={graph}
+            alt={`${s.usage}, ${s[usage.mode]}${metricWord}${usageScopeWord}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${fmtMetric(usage.max, usage.metric)}${usage.metric === 'agents' ? '' : `, ${s.evenSpread}`}`}
+            width={W}
+            height={usageHeight}
+          />
+        ),
+        roleTable && (
+          <Svg
+            key="role-table"
+            source={roleTable}
+            alt={`${s.byRole}: ${roleGroups.map(g => `${g.label} ×${g.n} ${tableMetric === 'tokens' ? fmtTokens(g.cost) : `≈${fmtCost(g.cost)}`}`).join('; ')}`}
+            width={W}
+            height={costTableHeight(roleGroups)}
+          />
+        ),
+        hasGraph && usageNote,
+        ...(overview?.rows.map(a => row(a, s.isFinished)) ?? []),
+        ...shownHighlights.map(hl => row(hl.a, s.isFinished)),
+        restStrip && <Svg key="strip-done" source={restStrip.source} alt={`${stripRuns.length} ${s.agentsCount}: ${stripAlt(stripRuns)}`} width={W} height={restStrip.height} />,
+        rest.length > 0 && showStrip && (
+          <Button
+            key="strip-list"
+            label={`${p.isStripList ? '▾' : '▸'} ${s.listWord}`}
+            plain
+            onPress={() => update($, panel, prev => ({ ...prev, isStripList: !prev.isStripList, stripPage: 0 }))}
+          />
+        ),
+        ...stripList.map(liteRow),
+        restPager,
+      ]
+      const spacer = <Svg key="end-spacer" source={memo.get(`sp${WH}x${spacerH}`, () => svg(WH, spacerH, ''))} alt="end of the agents" width={WH} height={spacerH} />
+      const cells = Math.ceil(W / 8)
       return (
         <Box flexDirection="column">
-          {/* The content sizes the pane, so the pane scrolls to its very end however tall its rows draw. */}
-          <Box flexDirection="column">
-            <Svg source={header} alt={title ? `${title}: ${summary}` : summary} width={W} height={headerH} />
-            {controls}
-            {costTable}
-            {main && drawn(main, `${main.description}: ${modelName(main.model)}, ${main.status === 'running' ? s.isRunning : s.isIdle}`)}
-            {isEmpty && <Text dimColor>{s.empty}</Text>}
-            {running.length > 0 && divider('d-run')}
-            {running.length > 0 && section('h-run', `${s.running} · ${running.length}`)}
-            {running.map(a => row(a, s.isRunning))}
-            {finished.length > 0 && divider('d-done')}
-            {finished.length > 0 && section('h-done', s.finished)}
-            {hasGraph && usageControls}
-            {hasGraph && usage && (
-              <Svg
-                key="usage"
-                source={graph}
-                alt={`${s.usage}, ${s[usage.mode]}${metricWord}${usageScopeWord}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${fmtMetric(usage.max, usage.metric)}${usage.metric === 'agents' ? '' : `, ${s.evenSpread}`}`}
-                width={W}
-                height={usageHeight}
-              />
-            )}
-            {hasGraph && usage && usageLegend(usage)}
-            {hasGraph && usageNote}
-            {overview?.rows.map(a => row(a, s.isFinished))}
-            {shownHighlights.map(hl => [
-              ...highlightLines(hl).map((line, i) => (
-                <Text key={`hl-${hl.a.id}-${i}`} wrap="truncate-end">
-                  <Text dimColor>{line}</Text>
-                  <Text bold>{hl.a.description || hl.a.type}</Text>
-                </Text>
-              )),
-              row(hl.a, s.isFinished),
-            ])}
-            {restStrip && <Svg key="strip-done" source={restStrip.source} alt={`${stripRuns.length} ${s.agentsCount}: ${stripAlt(stripRuns)}`} width={W} height={restStrip.height} />}
-            {rest.length > 0 && showStrip && (
-              <Button
-                key="strip-list"
-                label={`${p.isStripList ? '▾' : '▸'} ${s.listWord}`}
-                plain
-                onPress={() => update($, panel, prev => ({ ...prev, isStripList: !prev.isStripList, stripPage: 0 }))}
-              />
-            )}
-            {stripList.map(liteRow)}
-            {restPager}
-            {planned.length > 0 && section('h-plan', `${s.planned} · ${planned.length}`)}
-            {shownPlanned.map(pl => (
-              <Svg key={`plan-${pl.n}`} source={plannedDrawing(pl)} alt={`${pl.n}. ${pl.title}: ${s.isPlanned}`} width={W} height={46} />
-            ))}
-            {hidden > 0 && section('h-hidden', `+${hidden} ${s.hidden}`)}
-          </Box>
+          {headerBlock}
+          {deskControls}
+          {costTable}
+          {isWide ? (
+            <Box key="columns" flexDirection="row" columnGap={COLUMN_GAP} alignItems="flex-start">
+              <Box key="col-left" flexDirection="column" width={cells}>
+                {working}
+                {plannedPart}
+              </Box>
+              <Box key="col-right" flexDirection="column" width={cells}>
+                {finishedPart}
+              </Box>
+            </Box>
+          ) : (
+            <Box key="column" flexDirection="column">
+              {working}
+              {finishedPart}
+              {plannedPart}
+            </Box>
+          )}
+          {spacer}
         </Box>
       )
     }

@@ -128,10 +128,10 @@ test('keep: a resumed session shows its subagents again, the run it ended in as 
   await showEach(ui)
   expect((await ui.findAll({ type: 'Markdown' })).map(el => String(el.props.text))).toContain('The build is fine.')
   await ui.press({ key: 'back' })
-  const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
-  // An ended run reads as finished, with the error mark.
-  expect(alts).toContain('Side work: Haiku 4.5, finished')
-  expect(alts).toContain('error')
+  const rows = (await ui.findAll({ type: 'Svg' })).filter(el => String(el.props.alt).replace(/^.* — /, '') === 'Side work: Haiku 4.5, finished')
+  // An ended run reads as finished, with the error mark (a red cross) on its row.
+  expect(rows).toHaveLength(1)
+  expect(String(rows[0]?.props.source)).toContain('stroke="#D0453F"')
 })
 
 test("keep: another session's copy is not shown", async ($, on) => {
@@ -188,7 +188,8 @@ test('keep: a damaged row is let go alone; the rest of the copy comes back', asy
   const ui = await mount($)
   await ui.press({ key: 'back' })
   await showEach(ui)
-  const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
+  // A finished row's alt leads with the badges it earned ("Longest agent — Side work: ...").
+  const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt).replace(/^.* — /, ''))
   expect(alts.filter(a => a.startsWith('Side work')).length).toBe(2)
 })
 

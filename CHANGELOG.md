@@ -6,15 +6,23 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+### Added
+- **Built-in transcripts.** Clicking a run's name opens its transcript in the app's own main view (as the tasks list does); the panel draws the thread itself only where the app will not.
+- **Two columns on wide panes.** From 112 columns, running and planned agents sit at the left and the finished section at the right.
+- **Badges.** The runs that stand out carry coloured badges on their rows (Longest, Costliest, Most context, Latest failure) in place of a label line over each.
+
 ### Changed
-- **Usage chart axis.** Every window shows eight evenly spaced, labelled markers, the last at its end (`now`): a day every three hours back from now, a week each day, the total eight across. The labels shrink (down to 7 px) before any is left out, so a narrow pane keeps all eight.
-- **Cost by role.** On the desktop the breakdown is a table in a tile: each role's colour, name, runs, a bar of its share, its estimated cost and per cent, in aligned columns, with a total row. The terminal lists the same columns aligned, with a block bar of each share.
+- **One-row header.** The desktop header is the main session's crowned crab (walking while it works) and the key figures: cost, time, rate, agents at work, runs done. **▸ Details** opens the full three-row grid. The panel state gains `isHeaderOpen`.
+- **Short finished rows.** A finished run is one 34 px line (crab, title, badges, cost, time, status); its model, context, rate and steps show on hover. Running rows keep their full height and gain a bar in the role's colour.
+- **Section headings.** Each section's rule and heading are one drawn line, with a dot per running agent in its role's colour.
+- **Usage chart.** Every window shows eight evenly spaced, labelled markers, the last at its end (`now`); labels shrink before any is dropped. Its controls share one row that wraps, and a table of its roles (runs, estimated cost or tokens in the window, share bar) replaces its legend.
+- **Cost by role.** A table in a tile on the desktop (colour, runs, share bar, cost, per cent, total row), dropping columns on a narrow pane; aligned columns with a block bar in the terminal. On the desktop it is offered while no usage chart is drawn.
 
 ### Fixed
-- **Pane scrolling clipped its end.** The pane's height came from an estimate of its rows; content taller than the estimate was cut off and could not be scrolled to. The content now sizes the pane.
+- **Pane scrolling clipped its end.** The pane is sized by its content, most text rows are drawings now, and a spacer at the end covers the rows the desktop draws taller than the engine counts them, so the pane scrolls to its last row.
 
 ### Removed
-- **The pane's dotted grid backdrop.** Laid out of the flow, the desktop painted it over the panel's content; the pane now has a plain background.
+- **The dotted grid backdrop**, which the desktop painted over the panel's content.
 
 ## [2.0.0] - 2026-12-09
 

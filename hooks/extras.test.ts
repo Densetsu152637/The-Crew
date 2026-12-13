@@ -155,14 +155,21 @@ test('extras: the runs that stand out are named, each over its own row, and a ru
   await end('a1')
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'crew-agents', props: pane })
-    const labels = (await ui.findAll({ type: 'Text', text: /^(Longest agent|Most expensive agent|Most context used|Latest failure).*: \S/ })).map(el => el.text)
+    // The terminal names them a line each over the row; the desktop as badges on the row, its alt leading with them.
+    const labels =
+      surface === 'terminal'
+        ? (await ui.findAll({ type: 'Text', text: /^(Longest agent|Most expensive agent|Most context used|Latest failure).*: \S/ })).map(el => el.text)
+        : (await ui.findAll({ type: 'Svg' }))
+            .map(el => String(el.props.alt))
+            .filter(alt => alt.includes(' — '))
+            .flatMap(alt => alt.slice(0, alt.indexOf(' — ')).split(', ').map(l => `${l}: ${alt.slice(alt.indexOf(' — ') + 3, alt.indexOf(': '))}`))
     expect(labels[0]).toBe('Longest agent: Long')
     // Most expensive and fullest are the same run: its labels stack, one line each, over its one row.
     expect(labels[1]).toBe('Most expensive agent: Expensive')
     expect(labels.at(-1)).toBe('Latest failure: Broken')
     expect(labels.slice(2, -1)).toEqual(labels.length === 4 ? ['Most context used: Expensive'] : [])
     if (surface === 'desktop') {
-      const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))
+      const alts = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt).replace(/^.* — /, ''))
       const rows = alts.filter(alt => /, finished$/.test(alt))
       expect(rows.map(alt => alt.slice(0, alt.indexOf(':')))).toEqual(['Long', 'Expensive', 'Broken'])
       // The usage chart comes first in the section, before the runs that stand out: the last day, all four counted.
@@ -204,7 +211,10 @@ test('extras: the header tiles line up in columns from row to row', async ($, on
   await clock.advance(90_000)
   await $.turn.complete({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: usage(0) } as never)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
-  const header = String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Estimated cost '))?.props.source)
+  // The header is one row of key figures; Details opens the full grid under it.
+  expect((await ui.findAll({ type: 'Svg' })).some(el => String(el.props.alt).startsWith('Session details'))).toBe(false)
+  await ui.press({ key: 'details' })
+  const header = String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Session details: Estimated cost '))?.props.source)
   const tiles = [...header.matchAll(/<rect class="tile" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/g)].map(m => ({ x: m[1], y: Number(m[2]), w: m[3] }))
   const rows = [...new Set(tiles.map(t => t.y))].map(y => tiles.filter(t => t.y === y).map(t => `${t.x}+${t.w}`))
   expect(rows).toHaveLength(3)
@@ -390,7 +400,8 @@ test('extras: the usage chart stacks agents, estimated cost or tokens, labelled 
   // The run's 90 s sit in one 15-minute column, so it holds the whole of its cost.
   expect(String((await chart())?.props.alt)).toBe('Subagent usage, Day, Cost: 1 agents, max ≈$10.00, each run spread evenly over its time')
   expect(String((await chart())?.props.source)).toMatch(/>≈\$\d+\.\d\d</)
-  expect(await ui.find({ type: 'Text', text: /generalist ≈\$10\.00/ })).toBeDefined()
+  // The roles under the chart, as a table in its colours.
+  expect(String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('By role'))?.props.alt)).toBe('By role: generalist ×1 ≈$10.00')
   await ui.press({ key: 'usage-metric-tokens' })
   expect(String((await chart())?.props.alt)).toMatch(/^Subagent usage, Day, Tokens: 1 agents, max 2\.00M, each run spread evenly over its time$/)
   await ui.unmount()
