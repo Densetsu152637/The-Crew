@@ -71,8 +71,17 @@ test('extras: the cost breakdown lists each role, costliest first', async ($, on
   await sub($, 2_000_000) // $10 for the worker
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'crew-agents', props: pane })
   await ui.press({ key: 'cost' })
-  expect(await ui.find({ type: 'Text', text: /general-purpose ×1 {2}≈\$10\.00 {2}100%/ })).toBeDefined()
+  // Aligned columns: the role, its runs, its cost, a bar of its share and the share in per cent.
+  expect(await ui.find({ type: 'Text', text: /general-purpose {2}×1 {2}≈\$10\.00 {2}█{10} {2}100%/ })).toBeDefined()
   await ui.unmount()
+  // On the desktop, a table in a tile: a header row, a row per role with its colour and share bar, and a total.
+  const desk = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  // The panel's state is shared: the breakdown pressed open above is open here too.
+  const table = (await desk.findAll({ type: 'Svg' })).find(el => el.props.key === 'cost-table' || String(el.props.alt).startsWith('Cost by role'))
+  expect(String(table?.props.alt)).toMatch(/^Cost by role: general-purpose ×1 {2}≈\$10\.00 {2}100%/)
+  const src = String(table?.props.source)
+  for (const word of ['>Role<', '>Runs<', '>Est. cost<', '>Total<', '>≈$10.00<', '>100%<']) expect(src).toContain(word)
+  await desk.unmount()
 })
 
 test('extras: collapsed, every agent is a crab in one strip, the main session first, with no counts beside it', async ($, on) => {
@@ -241,7 +250,7 @@ test('extras: a day paged back shows the run it held, names its day, and pages f
   expect(await label('usage-earlier')).toBe('‹ Earlier')
   await ui.press({ key: 'usage-earlier' })
   expect(String((await svg())?.props.alt)).toBe('Subagent usage, Day: 1 agents, max 1')
-  // Its end names its day: a weekday, a date and a time; the markers between are on the hour.
+  // Its end names its day: a weekday, a date and a time.
   const source = String((await svg())?.props.source)
   expect(source.match(/>(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2} \d\d:\d\d</g)).toHaveLength(1)
   expect(await label('usage-earlier')).toBeUndefined()
@@ -289,20 +298,26 @@ test('extras: the usage axis marks every three hours in a day, each midnight in 
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
   const source = async () => String((await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('Subagent usage'))?.props.source)
   const markers = (src: string) => (src.match(/<line class="ln" /g) ?? []).length
-  // 24 hours at three-hour steps on the clock: eight, labelled on the hour.
+  const texts = (src: string) => (src.match(/<text class="m" [^>]*>[^<]*</g) ?? []).map(t => t.slice(t.lastIndexOf('>') + 1, -1))
+  // 24 hours at three-hour steps back from now: eight, every one labelled, the last "now".
   const day = await source()
   expect(markers(day)).toBe(8)
-  for (const label of day.match(/>(\d\d):(\d\d)</g) ?? []) expect(label).toMatch(/^>\d\d:00<$/)
-  expect((day.match(/>(\d\d):00</g) ?? []).length).toBeGreaterThanOrEqual(5)
+  const dayLabels = texts(day)
+  expect(dayLabels).toHaveLength(8)
+  expect(dayLabels.at(-1)).toBe('now')
+  for (const label of dayLabels.slice(0, -1)) expect(label).toMatch(/^\d\d:\d\d$/)
   await ui.press({ key: 'usage-week' })
-  // Seven midnights in seven days, each named by its weekday and date.
+  // Eight days' marks across seven days, each named by its weekday and date, the last "now".
   const week = await source()
-  expect(markers(week)).toBe(7)
-  expect((week.match(/>(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2}</g) ?? []).length).toBeGreaterThanOrEqual(4)
+  expect(markers(week)).toBe(8)
+  const weekLabels = texts(week)
+  expect(weekLabels).toHaveLength(8)
+  for (const label of weekLabels.slice(0, -1)) expect(label).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2}$/)
   await ui.press({ key: 'usage-total' })
   const total = await source()
   expect(markers(total)).toBe(8)
   expect(total).toContain('>now</text>')
+  expect(texts(total)).toHaveLength(8)
   await ui.unmount()
 })
 
@@ -330,12 +345,12 @@ test('extras: the terminal chart has its scale at the left and a marker line und
     // The block line's own parts (scale, blocks) are Texts inside it; the marker line is the next with a |.
     return { bars: texts[at] ?? '', marks: texts.slice(at + 1).find(t => t.includes('|')) ?? '' }
   }
-  // One agent at most: the scale reads 1, its column a full block; a | every three hours, labelled on the hour.
+  // One agent at most: the scale reads 1, its column a full block; a | every three hours, labelled where they fit.
   let { bars, marks } = await lines()
   expect(bars).toMatch(/^1 [ ▁▂▃▄▅▆▇█]*█[ ▁▂▃▄▅▆▇█]*$/)
   expect(marks.startsWith('  ')).toBe(true)
   expect((marks.match(/\|/g) ?? []).length).toBe(8)
-  expect((marks.match(/\d\d:00/g) ?? []).length).toBeGreaterThanOrEqual(3)
+  expect((marks.match(/\d\d:\d\d/g) ?? []).length).toBeGreaterThanOrEqual(3)
   // Both lines fit the pane's width.
   expect(bars.length).toBeLessThanOrEqual(pane.bodyColumns)
   expect(marks.length).toBeLessThanOrEqual(pane.bodyColumns)

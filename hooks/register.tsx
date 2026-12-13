@@ -9,7 +9,7 @@ import type { Snapshot } from './keep.ts'
 import { CLAY, COSTUMES, crab, colorOf } from './crabs.ts'
 import { PROFILES, PROFILE_TAG, ROOT_ID, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, jsonChars, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, roleWord, totals, tr, windowOf, withIdle } from './format.ts'
 import type { Usage } from './format.ts'
-import { CRAB_COL, DESKTOP_MS, LINE_H, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, costByRole, costLine, crewStats, ctxBar, gridSvg, gridTiles, headerHeight, headerLines, headerRows, headerSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
+import { CRAB_COL, DESKTOP_MS, LINE_H, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, costByRole, costLine, costRows, costTableHeight, costTableSvg, crewStats, ctxBar, gridSvg, gridTiles, headerHeight, headerLines, headerRows, headerSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
 import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
 import type { Planned, ProgressInput } from './flow.ts'
 import { USAGE_COLS, axisLabel, legendLines, usageHeight, usageOf, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure } from './usage.ts'
@@ -39,6 +39,8 @@ const COMMAND = 'crew'
 const PANE = 'crew-agents'
 // The usage chart's controls: its window and paging, its metric, its scope, a row each.
 const USAGE_CONTROL_ROWS = 3
+// The backdrop grid's height: the content's estimate with room to spare, as the pane cuts it to the content's own.
+const gridOf = (estimate: number): number => Math.ceil((estimate * 1.25 + LINE_H * 8) / 16) * 16
 // What those controls add to the tree, at most.
 const USAGE_CONTROLS_COST = 1500
 // What a strip's page controls add to the tree, at most: kept out of the room the page itself takes.
@@ -1360,9 +1362,10 @@ export const register: Register = (on, options) => {
       </Text>
     )
     const crew = crewStats(list, at)
-    const costLines = breakdown.map((g, i) => (
+    // The terminal's breakdown: aligned columns with a bar of each role's share.
+    const costLines = costRows(breakdown, t.cost).map((line, i) => (
       <Text key={`cost-${i}`} dimColor wrap="truncate-end">
-        {`  ${costLine(g, t.cost)}`}
+        {`  ${line}`}
       </Text>
     ))
     const controls = (
@@ -1386,6 +1389,18 @@ export const register: Register = (on, options) => {
         () => headerSvg(W, title, tc, rate, avg, isBusyNow, crewNow),
       )
       const headerH = headerHeight(title, crewNow)
+      // The desktop's breakdown: a table in a tile, each role's colour, runs, share and cost, and a total row.
+      const costTableH = costTableHeight(breakdown)
+      const costTable = breakdown.length ? (
+        <Svg
+          key="cost-table"
+          source={memo.get(`ct${JSON.stringify([W, breakdown, t.cost])}`, () => costTableSvg(W, breakdown, t.cost))}
+          alt={`${s.costByRole}: ${breakdown.map(g => costLine(g, t.cost)).join('; ')}`}
+          width={W}
+          height={costTableH}
+        />
+      ) : null
+      const costTableChars = breakdown.length ? memo.get(`ct${JSON.stringify([W, breakdown, t.cost])}`, () => costTableSvg(W, breakdown, t.cost)).length + 300 * breakdown.length + 400 : 0
       // A rule between the main session, the running subagents and the finished ones.
       const divider = (key: string) => <Svg key={key} source={memo.get(`d${W}`, () => svg(W, 9, `<line class="ln" x1="0" y1="4.5" x2="${W}" y2="4.5"/>`))} alt="section divider" width={W} height={9} />
       const section = (key: string, text: string) => (
@@ -1491,7 +1506,7 @@ export const register: Register = (on, options) => {
         const runs = [...(main ? [main] : []), ...byStart(list)]
         const icons = [...runs.map(stripIcon), ...planned.map(pl => ({ k: Object.hasOwn(COSTUMES, pl.role) ? pl.role : 'other', c: colorOf(pl.role || 'other'), status: 'planned', dim: true }))]
         // Past what one strip holds, the strip pages; the main session, first, is always on the first page.
-        const compactRoom = TREE_CHARS - jsonChars(header) - 4000 - PAGER_COST
+        const compactRoom = TREE_CHARS - jsonChars(header) - 4000 - PAGER_COST - costTableChars
         const key = JSON.stringify([W, compactRoom, icons])
         const starts = JSON.parse(memo.get(`scp${key}`, () => JSON.stringify(stripPages(W, icons, compactRoom)))) as number[]
         const page = Math.min(p.stripPage ?? 0, starts.length - 1)
@@ -1504,7 +1519,7 @@ export const register: Register = (on, options) => {
           <Box flexDirection="column">
             <Svg source={header} alt={title ? `${title}: ${summary}` : summary} width={W} height={headerH} />
             {controls}
-            {costLines}
+            {costTable}
             {strip}
             {pager('strip-pages', page, starts.length, from, shown, icons.length)}
           </Box>
@@ -1513,7 +1528,7 @@ export const register: Register = (on, options) => {
       // Rows are drawn in order (running, then finished newest first) while the tree budget lasts, keeping
       // room for up to LITE_KEPT later agents as one-line rows; past that budget the rest are one-line rows,
       // and past even those, counted on one line. Planned tasks take what is left. Section counts stay whole.
-      let room = TREE_CHARS - jsonChars(header) - 3000 - breakdown.length * 200 - (main ? rowCost(main, false) : 0)
+      let room = TREE_CHARS - jsonChars(header) - 3000 - costTableChars - (main ? rowCost(main, false) : 0)
       // The chart takes at most a third of what is left: past that its columns are halved, coarser but whole, and
       // only one that still will not fit at a dozen columns is left out, with its controls.
       let usage = showChart && finished.length > 0 ? usageOf(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined, usageMetric) : null
@@ -1601,7 +1616,7 @@ export const register: Register = (on, options) => {
       // A highlight is named only over a row the budget left room for.
       const shownHighlights = overview ? overview.highlights.filter(hl => full.has(hl.a) || lite.has(hl.a)) : []
       const lines =
-        1 + costLines.length + (isEmpty ? 1 : 0) + (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0) + (planned.length > 0 ? 1 : 0) + (hidden > 0 ? 1 : 0) +
+        1 + (isEmpty ? 1 : 0) + (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0) + (planned.length > 0 ? 1 : 0) + (hidden > 0 ? 1 : 0) +
         shownHighlights.reduce((n, hl) => n + hl.labels.length, 0) +
         (rest.length && showStrip ? 1 : 0) +
         (restPager ? 1 : 0) +
@@ -1609,6 +1624,7 @@ export const register: Register = (on, options) => {
       const dividers = (running.length > 0 ? 1 : 0) + (finished.length > 0 ? 1 : 0)
       const gridH =
         headerH +
+        costTableH +
         (lines + lite.size) * LINE_H +
         ((main ? 1 : 0) + full.size) * 66 +
         shownPlanned.length * 46 +
@@ -1618,16 +1634,19 @@ export const register: Register = (on, options) => {
         (hasGraph ? usageHeight : 0)
       lastDrawn = { gridH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
       return (
-        <Box flexDirection="column">
-          {/* The grid sizes the pane; the content is placed over it, as an
-              absolute Box paints over the siblings before it. */}
-          {gridTiles(gridH).map((tileH, i) => (
-            <Svg key={`grid-${i}`} source={memo.get(`g${W}x${tileH}`, () => gridSvg(W, tileH))} alt="dotted grid" width={W} height={tileH} />
-          ))}
-          <Box flexDirection="column" position="absolute" top={0} left={0} right={0}>
+        <Box flexDirection="column" position="relative" overflow="hidden">
+          {/* The content sizes the pane, so the pane scrolls to its very end however tall its rows draw. The grid is
+              laid behind it out of the flow, drawn taller than the content's estimate and cut to the content's
+              height by this Box: an estimate that falls short no longer clips the content's last rows. */}
+          <Box flexDirection="column" position="absolute" top={0} left={0}>
+            {gridTiles(gridOf(gridH)).map((tileH, i) => (
+              <Svg key={`grid-${i}`} source={memo.get(`g${W}x${tileH}`, () => gridSvg(W, tileH))} alt="dotted grid" width={W} height={tileH} />
+            ))}
+          </Box>
+          <Box flexDirection="column" position="relative">
             <Svg source={header} alt={title ? `${title}: ${summary}` : summary} width={W} height={headerH} />
             {controls}
-            {costLines}
+            {costTable}
             {main && drawn(main, `${main.description}: ${modelName(main.model)}, ${main.status === 'running' ? s.isRunning : s.isIdle}`)}
             {isEmpty && <Text dimColor>{s.empty}</Text>}
             {running.length > 0 && divider('d-run')}

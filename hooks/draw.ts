@@ -356,22 +356,101 @@ export const agentCrabSvg = (a: AgentRun): string =>
 export const agentMarkSvg = (a: AgentRun): string =>
   svg(MARK_COL, 66, `${statusMark(MARK_COL - 8, 16, a.status, colorOf(roleOf(a)))}${rowLine(MARK_COL)}`)
 
-// Each role's runs and cost, costliest first: the main session as root, a subagent by the word under its title.
-export const costByRole = (list: readonly AgentRun[]): { label: string; n: number; cost: number }[] => {
-  const by = new Map<string, { label: string; n: number; cost: number }>()
+// Each role's runs and cost, costliest first: the main session as root, a subagent by the word under its title,
+// each in its role's colour.
+export type CostGroup = { label: string; n: number; cost: number; color: string }
+export const costByRole = (list: readonly AgentRun[]): CostGroup[] => {
+  const by = new Map<string, CostGroup>()
   for (const a of list) {
     const label = roleLabel(a)
-    const g = by.get(label) ?? { label, n: 0, cost: 0 }
+    const g = by.get(label) ?? { label, n: 0, cost: 0, color: colorOf(roleOf(a)) }
     g.n += a.folded ?? 1
     g.cost += a.costUsd
     by.set(label, g)
   }
-  return [...by.values()].sort((x, y) => y.cost - x.cost)
+  return [...by.values()].sort((x, y) => y.cost - x.cost || x.label.localeCompare(y.label))
 }
 
-// "implementer ×3  ≈$4.21  38%": one line of the breakdown.
+const shareOf = (cost: number, total: number): number => (total > 0 ? Math.round((cost / total) * 100) : 0)
+
+// "implementer ×3  ≈$4.21  38%": one line of the breakdown, as its alt reads it.
 export const costLine = (g: { label: string; n: number; cost: number }, total: number): string =>
-  `${g.label} ×${g.n}  ≈${fmtCost(g.cost)}  ${total > 0 ? Math.round((g.cost / total) * 100) : 0}%`
+  `${g.label} ×${g.n}  ≈${fmtCost(g.cost)}  ${shareOf(g.cost, total)}%`
+
+// The terminal's breakdown: one line per role, its columns aligned, with a bar of its share of the cost.
+//   implementer  ×3   ≈$4.21  ████░░░░░░  38%
+export const costRows = (groups: readonly CostGroup[], total: number, barW = 10): string[] => {
+  const labelW = Math.max(0, ...groups.map(g => g.label.length))
+  const runsW = Math.max(0, ...groups.map(g => String(g.n).length)) + 1
+  const costs = groups.map(g => `≈${fmtCost(g.cost)}`)
+  const costW = Math.max(0, ...costs.map(c => c.length))
+  return groups.map((g, i) => {
+    const share = shareOf(g.cost, total)
+    const filled = total > 0 ? Math.round((g.cost / total) * barW) : 0
+    const bar = '█'.repeat(filled) + '░'.repeat(barW - filled)
+    return `${g.label.padEnd(labelW)}  ${`×${g.n}`.padEnd(runsW)}  ${costs[i]!.padStart(costW)}  ${bar}  ${String(share).padStart(3)}%`
+  })
+}
+
+// The desktop's breakdown: a small table in a tile, one row per role. Each row has its role's colour as a swatch,
+// its name, its runs, its share as a bar in the role's colour, its estimated cost and its share in per cent,
+// the figures right-aligned in columns; a total row closes it.
+export const COST_ROW_H = 22
+export const costTableHeight = (groups: readonly CostGroup[]): number => (groups.length ? (groups.length + 2) * COST_ROW_H + 8 : 0)
+export const costTableSvg = (W: number, groups: readonly CostGroup[], total: number): string => {
+  const H = costTableHeight(groups)
+  const pad = 10
+  const size = 12
+  const num = `font-family="${FONT}" font-size="${size}" font-variant-numeric="tabular-nums"`
+  const head = `font-family="${FONT}" font-size="10"`
+  const costs = groups.map(g => `≈${fmtCost(g.cost)}`)
+  const totalCost = `≈${fmtCost(total)}`
+  const runs = groups.reduce((n, g) => n + g.n, 0)
+  const s = tr()
+  // Columns from the right: share (%), cost, runs; the bar takes what the name leaves between them.
+  const pctW = textWidth('100%', size)
+  const costW = Math.max(textWidth(s.costAmount, 10), ...[...costs, totalCost].map(c => textWidth(c, size)))
+  const runsW = Math.max(textWidth(s.costRuns, 10), ...groups.map(g => textWidth(`×${g.n}`, size)), textWidth(`×${runs}`, size))
+  const xPct = W - pad
+  const xCost = Math.round(xPct - pctW - 14)
+  const xRuns = Math.round(xCost - costW - 14)
+  const nameX = pad + 16
+  const nameW = Math.round(Math.min(Math.max(0, ...groups.map(g => textWidth(g.label, size))), Math.max(40, (W - 2 * pad) * 0.32)))
+  const barX = nameX + nameW + 12
+  const barW = Math.max(0, xRuns - runsW - 14 - barX)
+  const rowY = (i: number) => 4 + (i + 1) * COST_ROW_H
+  let body = `<rect class="tile" x="0" y="0" width="${W}" height="${H}" rx="4"/>`
+  // The header row: the columns' names, dim.
+  const hy = 4 + COST_ROW_H / 2 + 4
+  body += `<text class="m" ${startText(nameX, hy)} ${head}>${xml(s.costRole)}</text>`
+  if (barW >= 24) body += `<text class="m" ${startText(barX, hy)} ${head}>${xml(s.costShare)}</text>`
+  body += `<text class="m" ${endText(xRuns, hy)} ${head}>${xml(s.costRuns)}</text><text class="m" ${endText(xCost, hy)} ${head}>${xml(s.costAmount)}</text><text class="m" ${endText(xPct, hy)} ${head}>%</text>`
+  groups.forEach((g, i) => {
+    const y = rowY(i)
+    const ty = y + COST_ROW_H / 2 + 4
+    const share = total > 0 ? g.cost / total : 0
+    body += `<line class="ln" x1="${pad}" y1="${y}" x2="${W - pad}" y2="${y}"/>`
+    body += `<rect x="${pad}" y="${y + COST_ROW_H / 2 - 5}" width="10" height="10" rx="2" fill="${g.color}"/>`
+    body += `<text class="t" ${startText(nameX, ty)} font-family="${FONT}" font-size="${size}">${xml(fitText(g.label, size, nameW))}</text>`
+    if (barW >= 24) {
+      const by = y + COST_ROW_H / 2 - 3
+      body += `<rect class="k" x="${barX.toFixed(1)}" y="${by}" width="${barW.toFixed(1)}" height="6" rx="3"/>`
+      if (share > 0) body += `<rect x="${barX.toFixed(1)}" y="${by}" width="${Math.max(3, barW * share).toFixed(1)}" height="6" rx="3" fill="${g.color}"/>`
+    }
+    body += `<text class="s" ${endText(xRuns, ty)} ${num}>×${g.n}</text>`
+    body += `<text class="t" ${endText(xCost, ty)} ${num}>${xml(costs[i]!)}</text>`
+    body += `<text class="s" ${endText(xPct, ty)} ${num}>${shareOf(g.cost, total)}%</text>`
+  })
+  // The total row, over a firmer rule.
+  const y = rowY(groups.length)
+  const ty = y + COST_ROW_H / 2 + 4
+  body += `<line class="yl" x1="${pad}" y1="${y}" x2="${W - pad}" y2="${y}" opacity=".5"/>`
+  body += `<text class="t" ${startText(nameX, ty)} font-family="${FONT}" font-size="${size}" font-weight="600">${xml(s.costTotal)}</text>`
+  body += `<text class="s" ${endText(xRuns, ty)} ${num}>×${runs}</text>`
+  body += `<text class="t" ${endText(xCost, ty)} ${num} font-weight="600">${xml(totalCost)}</text>`
+  body += `<text class="s" ${endText(xPct, ty)} ${num}>${total > 0 ? 100 : 0}%</text>`
+  return svg(W, H, body)
+}
 
 // --- the finished subagents' overview: their counts, then the runs that stand out, each drawn as its own row.
 

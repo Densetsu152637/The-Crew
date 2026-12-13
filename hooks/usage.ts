@@ -129,34 +129,51 @@ export const countAxis = (u: UsageChart, x0: number, x1: number): string => {
   return out
 }
 
-// The axis's markers: in a day every three hours on the clock, in a week each midnight, over the total eight
-// evenly spaced, the last at the window's end. Each carries its label and how the label sits on it.
+// The axis's markers: eight in every window, evenly spaced and each labelled, the last at the window's end. A day
+// marks every three hours back from its end, a week each day back from its end (its start included), the total
+// eight across from its first run to now. Each carries its label and how the label sits on it.
 export type Marker = { t: number; label: string; anchor: 'start' | 'middle' | 'end' }
-export const TOTAL_MARKERS = 8
+export const MARKERS = 8
+export const TOTAL_MARKERS = MARKERS
 
 export const markersOf = (u: UsageChart, isNow: boolean): Marker[] => {
+  const span = u.end - u.start
+  // A day's markers stop short of its start (24 h / 8 = 3 h each); a week's and the total's reach both ends.
+  const reachesStart = u.mode !== 'day'
+  const intervals = reachesStart ? MARKERS - 1 : MARKERS
   const out: Marker[] = []
-  if (u.mode === 'total') {
-    const span = u.end - u.start
-    for (let i = 0; i < TOTAL_MARKERS; i++) {
-      const t = u.start + (i * span) / (TOTAL_MARKERS - 1)
-      const d = new Date(t)
-      const clockTime = `${two(d.getHours())}:${two(d.getMinutes())}`
-      // Short spans by the clock, a few days by weekday and clock, longer ones by weekday and date.
-      const label = span <= DAY_MS ? clockTime : span < 4 * DAY_MS ? `${WEEKDAYS[d.getDay()]} ${clockTime}` : `${WEEKDAYS[d.getDay()]} ${d.getDate()}`
-      const isLast = i === TOTAL_MARKERS - 1
-      out.push({ t, label: isLast && isNow ? tr().now : label, anchor: i === 0 ? 'start' : isLast ? 'end' : 'middle' })
-    }
-    return out
+  for (let i = 0; i < MARKERS; i++) {
+    const t = u.end - ((MARKERS - 1 - i) * span) / intervals
+    const d = new Date(t)
+    const clockTime = `${two(d.getHours())}:${two(d.getMinutes())}`
+    const date = `${WEEKDAYS[d.getDay()]} ${d.getDate()}`
+    // A day by the clock, a week by weekday and date; the total by the clock over a day or less, weekday and clock
+    // over a few days, weekday and date past that.
+    const label =
+      u.mode === 'day' ? clockTime : u.mode === 'week' ? date : span <= DAY_MS ? clockTime : span < 4 * DAY_MS ? `${WEEKDAYS[d.getDay()]} ${clockTime}` : date
+    const isFirst = i === 0 && reachesStart
+    const isLast = i === MARKERS - 1
+    // The end reads "now", or for a window paged back its date as well, so one 14:05 is told from another.
+    const end = isNow ? tr().now : u.mode === 'total' ? label : axisLabel(t, u.mode, true)
+    out.push({ t, label: isLast ? end : label, anchor: isFirst ? 'start' : isLast ? 'end' : 'middle' })
   }
-  const d = new Date(u.start)
-  if (u.mode === 'day') {
-    d.setMinutes(0, 0, 0)
-    while (d.getTime() <= u.start || d.getHours() % 3) d.setHours(d.getHours() + 1)
-    for (; d.getTime() <= u.end; d.setHours(d.getHours() + 3)) out.push({ t: d.getTime(), label: `${two(d.getHours())}:00`, anchor: 'middle' })
-  } else {
-    d.setHours(24, 0, 0, 0)
-    for (; d.getTime() <= u.end; d.setDate(d.getDate() + 1)) out.push({ t: d.getTime(), label: `${WEEKDAYS[d.getDay()]} ${d.getDate()}`, anchor: 'middle' })
+  return out
+}
+
+// The axis labels' font: the largest, from 10 px down to 7, at which every marker's label fits beside the next.
+export const AXIS_FONTS = [10, 9, 8, 7]
+const placeLabels = (markers: Marker[], x: (t: number) => number, lo: number, hi: number, size: number): number[] | null => {
+  let right = -Infinity
+  const out: number[] = []
+  for (const m of markers) {
+    const w = textWidth(m.label, size)
+    const mx = Math.min(hi, Math.max(lo, x(m.t)))
+    // A middle label is nudged inward at the edges rather than left out.
+    let from = m.anchor === 'start' ? mx : m.anchor === 'end' ? mx - w : mx - w / 2
+    from = Math.min(hi - w, Math.max(lo, from))
+    if (from < right + 4) return null
+    right = from + w
+    out.push(from)
   }
   return out
 }
@@ -206,34 +223,44 @@ export const usageSvg = (W: number, u: UsageChart, isNow: boolean): string => {
     })
     .join('')
   const axisY = USAGE_H + 16
-  const s = tr()
   const x = (t: number) => left + ((t - u.start) / (u.end - u.start)) * inner
-  // Each marker is a faint line through the chart, behind its bars, and a tick under it. A day or a week also
-  // labels its end at the right ("now", or the dated end of a paged window); a label that would overlap the one
-  // before it, or the end's, is left out, its marker kept.
+  // Each marker is a faint line through the chart, behind its bars, and a tick under it, its label below; the
+  // labels take the largest font at which all eight fit. Narrower than even 7 px allows, a label that would overlap
+  // the one before it is left out, its marker kept.
   const markers = markersOf(u, isNow)
-  // The right end's label is placed first, so no marker's label crowds it out: over the total, the last marker's.
-  const ends = u.mode === 'total' ? (markers.at(-1)?.label ?? '') : isNow ? s.now : axisLabel(u.end, u.mode, true)
-  const labelled = u.mode === 'total' ? markers.slice(0, -1) : markers
-  const endLeft = ends ? W - pad - textWidth(ends, 10) - 6 : W
-  let right = -Infinity
-  const labels: string[] = []
-  for (const m of labelled) {
-    const w = textWidth(m.label, 10)
-    const mx = Math.min(W - pad, Math.max(left, x(m.t)))
-    const from = m.anchor === 'start' ? mx : m.anchor === 'end' ? mx - w : mx - w / 2
-    if (from < right + 6 || from + w > endLeft || from < 0 || from + w > W) continue
-    right = from + w
-    const at = m.anchor === 'start' ? startText(mx, axisY) : m.anchor === 'end' ? endText(mx, axisY) : `x="${mx.toFixed(1)}" y="${axisY}" text-anchor="middle"`
-    labels.push(`<text class="m" ${at} font-family="${FONT}" font-size="10">${xml(m.label)}</text>`)
+  let size = AXIS_FONTS.at(-1)!
+  let at = null as number[] | null
+  for (const fs of AXIS_FONTS) {
+    at = placeLabels(markers, x, 0, W - pad, fs)
+    if (at) {
+      size = fs
+      break
+    }
   }
+  const labels: string[] = []
+  const widthOf = (m: Marker) => textWidth(m.label, size)
+  const fromOf = (m: Marker) => {
+    const w = widthOf(m)
+    return Math.min(W - pad - w, Math.max(0, m.anchor === 'start' ? x(m.t) : m.anchor === 'end' ? x(m.t) - w : x(m.t) - w / 2))
+  }
+  // Squeezed past 7 px, the end's label ("now") is kept first and the rest fill in from the left around it.
+  const endFrom = fromOf(markers.at(-1)!)
+  let right = -Infinity
+  markers.forEach((m, i) => {
+    const w = widthOf(m)
+    const isLast = i === markers.length - 1
+    const from = at ? at[i]! : fromOf(m)
+    if (!at && !isLast && (from < right + 4 || from + w > endFrom - 4)) return
+    right = from + w
+    labels.push(`<text class="m" ${startText(Number(from.toFixed(1)), axisY)} font-family="${FONT}" font-size="${size}">${xml(m.label)}</text>`)
+  })
   const lines = markers.map(m => `<line class="ln" x1="${x(m.t).toFixed(1)}" y1="2" x2="${x(m.t).toFixed(1)}" y2="${USAGE_H + 7}"/>`).join('')
   return svg(
     W,
     usageHeight,
     `<rect class="tile" x="0" y="0" width="${W}" height="${USAGE_H + 4}" rx="4"/>${lines}${paths}
 ${countAxis(u, left, W - pad)}
-${labels.join('')}${ends ? `<text class="m" ${endText(W - pad, axisY)} font-family="${FONT}" font-size="10">${xml(ends)}</text>` : ''}`,
+${labels.join('')}`,
   )
 }
 
