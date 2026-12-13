@@ -9,7 +9,7 @@ import type { Snapshot } from './keep.ts'
 import { CLAY, COSTUMES, crab, colorOf } from './crabs.ts'
 import { PROFILES, PROFILE_TAG, ROOT_ID, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, jsonChars, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, roleWord, totals, tr, windowOf, withIdle } from './format.ts'
 import type { Usage } from './format.ts'
-import { CRAB_COL, DESKTOP_MS, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, COMPACT_H, SECTION_H, badgeOf, compactDetails, compactRowSvg, costByRole, costLine, costRows, costTableHeight, costTableSvg, crewStats, ctxBar, headerLines, headerRows, detailRows, detailsHeight, detailsSvg, headerStripHeight, headerStripSvg, sectionSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
+import { CRAB_COL, DESKTOP_MS, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, COMPACT_H, SECTION_H, badgeOf, compactDetails, compactRowSvg, compactTitleWidth, costByRole, costLine, costRows, costTableHeight, costTableSvg, crewStats, ctxBar, headerLines, headerRows, detailRows, detailsHeight, detailsSvg, headerStripHeight, headerStripSvg, sectionSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
 import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
 import type { Planned, ProgressInput } from './flow.ts'
 import { USAGE_COLS, axisLabel, usageHeight, usageOf, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure } from './usage.ts'
@@ -1474,7 +1474,7 @@ export const register: Register = (on, options) => {
               <Svg source={compactDrawing(a, !view)} alt={labels.length ? `${labels.join(', ')} — ${alt}` : alt} width={W} height={COMPACT_H} />
               {view && (
                 <Box position="absolute" top={0} left={4} right={0} alignItems="flex-start">
-                  <Button key={`view-${a.id}`} label={fitText(a.description || a.type, 13, W * 0.45)} plain onPress={() => openThread($, a.id, a.agentId ?? '', () => touchThread(a.agentId))} />
+                  <Button key={`view-${a.id}`} label={fitText(a.description || a.type, 13, Math.max(0, compactTitleWidth(W, a, at, badgesOf(a)) - 8))} plain onPress={() => openThread($, a.id, a.agentId ?? '', () => touchThread(a.agentId))} />
                 </Box>
               )}
             </Box>

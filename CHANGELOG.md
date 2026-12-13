@@ -21,6 +21,7 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 ### Fixed
 - **Pane scrolling snapped back to the top.** A development hook left in the release wrote to the plugin's store on every scroll, which redrew the pane, which moved the scroll again: a loop of scroll events that threw the pane back to its top. It is gone, and its stored samples are deleted at session start.
 - **Pane scrolling clipped its end.** The pane is sized by its content, most text rows are drawings now, and a spacer at the end covers the rows the desktop draws taller than the engine counts them, so the pane scrolls to its last row.
+- **Finished titles ran under their badges.** The pressable title laid over a finished row was fitted to 45% of the row while its badges may start at a third of it; it now takes the drawing's own title width, so it stops short of the badges.
 
 ### Removed
 - **The dotted grid backdrop**, which the desktop painted over the panel's content.

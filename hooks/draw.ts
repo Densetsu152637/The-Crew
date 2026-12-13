@@ -415,7 +415,10 @@ export const BADGE_COLORS: Record<string, string> = { Longest: '#3A7BD5', Costli
 export const badgeWidth = (label: string): number => Math.ceil(textWidth(label, 10)) + 12
 export const badge = (x: number, y: number, label: string, color: string): string =>
   `<rect x="${x}" y="${y}" width="${badgeWidth(label)}" height="${BADGE_H}" rx="8" fill="${color}" fill-opacity=".16"/><text ${startText(x + 6, y + 11.5)} font-family="${FONT}" font-size="10" font-weight="600" fill="${color}">${xml(label)}</text>`
-export const compactRowSvg = (W: number, a: AgentRun, at: number, badges: readonly string[] = [], titled = true): string => {
+// The room the title has left of the badges and stats, shared with the press-able title laid over the row so
+// the two never overlap.
+export const compactTitleWidth = (W: number, a: AgentRun, at: number, badges: readonly string[] = []): number => compactLayout(W, a, at, badges).titleW
+const compactLayout = (W: number, a: AgentRun, at: number, badges: readonly string[]) => {
   const color = colorOf(roleOf(a))
   const y = COMPACT_H / 2
   const right = W - MARK_COL
@@ -443,6 +446,10 @@ export const compactRowSvg = (W: number, a: AgentRun, at: number, badges: readon
     bx -= 4
   }
   const titleW = Math.max(0, bx - textX - 6)
+  return { color, y, statsX, textX, stats, pills, titleW }
+}
+export const compactRowSvg = (W: number, a: AgentRun, at: number, badges: readonly string[] = [], titled = true): string => {
+  const { color, y, statsX, textX, stats, pills, titleW } = compactLayout(W, a, at, badges)
   return svg(
     W,
     COMPACT_H,
