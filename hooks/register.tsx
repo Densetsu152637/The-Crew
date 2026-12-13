@@ -682,30 +682,11 @@ const newRun = (agentId: string, at: number, info?: { description?: string; type
   }
 }
 
-// CALIBRATION (dev build only, removed before release): what the desktop pane reports as it scrolls, next
-// to the height the panel drew, so its scroll unit can be measured. Kept under `calibration` in the store.
-let lastDrawn: { gridH: number; offset: number; bodyRows: number; columns: number } | undefined
-const samples: unknown[] = []
-async function sample($: EngineInterface, kind: string, data: Record<string, unknown>): Promise<void> {
-  samples.push({ kind, at: await $.clock.now(), ...data, drawn: lastDrawn })
-  if (samples.length > 60) samples.splice(0, samples.length - 60)
-  try {
-    await $.store.set('calibration', samples)
-  } catch {
-    // Not needed for the panel.
-  }
-}
-
 export const register: Register = (on, options) => {
-  on('ui.scroll', async ($, e, next) => {
-    const moved = await next(e)
-    const s = e as unknown as { requestId?: string; offset: number; by: number; bodyRows: number; contentRows: number; origin: { kind: string } }
-    if (s.requestId === PANE) void sample($, 'scroll', { offset: s.offset, by: s.by, bodyRows: s.bodyRows, contentRows: s.contentRows, origin: s.origin.kind, answered: moved })
-    return moved
-  })
-
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    // Scroll samples a development build kept; nothing reads them.
+    void $.store.delete('calibration').catch(() => undefined)
     // A reload starts from nothing: no timer of the old module, no drawing kept.
     ticker?.timer.cancel()
     ticker = undefined
@@ -1427,7 +1408,16 @@ export const register: Register = (on, options) => {
       )
       // The desktop's deskBreakdown by role, always shown above the main session's row once a subagent ran: a table in a
       // tile, each role's colour, runs, share bar, estimated cost and per cent, and a total row.
-      const deskBreakdown = list.length ? costByRole(everyone) : []
+      const deskBreakdown = list.length && !p.isRolesClosed ? costByRole(everyone) : []
+      // Its button folds and unfolds it, and carries the session's estimated cost either way.
+      const rolesToggle = list.length ? (
+        <Button
+          key="roles"
+          label={`${p.isRolesClosed ? '▸' : '▾'} ${s.byRole} · ≈${fmtCost(tc.cost)}`}
+          plain
+          onPress={() => update($, panel, prev => ({ ...prev, isRolesClosed: !prev.isRolesClosed }))}
+        />
+      ) : null
       const costTableH = costTableHeight(deskBreakdown)
       const costTable = deskBreakdown.length ? (
         <Svg
@@ -1581,6 +1571,7 @@ export const register: Register = (on, options) => {
           <Box flexDirection="column">
             {headerBlock}
             {deskControls}
+            {rolesToggle}
             {costTable}
             {strip}
             {pager('strip-pages', page, starts.length, from, shown, icons.length)}
@@ -1685,10 +1676,10 @@ export const register: Register = (on, options) => {
       const textRows =
         1 + (hasGraph ? 2 : 0) + (isEmpty ? 1 : 0) + (hidden > 0 ? 1 : 0) + (usageNote && hasGraph ? 1 : 0) + (rest.length && showStrip ? 1 : 0) + (restPager ? 1 : 0) + stripList.length + lite.size
       const spacerH = Math.ceil((textRows * 8 + 48) / 4) * 4
-      lastDrawn = { gridH: spacerH, offset: e.props.scroll?.offset ?? -1, bodyRows: e.props.scroll?.bodyRows ?? -1, columns: e.props.bodyColumns }
       const runningColors = running.map(a => colorOf(roleOf(a)))
       const finishedCount = finished.reduce((n, a) => n + (a.folded ?? 1), 0)
       const working = [
+        rolesToggle,
         hasTable && costTable,
         main && drawn(main, `${main.description}: ${modelName(main.model)}, ${main.status === 'running' ? s.isRunning : s.isIdle}`),
         isEmpty && (

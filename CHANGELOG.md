@@ -12,13 +12,14 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 - **Badges.** The runs that stand out carry coloured badges on their rows (Longest, Costliest, Most context, Latest failure) in place of a label line over each.
 
 ### Changed
-- **One-row header.** The desktop header is the main session's crowned crab (walking while it works) and the key figures: cost, time, rate, agents at work, runs done. **▸ Details** opens only the figures that row leaves out: Input, Output and Avg tok/s, then Peak subagents and Avg parallelism. The panel state gains `isHeaderOpen`.
+- **One-row header.** The desktop header is the main session's crowned crab (walking while it works) and the key figures: time, rate, agents at work, runs done. **▸ Details** opens only the figures that row leaves out: Input, Output and Avg tok/s, then Peak subagents and Avg parallelism. The panel state gains `isHeaderOpen`.
 - **Short finished rows.** A finished run is one 34 px line (crab, title, badges, cost, time, status); its model, context, rate and steps show on hover. Running rows keep their full height and gain a bar in the role's colour.
 - **Section headings.** Each section's rule and heading are one drawn line, with a dot per running agent in its role's colour.
 - **Usage chart.** Every window shows eight evenly spaced, labelled markers, the last at its end (`now`); labels shrink before any is dropped. Its controls share one row that wraps, and its legend is gone: the breakdown by role above the main session names the roles in the same colours.
-- **Breakdown by role.** On the desktop, a table in a tile always shown above the main session's row once a subagent ran (colour, runs, share bar, estimated cost, per cent, total row), with no toggle; it drops columns on a narrow pane, and gives way when the rows need the pane's whole size bound. The terminal keeps **▸ Cost by role**, as aligned columns with a block bar.
+- **Breakdown by role.** On the desktop, a table in a tile above the main session's row once a subagent ran (colour, runs, share bar, estimated cost, per cent, total row). Its button, **▾ By role · ≈$12.34**, folds it away and carries the session's estimated cost either way, in place of the header's cost tile. The panel state gains `isRolesClosed`. The table it drops columns on a narrow pane, and gives way when the rows need the pane's whole size bound. The terminal keeps **▸ Cost by role**, as aligned columns with a block bar.
 
 ### Fixed
+- **Pane scrolling snapped back to the top.** A development hook left in the release wrote to the plugin's store on every scroll, which redrew the pane, which moved the scroll again: a loop of scroll events that threw the pane back to its top. It is gone, and its stored samples are deleted at session start.
 - **Pane scrolling clipped its end.** The pane is sized by its content, most text rows are drawings now, and a spacer at the end covers the rows the desktop draws taller than the engine counts them, so the pane scrolls to its last row.
 
 ### Removed

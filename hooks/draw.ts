@@ -305,14 +305,13 @@ export const detailsSvg = (W: number, t: ReturnType<typeof totals>, avg: number,
   svg(W, detailsHeight(crew), tileGrid(W, 0, detailRows(t, avg, crew), HEADER_TILES, HEADER_ROW_GAP))
 
 // The header folded to one row: the crowned crab of the main session, walking while it works, then the figures
-// that matter most at a glance (cost, time, rate, agents at work, runs done). The full grid opens under it on
+// that matter most at a glance (time, rate, agents at work, runs done); the cost is on the breakdown by role. The full grid opens under it on
 // hover or from Details.
 export const STRIP_TILES: TileLayout = { sizes: [[14, 10], [13, 10], [11, 9], [9, 8]], height: 38, labelY: 14, figureY: 31 }
 export const HEADER_CRAB = 42
 export const headerStripTiles = (t: ReturnType<typeof totals>, rate: number, ticks: boolean, running: number, crew: CrewStats | null): Tile[] => {
   const s = tr()
   return [
-    { k: s.cost, spoken: s.estimatedCost, v: '≈' + fmtCost(t.cost) },
     { k: s.time, v: fmtTime(t.time), ...(ticks ? { clockMs: t.time } : {}) },
     { k: s.rate, v: fmtRate(rate, false) },
     { k: s.agentsTile, v: running ? `${running} ${s.runningShort}` : s.idleShort, ...(running ? { color: '#3B9C5F' } : {}) },

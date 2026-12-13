@@ -198,13 +198,24 @@ test('extras: desktop drawings leave a gutter at the right for the scroll bar', 
   await ui.unmount()
 })
 
-test('extras: the cost reads as an estimate: the tile says Cost (est.), the alt says estimated cost', async ($, on) => {
+test('extras: the cost reads as an estimate, on the breakdown by role, which folds to its button', async ($, on) => {
   await session($, on)
   await sub($, 2_000_000)
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  // The header row leaves the cost out; its alt still reads the estimated cost.
   const header = (await ui.findAll({ type: 'Svg' })).find(el => /estimated cost ≈\$/i.test(String(el.props.alt)))
   expect(String(header?.props.alt)).toMatch(/^Estimated cost ≈\$[\d.]+k? · Input /)
-  expect(String(header?.props.source)).toContain('>Cost (est.)</text>')
+  expect(String(header?.props.source)).not.toContain('>Cost (est.)</text>')
+  // The breakdown's button carries the session's cost and folds the table away, and back.
+  const label = async () => String((await ui.find({ type: 'Button', key: 'roles' }))?.props.label)
+  const table = async () => (await ui.findAll({ type: 'Svg' })).find(el => String(el.props.alt).startsWith('By role: '))
+  expect(await label()).toMatch(/^▾ By role · ≈\$\d+\.\d\d$/)
+  expect(String((await table())?.props.source)).toContain('>Est. cost<')
+  await ui.press({ key: 'roles' })
+  expect(await label()).toMatch(/^▸ By role · ≈\$\d+\.\d\d$/)
+  expect(await table()).toBeUndefined()
+  await ui.press({ key: 'roles' })
+  expect(await table()).toBeDefined()
   await ui.unmount()
 })
 
