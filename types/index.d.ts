@@ -1,3 +1,5 @@
+import type { UsageMetric, UsageWindow } from '../hooks/usage.ts'
+
 export type Phase = 'plan' | 'design' | 'delegate' | 'review' | 'close'
 
 export type PlannedTask = {
@@ -71,13 +73,13 @@ export type Panel = {
   /** The desktop's breakdown by role is folded to its button, which still shows the session's estimated cost. */
   isRolesClosed?: boolean
   /** The usage chart's window: the last day (the default), the last week, or the whole session. */
-  usage?: 'day' | 'week' | 'total'
+  usage?: UsageWindow
   /** How many windows back the usage chart is paged; 0 ends at now. */
   usageBack?: number
   /** Whose runs the usage chart counts: this session's (the default) or every stored session of this project. */
   usageScope?: 'session' | 'all'
   /** What the usage chart stacks: agents (the default), estimated cost, or tokens (input + output). */
-  usageMetric?: 'agents' | 'cost' | 'tokens'
+  usageMetric?: UsageMetric
   /** The finished strip's runs are listed as one-line rows, each opening its thread. */
   isStripList?: boolean
   /** Which page of the finished strip (or its list, or the collapsed strip) is shown; 0 is the first. */

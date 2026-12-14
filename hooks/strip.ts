@@ -3,7 +3,7 @@
 
 import type { AgentRun } from '../types'
 import { colorOf } from './crabs.ts'
-import { clip, costumeOf, fmtTokens, FONT, isFolded, jsonChars, roleOf, statusWord, xml } from './format.ts'
+import { clip, costumeOf, fmtTokens, FONT, isFolded, jsonChars, roleOf, runTitle, statusWord, xml } from './format.ts'
 import { GRID_TILE, endText, rowCrab, svg } from './draw.ts'
 
 // A strip of crabs, one per run, in rows that wrap at the pane's width: collapsed, every agent; under the
@@ -18,7 +18,7 @@ export const stripIcon = (a: AgentRun): StripIcon => ({
   k: costumeOf(a),
   c: colorOf(roleOf(a)),
   status: a.status,
-  title: `${a.description || a.type}: ${statusWord(a.status)}`,
+  title: `${runTitle(a)}: ${statusWord(a.status)}`,
   ...(isFolded(a) ? { count: a.folded } : {}),
 })
 
@@ -105,4 +105,4 @@ export const stripSvg = (W: number, icons: readonly StripIcon[], room: number): 
 }
 
 // The runs a strip shows, in words: "Build it: finished; Check docs: failed".
-export const stripAlt = (runs: readonly AgentRun[]): string => clip(runs.map(a => `${a.description || a.type}: ${statusWord(a.status)}`).join('; '), ALT_CLIP)
+export const stripAlt = (runs: readonly AgentRun[]): string => clip(runs.map(a => `${runTitle(a)}: ${statusWord(a.status)}`).join('; '), ALT_CLIP)

@@ -15,14 +15,50 @@ export const MAX_TITLE = 120
 export const ACCENT = '#8f8cf4'
 export const DONE = '#5fbf8f'
 
+// What a progress call asks, as parseProgress leaves it: numbers finite, texts trimmed, a blank title absent.
 export type ProgressInput = {
   title?: string
   total?: number
   done?: number
   phase?: Phase
   finished?: boolean
-  // `tier` is the 1.x field: accepted and ignored until 3.0.
-  tasks?: { title?: string; role?: string; tier?: string; after?: number[] }[]
+  tasks?: { title?: string; role?: string; after?: number[] }[]
+}
+
+// The tool's input is the model's: the schema is advice, so each field is checked where it enters.
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const finite = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+// A text trimmed; a blank or non-text one is absent.
+const wording = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
+
+const parseTask = (v: unknown): NonNullable<ProgressInput['tasks']>[number] | undefined => {
+  if (!isRecord(v)) return undefined
+  const { title, role, after } = v
+  return {
+    title: wording(title),
+    role: wording(role),
+    after: Array.isArray(after) ? after.flatMap(n => finite(n) ?? []) : undefined,
+  }
+}
+
+// The tool call's input as a ProgressInput. `tier` is the 1.x field: accepted and ignored until 3.0.
+export const parseProgress = (raw: unknown): ProgressInput => {
+  const v = isRecord(raw) ? raw : {}
+  return {
+    title: wording(v.title),
+    total: finite(v.total),
+    done: finite(v.done),
+    phase: PHASES.find(p => p === v.phase),
+    finished: typeof v.finished === 'boolean' ? v.finished : undefined,
+    tasks: Array.isArray(v.tasks) ? v.tasks.flatMap(t => parseTask(t) ?? []) : undefined,
+  }
+}
+
+// What a subagent's step call asks, checked as parseProgress checks a flow's: numbers finite, a note a trimmed text.
+export type StepInput = { done?: number; total?: number; note?: string }
+export const parseStep = (raw: unknown): StepInput => {
+  const v = isRecord(raw) ? raw : {}
+  return { done: finite(v.done), total: finite(v.total), note: wording(v.note) }
 }
 
 // ---------------------------------------------------------------------------
@@ -38,8 +74,13 @@ export const blank = (): Flow => ({
   tasks: [],
 })
 
-export const isNewFlow = (prev: Flow | null, input: ProgressInput): boolean =>
-  !prev || prev.isFinished || (input.title !== undefined && clip(input.title.trim(), MAX_TITLE) !== prev.title)
+// The title a call names, as stored; absent for a call that names none (a blank title names none).
+const titleOf = (input: ProgressInput): string | undefined => (input.title ? clip(input.title, MAX_TITLE) : undefined)
+
+export const isNewFlow = (prev: Flow | null, input: ProgressInput): boolean => {
+  const title = titleOf(input)
+  return !prev || prev.isFinished || (title !== undefined && title !== prev.title)
+}
 
 // Only a known profile is kept: the name picks the task's costume.
 export const roleName = (v: string): string => {
@@ -49,10 +90,10 @@ export const roleName = (v: string): string => {
 
 export const cleanTasks = (tasks: ProgressInput['tasks']): PlannedTask[] | undefined =>
   tasks
-    ?.filter(t => t.title?.trim())
+    ?.filter(t => t.title)
     .slice(0, MAX_TASKS)
     .map(t => ({
-      title: (t.title ?? '').trim(),
+      title: t.title ?? '',
       role: roleName(t.role ?? ''),
       after: (t.after ?? []).filter(n => Number.isInteger(n) && n > 0).slice(0, MAX_AFTER),
     }))
@@ -63,10 +104,10 @@ export const merge = (prev: Flow | null, input: ProgressInput): Flow => {
   const tasks = cleanTasks(input.tasks) ?? base.tasks
   const total = Math.min(MAX_TASKS, Math.max(0, Math.round(input.total ?? (input.tasks ? tasks.length : base.total))))
   const done = Math.min(total || Infinity, Math.max(0, Math.round(input.done ?? base.done)))
-  const phase = input.phase && PHASES.includes(input.phase) ? input.phase : base.phase
+  const phase = input.phase ?? base.phase
   return {
     ...base,
-    title: clip(input.title?.trim() || base.title, MAX_TITLE),
+    title: titleOf(input) ?? base.title,
     total,
     done,
     phase: input.finished ? 'close' : phase,
@@ -197,8 +238,18 @@ export type Planned = PlannedTask & { n: number }
 
 export const plannedOf = (f: Flow | null, list: AgentRun[]): Planned[] => {
   if (!f || f.isFinished) return []
-  const started = new Set(list.map(a => norm(a.description)))
-  return (f.tasks ?? []).map((t, i) => ({ ...t, n: i + 1 })).filter(t => !started.has(norm(t.title)))
+  // Each started run takes one planned task of its title: two planned tasks of one title do not both
+  // vanish when one of them starts.
+  const started = new Map<string, number>()
+  for (const a of list) started.set(norm(a.description), (started.get(norm(a.description)) ?? 0) + 1)
+  return (f.tasks ?? [])
+    .map((t, i) => ({ ...t, n: i + 1 }))
+    .filter(t => {
+      const left = started.get(norm(t.title)) ?? 0
+      if (left === 0) return true
+      started.set(norm(t.title), left - 1)
+      return false
+    })
 }
 
 export const plannedSvg = (W: number, p: Planned): string => {

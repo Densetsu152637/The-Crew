@@ -285,11 +285,13 @@ export const crab = (x: number, y: number, costume: string, dim = false, isWalki
     else last.boxes.push({ x: cx, y: cy, w, h })
   }
   const d = (boxes: readonly Box[]) => boxes.map(b => `M${b.x} ${b.y}h${b.w}v${b.h}h-${b.w}z`).join('')
-  const draw = COSTUMES[costume] ?? ((g: Fill) => crabBody(g))
-  draw(f, colorOf(costume))
+  // A name that is no costume draws the plain crab, and is never written into the markup.
+  const known = Object.hasOwn(COSTUMES, costume) ? costume : 'other'
+  const draw = COSTUMES[known] ?? ((g: Fill) => crabBody(g))
+  draw(f, colorOf(known))
   const group = (cls: string) => `<g class="${cls}">${(groups.get(cls) ?? []).map(r => `<path fill="${r.c}" d="${d(r.boxes)}"/>`).join('')}</g>`
   const props = [...groups.keys()].filter(k => k !== 'bd' && k !== 'la' && k !== 'lb')
   const body = `<g class="bd">${(groups.get('bd') ?? []).map(r => `<path fill="${r.c}" d="${d(r.boxes)}"/>`).join('')}${props.map(group).join('')}</g>`
   const place = `translate(${x},${y}) scale(${scale})`
-  return `<g transform="${place}" opacity="${dim ? 0.45 : 1}" shape-rendering="crispEdges"><g class="c-${costume}${isWalking ? ' run' : ''}">${body}${group('la')}${group('lb')}</g></g>`
+  return `<g transform="${place}" opacity="${dim ? 0.45 : 1}" shape-rendering="crispEdges"><g class="c-${known}${isWalking ? ' run' : ''}">${body}${group('la')}${group('lb')}</g></g>`
 }

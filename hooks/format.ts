@@ -1,10 +1,12 @@
 // Words, figures and what a run is: strings, roles and costumes, prices and cost, token and time formats, rates.
 // Pure: imports nothing that runs the engine, so tools/ can import it under Node's type stripping.
 
-import type { AgentRun } from '../types'
+import type { AgentRun, AgentStatus } from '../types'
 import { COSTUMES } from './crabs.ts'
 
 export const ROOT_ID = 'root'
+// The id of the one row that carries the totals of the subagents folded out of a large stored copy.
+export const FOLD_ID = 'crew:folded'
 // Workflow profiles a dispatched agent can carry; `root` is the main session's row alone.
 export const PROFILES: readonly string[] = [
   'explorer', 'implementer', 'validator', 'critic', 'documenter', 'tester', 'manager',
@@ -106,6 +108,8 @@ export const STRINGS = {
     costliestAgent: 'Most expensive agent',
     fullestAgent: 'Most context used',
     latestFailure: 'Latest failure',
+    earlierOne: 'earlier subagent',
+    earlierMany: 'earlier subagents',
     role: {
       other: 'other',
       root: 'root', manager: 'manager', explorer: 'explorer', implementer: 'implementer', validator: 'validator',
@@ -121,12 +125,15 @@ export const tr = () => STRINGS.en
 
 // Role and effort words as shown; anything unknown shows as it came.
 export const roleWord = (role: string): string => (Object.hasOwn(tr().role, role) ? (tr().role as Record<string, string>)[role] : undefined) ?? role
-export const effortWord = (effort: string): string => (tr().effort as Record<string, string>)[effort] ?? effort
+export const effortWord = (effort: string): string => (Object.hasOwn(tr().effort, effort) ? (tr().effort as Record<string, string>)[effort] : undefined) ?? effort
 
 export const FONT = "-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif"
 
+// What XML 1.0 cannot carry: control characters but tab, LF and CR, a surrogate with no partner, U+FFFE and U+FFFF.
+// One of them makes the whole drawing unparseable, so its row draws blank.
+const XML_ILLEGAL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g
 export const xml = (s: string): string =>
-  s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
+  s.replace(XML_ILLEGAL, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
 
 // What `s` takes in the pane's tree, which carries it as a JSON string: its quotes and backslashes escaped.
 // A string's length once serialized into the tree, remembered: the same drawing is measured on every redraw.
@@ -140,7 +147,12 @@ export const jsonChars = (s: string): number => {
   return n
 }
 
-export const clip = (s: string, max: number): string => (s.length > max ? s.slice(0, Math.max(1, max - 1)) + '…' : s)
+// Cut by characters, not UTF-16 units: an emoji is never cut in half.
+export const clip = (s: string, max: number): string => {
+  if (s.length <= max) return s
+  const chars = [...s]
+  return chars.length > max ? chars.slice(0, Math.max(1, max - 1)).join('') + '…' : s
+}
 
 // CJK, fullwidth forms and emoji advance about 1em; at 0.56em a Chinese title was sized at half its width and the bar drew over it.
 // 中日韩文字、全角标点和 emoji 约占 1em；按 0.56em 算时中文标题宽度被低估近一半，进度条会压到标题上。
@@ -266,7 +278,8 @@ export const norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}
 // Past 999, two decimals in the unit: "999", "1.20k", "12.35M", "2.34B". The unit is chosen after rounding, so
 // 999,999 reads "1.00M", not "1000.00k".
 export const TOKEN_UNITS: [number, string][] = [[1e3, 'k'], [1e6, 'M'], [1e9, 'B'], [1e12, 'T']]
-export const fmtTokens = (n: number): string => {
+export const fmtTokens = (value: number): string => {
+  const n = Number.isFinite(value) ? value : 0
   if (Math.round(n) < 1e3) return `${Math.round(n)}`
   for (const [u, unit] of TOKEN_UNITS) {
     const v = (n / u).toFixed(2)
@@ -286,7 +299,10 @@ export const fmtRate = (n: number, unit = true, decimals: 0 | 1 = 0): string => 
 }
 
 // Always two decimals: "$4.21", "$42.10", "$421.00"; past $1000 in thousands, "$1.23k", "$12.35k".
-export const fmtCost = (usd: number): string => (Number(usd.toFixed(2)) >= 1e3 ? `$${(usd / 1e3).toFixed(2)}k` : `$${usd.toFixed(2)}`)
+export const fmtCost = (value: number): string => {
+  const usd = Number.isFinite(value) ? value : 0
+  return Number(usd.toFixed(2)) >= 1e3 ? `$${(usd / 1e3).toFixed(2)}k` : `$${usd.toFixed(2)}`
+}
 
 export const fmtTime = (ms: number): string => {
   const s = Math.max(0, Math.round(ms / 1000))
@@ -298,15 +314,25 @@ export const fmtTime = (ms: number): string => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
-// At most this many idle spans are kept on a run; past it the two oldest merge into one.
+// At most this many idle spans are kept on a run; past it the two closest together merge into one.
 export const IDLE_SPANS = 8
 
 // A run's idle spans with one more added, kept to IDLE_SPANS.
 export const withIdle = (idle: readonly [number, number][] | undefined, span: [number, number]): [number, number][] => {
-  const out = [...(idle ?? []), span]
+  const out = [...(idle ?? []), span].sort((x, y) => x[0] - y[0])
   while (out.length > IDLE_SPANS) {
-    const [a, b] = out
-    out.splice(0, 2, [a![0], b![1]])
+    // The neighbours with the least between them: merging them counts the least work time as idle.
+    let at = 0
+    let least = Infinity
+    for (let i = 0; i + 1 < out.length; i++) {
+      const gap = out[i + 1]![0] - out[i]![1]
+      if (gap < least) {
+        least = gap
+        at = i
+      }
+    }
+    const [a, b] = [out[at]!, out[at + 1]!]
+    out.splice(at, 2, [a[0], Math.max(a[1], b[1])])
   }
   return out
 }
@@ -358,7 +384,7 @@ export const sessionRate = (list: readonly AgentRun[], at: number): number =>
 export const averageRate = (t: ReturnType<typeof totals>): number => (t.time > 0 ? (t.output * 1000) / t.time : 0)
 
 export const totals = (list: AgentRun[], at: number) => {
-  const cost = list.reduce((s, a) => s + a.costUsd, 0)
+  const cost = list.reduce((s, a) => s + (Number.isFinite(a.costUsd) ? a.costUsd : 0), 0)
   // `|| 0`: a row kept from before the split has neither count.
   const input = list.reduce((s, a) => s + (a.inputTokens || 0), 0)
   const output = list.reduce((s, a) => s + (a.outputTokens || 0), 0)
@@ -385,13 +411,34 @@ export const progressOf = (a: AgentRun): number | null => {
 export const ctxOf = (a: AgentRun): number => (a.contextMax ? Math.min(100, Math.round((a.contextTokens / a.contextMax) * 100)) : 0)
 
 // The status word a row's mark is read as.
-export const statusWord = (status: string): string => {
+export const statusWord = (status: AgentStatus): string => {
   const s = tr()
-  return status === 'running' ? s.isRunning : status === 'failed' ? s.failed : status === 'idle' ? s.isIdle : s.isFinished
+  switch (status) {
+    case 'running':
+      return s.isRunning
+    case 'failed':
+      return s.failed
+    case 'idle':
+      return s.isIdle
+    case 'done':
+      return s.isFinished
+  }
 }
 
 // A run kept as one row carrying the totals of many (a folded copy) has no single span of its own.
-export const isFolded = (a: AgentRun): boolean => (a.folded ?? 1) > 1
+export const isFolded = (a: AgentRun): boolean => a.id === FOLD_ID
+
+// How many runs a row stands for, and how many of them failed: a folded row carries both, any other is one run.
+export const runCount = (a: AgentRun): number => (isFolded(a) ? Math.max(0, a.folded ?? 0) : 1)
+export const failedCount = (a: AgentRun): number => (isFolded(a) ? Math.max(0, a.foldedFailed ?? 0) : a.status === 'failed' ? 1 : 0)
+
+// What a row is titled: its description, else its type; the folded row's is built here, in the pane's words.
+export const runTitle = (a: AgentRun): string => {
+  if (!isFolded(a)) return a.description || a.type
+  const s = tr()
+  const n = Math.max(0, Math.round(a.folded ?? 0))
+  return `${n} ${n === 1 ? s.earlierOne : s.earlierMany}`
+}
 
 // When each run started, earliest first: the order a strip draws them in.
 export const byStart = (list: readonly AgentRun[]): AgentRun[] => [...list].sort((x, y) => x.startedAt - y.startedAt)

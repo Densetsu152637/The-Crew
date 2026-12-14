@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { AgentInfo, AgentStatus as HostStatus, EngineInterface, Register, SessionContextUsage, SessionUsage, Timer } from 'claude-code'
+import type { AgentInfo, AgentStatus as HostStatus, EngineInterface, Register, SessionContextUsage, SessionUsage, Timer, TurnCompleteReason } from 'claude-code'
 
 import type { AgentRun, Flow, Panel } from '../types'
 
@@ -7,11 +7,11 @@ import { INDEX_KEY, fitSnapshot, hasTelemetry, projectKey, textBytes, promote, r
 import { recordRoots, resetArchiveScan, scanArchived } from './archive.ts'
 import type { Snapshot } from './keep.ts'
 import { CLAY, COSTUMES, colorOf } from './crabs.ts'
-import { PROFILES, PROFILE_TAG, ROOT_ID, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, jsonChars, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, roleWord, totals, tr, windowOf, withIdle } from './format.ts'
+import { PROFILES, PROFILE_TAG, runCount, runTitle, ROOT_ID, averageRate, byStart, clip, costOf, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, jsonChars, modelName, norm, progressOf, rateOf, roleLabel, roleOf, roleOfSpawn, runModel, sampled, sessionRate, statusWord, roleWord, totals, tr, windowOf, withIdle } from './format.ts'
 import type { Usage } from './format.ts'
 import { CRAB_COL, DESKTOP_MS, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, COMPACT_H, SECTION_H, badgeOf, compactDetails, compactRowSvg, compactTitleWidth, costByRole, costLine, costRows, costTableHeight, costTableSvg, crewStats, ctxBar, headerLines, headerRows, detailRows, detailsHeight, detailsSvg, headerStripHeight, headerStripSvg, sectionSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
-import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
-import type { Planned, ProgressInput } from './flow.ts'
+import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, parseProgress, parseStep, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
+import type { Planned } from './flow.ts'
 import { USAGE_COLS, axisLabel, usageHeight, usageOfCached, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure, chartTop } from './usage.ts'
 import type { UsageChart, UsageWindow, UsageMetric } from './usage.ts'
 import { stripAlt, stripIcon, stripPages, stripRoom, stripSvg } from './strip.ts'
@@ -112,11 +112,25 @@ const lastLine = (text: string): string =>
   clip((text.split('\n').map(l => l.trim()).filter(Boolean).at(-1) ?? '').replace(/\s+/g, ' '), 160)
 
 // Why a turn that did not answer ended, in a few words, with what the API or the turn said of it.
-const failReasonOf = (reason: string, answer: string, refusal?: { category: string | null; explanation: string | null }): string => {
+const failReasonOf = (reason: TurnCompleteReason, answer: string, refusal?: { category: string | null; explanation: string | null }): string => {
   const s = tr()
-  const word = reason === 'aborted' ? s.interrupted : reason === 'refusal' ? s.refused : s.apiError
-  const detail = reason === 'refusal' ? (refusal?.explanation || refusal?.category || '') : lastLine(answer)
-  return detail ? `${word}: ${clip(detail.replace(/\s+/g, ' '), 160)}` : word
+  const said = (word: string, detail: string): string => (detail ? `${word}: ${clip(detail.replace(/\s+/g, ' '), 160)}` : word)
+  switch (reason) {
+    case 'answer':
+      // An answer is no failure: nothing to say.
+      return ''
+    case 'aborted':
+      return said(s.interrupted, lastLine(answer))
+    case 'refusal':
+      return said(s.refused, refusal?.explanation || refusal?.category || '')
+    case 'error':
+      return said(s.apiError, lastLine(answer))
+    default: {
+      // A reason the engine adds later is named as it is, not read as an API error.
+      const unknown: never = reason
+      return said(String(unknown), lastLine(answer))
+    }
+  }
 }
 // A teammate's status in a terminal pane of its own is the word it last wrote in its team's roster, which a pane
 // that closed or died leaves standing: the list is no word on it, and its row follows its events alone.
@@ -237,6 +251,7 @@ const heard = (agentId: string, at: number): void => {
 // folds rows only in the stored copy, which is loaded after `session.start` has cleared all of these.)
 const forget = (agentId: string): void => {
   rowedAgents.delete(agentId)
+  finishedAgents.delete(agentId)
   heardAt.delete(agentId)
   inTool.delete(agentId)
   abortedAgents.delete(agentId)
@@ -268,11 +283,45 @@ async function togglePane($: EngineInterface): Promise<boolean> {
 
 async function autoOpen($: EngineInterface, key: string): Promise<void> {
   // Each reason opens the pane once: the keys already used are kept, so a closed pane is not reopened by
-  // a different reason taking turns with an earlier one.
-  const p = await read($, panel)
-  if ((p.autoOpened ?? []).includes(key)) return
-  await update($, panel, prev => ({ ...prev, autoOpened: [...(prev.autoOpened ?? []), key] }))
-  void $.ui.open({ id: PANE, title: tr().pane })
+  // a different reason taking turns with an earlier one. The key is taken in the same update that checks it,
+  // so two callers at once do not both open; a refused open gives it back, and a later call tries again.
+  let isTaken = false
+  await update($, panel, prev => {
+    const used = prev.autoOpened ?? []
+    isTaken = !used.includes(key)
+    return isTaken ? { ...prev, autoOpened: [...used, key] } : prev
+  })
+  if (!isTaken) return
+  try {
+    await $.ui.open({ id: PANE, title: tr().pane })
+  } catch {
+    await update($, panel, prev => ({ ...prev, autoOpened: (prev.autoOpened ?? []).filter(k => k !== key) }))
+  }
+}
+
+// Panel bookkeeping around an event the panel only observes: a failure is logged and let go, never thrown into the
+// tool call, spawn or turn it watches. The value of `f`, or undefined after a failure.
+async function safely<T>($: EngineInterface, what: string, f: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await f()
+  } catch (err) {
+    try {
+      $.ui.log(`the-crew: ${what}: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' })
+    } catch {
+      // A host with no log: the failure is let go.
+    }
+    return undefined
+  }
+}
+
+// A finished subagent reused at `at`: its row is running again under its new task, first under Running, unless
+// the caller just adopted it (`isAdopted`). Whatever the event it was heard in, the same four steps.
+async function markReused($: EngineInterface, agentId: string, at: number, task?: Task, isAdopted = false): Promise<void> {
+  finishedAgents.delete(agentId)
+  heard(agentId, at)
+  if (!isAdopted) await update($, agents, list => renew(list, agentId, at, task))
+  await update($, now, () => at)
+  await syncTicker($)
 }
 
 const memo = makeMemo()
@@ -302,6 +351,8 @@ async function projectRoot($: EngineInterface): Promise<string> {
 // first drawn, and again after the scope is chosen anew. `null` until a read is complete.
 type OtherSessions = { runs: AgentRun[]; sessions: number; folded: number }
 let otherSessions: OtherSessions | null = null
+// Counts the times `otherSessions` was dropped: a read that began before a drop is stale and is not kept.
+let otherGeneration = 0
 
 // Copies saved before 2.0 name no folder and stay out. `isComplete` is false when the project or the store
 // could not be read: the result is drawn but not kept, so the next drawing reads again.
@@ -340,17 +391,20 @@ const inOrder = <T,>(f: () => Promise<T>): Promise<T> => {
 }
 
 const writeSnapshot = ($: EngineInterface, snapshot: Snapshot, bytes: number): Promise<void> => inOrder(() => writeSnapshotNow($, snapshot, bytes))
+// The engine's store names no capacity refusal apart from any other write error, so one write drops at most this
+// many other sessions' copies: a transient error does not empty the store.
+const MAX_EVICTIONS = 3
 async function writeSnapshotNow($: EngineInterface, snapshot: Snapshot, bytes: number): Promise<void> {
   const { index, dropped } = touchIndex(await $.store.get(INDEX_KEY), sessionId, bytes)
   for (const id of dropped) await $.store.delete(snapshotKey(id))
   const others = index.slice(1)
-  for (;;) {
+  for (let evicted = 0; ; evicted++) {
     try {
       await $.store.set(snapshotKey(sessionId), snapshot)
       await $.store.set(INDEX_KEY, [index[0], ...others])
       return
     } catch (err) {
-      const oldest = others.pop()
+      const oldest = evicted < MAX_EVICTIONS ? others.pop() : undefined
       if (!oldest) throw err
       await $.store.delete(snapshotKey(oldest.id))
     }
@@ -359,16 +413,20 @@ async function writeSnapshotNow($: EngineInterface, snapshot: Snapshot, bytes: n
 
 // Copies left behind by an index that lost them (a write cut short, an older version): let go, so they
 // never count against the store's cap unseen.
-async function sweepStore($: EngineInterface): Promise<void> {
-  const known = new Set(readIndex(await $.store.get(INDEX_KEY)).map(e => snapshotKey(e.id)))
-  for (const key of await $.store.keys()) if (key.startsWith('session:') && !known.has(key)) await $.store.delete(key)
-}
+// Run in order with the writers, the index read inside: a save landing between the index and the keys would
+// otherwise have its fresh copy let go as unknown.
+const sweepStore = ($: EngineInterface): Promise<void> =>
+  inOrder(async () => {
+    const known = new Set(readIndex(await $.store.get(INDEX_KEY)).map(e => snapshotKey(e.id)))
+    for (const key of await $.store.keys()) if (key.startsWith('session:') && !known.has(key)) await $.store.delete(key)
+  })
 
 // A session opened again goes first in the index, so one in use is the last to be dropped, however old.
-async function promoteSession($: EngineInterface): Promise<void> {
-  const index = promote(await $.store.get(INDEX_KEY), sessionId)
-  if (index) await $.store.set(INDEX_KEY, index)
-}
+const promoteSession = ($: EngineInterface): Promise<void> =>
+  inOrder(async () => {
+    const index = promote(await $.store.get(INDEX_KEY), sessionId)
+    if (index) await $.store.set(INDEX_KEY, index)
+  })
 
 // Copies of sessions the desktop app has archived are let go at once (see archive.ts); the open session's never.
 const ARCHIVE_SCAN_MS = 5 * 60_000
@@ -406,8 +464,33 @@ async function discardArchived($: EngineInterface): Promise<void> {
   }
 }
 
-async function saveSnapshot($: EngineInterface): Promise<void> {
+// One save runs at a time: a save asked for meanwhile (the timer, a turn's end) runs once more after it, from the
+// state as it is then, so an older state never queues its write last. The promise is the one in flight, so a
+// caller that must have its copy written (a turn's end, a session's) waits for that rerun too.
+let saving: Promise<void> | undefined
+let isSaveDue = false
+function saveSnapshot($: EngineInterface): Promise<void> {
   saveTimer = undefined
+  if (saving) {
+    isSaveDue = true
+    return saving
+  }
+  const run = (async () => {
+    try {
+      do {
+        isSaveDue = false
+        await saveSnapshotOnce($)
+      } while (isSaveDue)
+    } finally {
+      saving = undefined
+      isSaveDue = false
+    }
+  })()
+  saving = run
+  return run
+}
+
+async function saveSnapshotOnce($: EngineInterface): Promise<void> {
   if (!sessionId) return
   // After a `/clear` the process goes on under a new id with no `session.start`: the copy follows the current id,
   // so the cleared session's copy (written at its `session.end`) is not overwritten by what comes after it.
@@ -447,7 +530,7 @@ async function saveSnapshot($: EngineInterface): Promise<void> {
 let lastSaved = ''
 
 const scheduleSave = ($: EngineInterface): void => {
-  if (sessionId && !saveTimer) saveTimer = $.clock.after(SAVE_MS, () => void saveSnapshot($))
+  if (sessionId && !saveTimer) saveTimer = $.clock.after(SAVE_MS, () => saveSnapshot($))
 }
 
 // The stored copy of this session, if any, loaded only into an empty panel (a hot reload keeps the live
@@ -486,10 +569,32 @@ const isBusy = async ($: EngineInterface): Promise<boolean> =>
 let hostTimer: Timer | undefined
 let recheckTimer: Timer | undefined
 
-// `list` is the rows as a caller just wrote them, which spares a read.
+// `list` is the rows as a caller just wrote them, which spares a read. One call decides at a time: a call made
+// meanwhile runs once more after it, reading the rows as they are then, so two never set a ticker the other cancels.
+let isSyncing = false
+let isSyncDue = false
 async function syncTicker($: EngineInterface, list?: readonly AgentRun[]): Promise<void> {
+  if (isSyncing) {
+    isSyncDue = true
+    return
+  }
+  isSyncing = true
+  try {
+    let given = list
+    do {
+      isSyncDue = false
+      await syncTickerNow($, given)
+      given = undefined
+    } while (isSyncDue)
+  } finally {
+    isSyncing = false
+    isSyncDue = false
+  }
+}
+
+async function syncTickerNow($: EngineInterface, list?: readonly AgentRun[]): Promise<void> {
   const isAgentBusy = (list ?? (await read($, agents))).some(a => a.status === 'running')
-  if (isAgentBusy && !hostTimer) hostTimer = $.clock.every(HOST_MS, () => void reconcileHost($))
+  if (isAgentBusy && !hostTimer) hostTimer = $.clock.every(HOST_MS, () => reconcileHost($))
   if (!isAgentBusy && hostTimer) {
     hostTimer.cancel()
     hostTimer = undefined
@@ -498,7 +603,7 @@ async function syncTicker($: EngineInterface, list?: readonly AgentRun[]): Promi
   const ms = isAgentBusy || (await read($, root))?.status === 'running' ? (isDesktop ? DESKTOP_MS : FAST_MS) : 0
   if (ticker?.ms === ms) return
   ticker?.timer.cancel()
-  ticker = ms ? { ms, timer: $.clock.every(ms, () => void tick($)) } : undefined
+  ticker = ms ? { ms, timer: $.clock.every(ms, () => tick($)) } : undefined
 }
 
 // The engine's list, or nothing from a host without one.
@@ -572,7 +677,14 @@ function recheck($: EngineInterface, at: number): void {
   if (recheckTimer) return
   const wait = (ms: number): void => {
     recheckTimer = $.clock.after(ms, async () => {
-      const t = await $.clock.now()
+      let t: number
+      try {
+        t = await $.clock.now()
+      } catch {
+        // No clock now: the timer is let go, so the next end of a turn sets one again.
+        recheckTimer = undefined
+        return
+      }
       if (t < recheckDue) return wait(recheckDue - t)
       recheckTimer = undefined
       await reconcileHost($)
@@ -589,9 +701,13 @@ async function touchNow($: EngineInterface, at: number): Promise<void> {
 }
 
 async function tick($: EngineInterface): Promise<void> {
-  const at = await $.clock.now()
-  if (await isBusy($)) await update($, now, () => at)
-  await syncTicker($)
+  try {
+    const at = await $.clock.now()
+    if (await isBusy($)) await update($, now, () => at)
+    await syncTicker($)
+  } catch {
+    // A host with no clock, or a store that refuses: the next tick tries again.
+  }
 }
 
 // The band's drawing as last made. While its inputs stand it is the same string, so the engine does not
@@ -693,32 +809,40 @@ export const register: Register = (on, options) => {
     } catch {
       sessionId = ''
     }
-    // Another session in the same process (not a reload, which starts with no id) may open the pane again.
-    if (before && sessionId !== before) await update($, panel, prev => ({ ...prev, autoOpened: [] }))
     sessionCwd = typeof e.cwd === 'string' ? projectKey(e.cwd) : ''
     otherSessions = null
-    // A panel with nothing on it yet starts collapsed when `startCollapsed` says so, else as it is; a resumed copy then sets its own.
-    if (options.startCollapsed === 'on' && (await read($, agents)).length === 0 && (await read($, root)) === null) {
-      await update($, panel, prev => ({ ...prev, isCompact: true }))
-    }
-    // A new session's strips open on their first page.
-    await update($, panel, prev => (prev.stripPage ? { ...prev, stripPage: 0 } : prev))
-    await loadSnapshot($)
+    otherGeneration++
+    // Each step below is guarded alone: one that fails must not leave the ticker, the tools or the command unset.
+    await safely($, 'panel reset', async () => {
+      // Another session in the same process (not a reload, which starts with no id) may open the pane again.
+      if (before && sessionId !== before) await update($, panel, prev => ({ ...prev, autoOpened: [] }))
+      // A panel with nothing on it yet starts collapsed when `startCollapsed` says so, else as it is; a resumed copy then sets its own.
+      if (options.startCollapsed === 'on' && (await read($, agents)).length === 0 && (await read($, root)) === null) {
+        await update($, panel, prev => ({ ...prev, isCompact: true }))
+      }
+      // A new session's strips open on their first page.
+      await update($, panel, prev => (prev.stripPage ? { ...prev, stripPage: 0 } : prev))
+    })
+    await safely($, 'stored copy', () => loadSnapshot($))
     try {
       await promoteSession($)
       await sweepStore($)
     } catch {
       // A store that cannot be listed is swept next time.
     }
-    archiveTimer?.cancel()
-    resetArchiveScan()
-    void discardArchived($)
-    archiveTimer = $.clock.every(ARCHIVE_SCAN_MS, () => void discardArchived($))
+    await safely($, 'archive scan', async () => {
+      archiveTimer?.cancel()
+      resetArchiveScan()
+      void discardArchived($)
+      archiveTimer = $.clock.every(ARCHIVE_SCAN_MS, () => discardArchived($))
+    })
     // What the panel's state says now: finished subagents, for the hook that mirrors them.
-    const kept = await read($, agents)
-    finishedAgents.clear()
-    for (const a of kept) if (a.agentId && a.status !== 'running') finishedAgents.add(a.agentId)
-    await $.tool.register({
+    await safely($, 'finished agents', async () => {
+      const kept = await read($, agents)
+      finishedAgents.clear()
+      for (const a of kept) if (a.agentId && a.status !== 'running') finishedAgents.add(a.agentId)
+    })
+    await safely($, 'tool progress', () => $.tool.register({
       name: 'progress',
       description:
         'Report the progress of an orchestrated plan to the progress bar above the prompt and the agents panel. ' +
@@ -749,8 +873,8 @@ export const register: Register = (on, options) => {
           },
         },
       },
-    })
-    await $.tool.register({
+    }))
+    await safely($, 'tool step', () => $.tool.register({
       name: 'step',
       description:
         'For subagents: report progress on your own task to the agents panel. ' +
@@ -767,33 +891,35 @@ export const register: Register = (on, options) => {
       },
       // In every agent's tool list, not behind ToolSearch: workers do not go looking for it.
       isDeferred: false,
-    })
-    await $.command.register({
+    }))
+    await safely($, 'command', () => $.command.register({
       name: COMMAND,
       description: 'Show or hide the crew panel: the main session plus running, finished and planned subagents, with model, context, cost and time',
       argumentHint: 'open',
-    })
+    }))
 
     // The main session's row: when the session began, and its live window, as the
     // status line has them (SessionUsage). A reload keeps the counts already made.
-    const at = await $.clock.now()
-    let usage: SessionUsage | undefined
-    try {
-      usage = await $.session.usage()
-    } catch {
-      // No figures from this host: count from now, the window filled in by the first measure or step.
-    }
-    await update($, root, prev => {
-      const base = prev ?? newRoot(usage?.startedAt ?? at)
-      const dated = usage ? { ...base, startedAt: usage.startedAt } : base
-      return usage ? withContext(dated, usage.context) : dated
+    await safely($, 'main row', async () => {
+      const at = await $.clock.now()
+      let usage: SessionUsage | undefined
+      try {
+        usage = await $.session.usage()
+      } catch {
+        // No figures from this host: count from now, the window filled in by the first measure or step.
+      }
+      await update($, root, prev => {
+        const base = prev ?? newRoot(usage?.startedAt ?? at)
+        const dated = usage ? { ...base, startedAt: usage.startedAt } : base
+        return usage ? withContext(dated, usage.context) : dated
+      })
     })
 
     // What the engine has at work now: a reload or a resume finds its agents as they stand.
     await reconcileHost($)
-    await syncTicker($)
+    await safely($, 'ticker', () => syncTicker($))
     // Once per session: a hot reload after the person closed the panel does not reopen it.
-    if (options.openAtStart !== 'off') await autoOpen($, 'session-start')
+    if (options.openAtStart !== 'off') await safely($, 'auto open', () => autoOpen($, 'session-start'))
     return started
   })
 
@@ -821,12 +947,12 @@ export const register: Register = (on, options) => {
     inTool.set(agentId, calls)
     try {
       if (finishedAgents.has(agentId)) {
-        finishedAgents.delete(agentId)
-        const at = await $.clock.now()
-        heard(agentId, at)
-        if (!(await adoptAgent($, agentId, at))) await update($, agents, list => renew(list, agentId, at))
-        await update($, now, () => at)
-        await syncTicker($)
+        await safely($, 'tool call', async () => {
+          const at = await $.clock.now()
+          finishedAgents.delete(agentId)
+          heard(agentId, at)
+          await markReused($, agentId, at, undefined, await adoptAgent($, agentId, at))
+        })
       }
       return await next(e)
     } finally {
@@ -840,7 +966,7 @@ export const register: Register = (on, options) => {
     // The flow is the main session's: a call from a worker's loop carries its agentId
     // and changes nothing, or any subagent could rename, finish or reset the flow.
     if (e.agentId) return { result: 'ignored: only the main session reports the flow' }
-    const input = e as unknown as ProgressInput
+    const input = parseProgress(e)
     const prev = await read($, flow)
     if (isNewFlow(prev, input) && input.title !== undefined) {
       // A new flow starts with a clean list; agents still running stay. What was kept for the rows let go goes too.
@@ -857,7 +983,7 @@ export const register: Register = (on, options) => {
 
   // A worker's own progress: the call runs in the worker's loop, so agentId names it.
   on('tool.call', { tool: STEP_TOOL }, async ($, e) => {
-    const input = e as unknown as { done?: number; total?: number; note?: string }
+    const input = parseStep(e)
     const agentId = e.agentId
     if (!agentId) return { result: 'ignored: only subagents report steps' }
     let matched = false
@@ -867,7 +993,7 @@ export const register: Register = (on, options) => {
         matched = true
         const total = Math.max(0, Math.round(input.total ?? a.stepTotal ?? 0))
         const done = Math.max(0, Math.round(input.done ?? a.stepDone ?? 0))
-        return { ...a, stepTotal: total, stepDone: total ? Math.min(total, done) : done, stepNote: input.note?.trim() || undefined }
+        return { ...a, stepTotal: total, stepDone: total ? Math.min(total, done) : done, stepNote: input.note }
       }),
     )
     return { result: matched ? 'ok' : `ignored: no panel row for agent ${agentId}` }
@@ -876,61 +1002,80 @@ export const register: Register = (on, options) => {
   // A message to a finished subagent resumes it with a new task: its row is renewed
   // before the send, as a resumed run may end before the call answers.
   on('tool.call', { tool: 'SendMessage' }, async ($, e, next) => {
-    const input = e as unknown as { to?: unknown; summary?: string; message?: string }
+    // The model's input: a text is taken as one, anything else (a structured message) is no task for the row.
+    const input: Readonly<Record<string, unknown>> = { ...e }
+    const text = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
     const to = typeof input.to === 'string' ? input.to.replace(/\s*\[[^\]]*\]$/, '').trim() : ''
-    const list = await read($, agents)
-    if (!to || !list.some(a => a.agentId && a.status !== 'running')) return next(e)
-    let id = list.some(a => a.agentId === to) ? to : undefined
-    if (!id) {
-      try {
-        id = (await $.agent.list()).find(l => l.id === to || l.name === to)?.id
-      } catch {
-        // No agent list from this host: the resume's own spawn renews the row.
+    // The row this message resumes, renewed before the send (null when it resumes none).
+    const row = await safely($, 'message', async (): Promise<AgentRun | null> => {
+      const list = await read($, agents)
+      if (!to || !list.some(a => a.agentId && a.status !== 'running')) return null
+      let id = list.some(a => a.agentId === to) ? to : undefined
+      if (!id) {
+        try {
+          id = (await $.agent.list()).find(l => l.id === to || l.name === to)?.id
+        } catch {
+          // No agent list from this host: the resume's own spawn renews the row.
+        }
       }
+      const found = id ? list.find(a => a.agentId === id) : undefined
+      if (!found?.agentId || found.status === 'running') return null
+      await markReused($, found.agentId, await $.clock.now(), { summary: text(input.summary), prompt: text(input.message) })
+      return found
+    })
+    if (!row?.agentId) return next(e)
+    const agentId = row.agentId
+    // Refused, nothing resumed (or the send itself failed): the row is as it was.
+    const restore = (): Promise<unknown> =>
+      safely($, 'message restore', async () => {
+        finishedAgents.add(agentId)
+        await update($, agents, rows => rows.map(a => (a.id === row.id && a.status === 'running' ? row : a)))
+        await syncTicker($)
+      })
+    try {
+      const sent = await next(e)
+      if (sent.deny !== undefined) await restore()
+      return sent
+    } catch (err) {
+      await restore()
+      throw err
     }
-    const row = id ? list.find(a => a.agentId === id) : undefined
-    if (!row || row.status === 'running') return next(e)
-    const at = await $.clock.now()
-    finishedAgents.delete(row.agentId as string)
-    heard(row.agentId as string, at)
-    await update($, agents, rows => renew(rows, row.agentId as string, at, { summary: input.summary, prompt: input.message }))
-    await update($, now, () => at)
-    await syncTicker($)
-    const sent = await next(e)
-    // Refused, nothing resumed: the row is as it was.
-    if (sent.deny !== undefined) {
-      finishedAgents.add(row.agentId as string)
-      await update($, agents, rows => rows.map(a => (a.id === row.id && a.status === 'running' ? row : a)))
-      await syncTicker($)
-    }
-    return sent
   })
 
   on('agent.spawn', async ($, e, next) => {
     // A resume renews its row before the run starts, as the run may end before the
     // spawn answers; a refused resume leaves it as it was.
     const resumed = e.resume?.agentId
-    const before = resumed ? (await read($, agents)).find(a => a.agentId === resumed) : undefined
+    const before = resumed
+      ? await safely($, 'resume', async () => {
+          const row = (await read($, agents)).find(a => a.agentId === resumed)
+          if (row) await markReused($, resumed, await $.clock.now(), { prompt: e.prompt })
+          return row
+        })
+      : undefined
     if (resumed && before) {
-      const at = await $.clock.now()
-      finishedAgents.delete(resumed)
-      heard(resumed, at)
-      await update($, agents, list => renew(list, resumed, at, { prompt: e.prompt }))
-      await update($, now, () => at)
-      await syncTicker($)
-      const started = await next(e)
-      if (started.deny !== undefined) {
-        if (before.status !== 'running') finishedAgents.add(resumed)
-        await update($, agents, list => list.map(a => (a.id === before.id && a.status === 'running' && before.status !== 'running' ? before : a)))
-        await syncTicker($)
+      const restore = (): Promise<unknown> =>
+        safely($, 'resume restore', async () => {
+          if (before.status !== 'running') finishedAgents.add(resumed)
+          await update($, agents, list => list.map(a => (a.id === before.id && a.status === 'running' && before.status !== 'running' ? before : a)))
+          await syncTicker($)
+        })
+      try {
+        const started = await next(e)
+        if (started.deny !== undefined) await restore()
+        return started
+      } catch (err) {
+        await restore()
+        throw err
       }
-      return started
     }
     if (resumed) {
       const started = await next(e)
       if (started.deny === undefined) {
-        await adoptAgent($, resumed, await $.clock.now(), e.prompt)
-        await syncTicker($)
+        await safely($, 'resume adopt', async () => {
+          await adoptAgent($, resumed, await $.clock.now(), e.prompt)
+          await syncTicker($)
+        })
       }
       return started
     }
@@ -938,48 +1083,50 @@ export const register: Register = (on, options) => {
     const started = await next(e)
     if (started.deny !== undefined) return started
 
-    const at = await $.clock.now()
-    let isPriorDone = false
-    await update($, agents, list => {
-      const id = started.agentId ?? e.tool_use_id
-      const round = 1 + list.filter(a => a.id !== id && norm(a.description) === norm(e.description) && e.description).length
-      const run: AgentRun = {
-        id,
-        agentId: started.agentId,
-        type: e.subagentType,
-        role: roleOfSpawn(e.subagentType, e.prompt),
-        description: e.description,
-        model: started.model,
-        status: 'running',
-        startedAt: at,
-        contextTokens: 0,
-        contextMax: windowOf(started.model),
-        inputTokens: 0,
-        outputTokens: 0,
-        costUsd: 0,
-        steps: 0,
-        round,
+    await safely($, 'spawn', async () => {
+      const at = await $.clock.now()
+      let isPriorDone = false
+      await update($, agents, list => {
+        const id = started.agentId ?? e.tool_use_id
+        const round = 1 + list.filter(a => a.id !== id && norm(a.description) === norm(e.description) && e.description).length
+        const run: AgentRun = {
+          id,
+          agentId: started.agentId,
+          type: e.subagentType,
+          role: roleOfSpawn(e.subagentType, e.prompt),
+          description: e.description,
+          model: started.model,
+          status: 'running',
+          startedAt: at,
+          contextTokens: 0,
+          contextMax: windowOf(started.model),
+          inputTokens: 0,
+          outputTokens: 0,
+          costUsd: 0,
+          steps: 0,
+          round,
+        }
+        // The run may have been adopted already (its first step, its brief stored, heard before the spawn
+        // answered): that row keeps what it counted and its state, and takes the spawn's name, role and type.
+        const prior = list.find(a => a.id === run.id)
+        isPriorDone = prior !== undefined && prior.status !== 'running'
+        const row: AgentRun = prior
+          ? { ...prior, type: run.type, role: run.role, description: run.description, round, model: prior.model || run.model, contextMax: prior.contextMax || run.contextMax, startedAt: Math.min(prior.startedAt, run.startedAt) }
+          : run
+        // Every row is kept: a cap dropped the oldest ones, their totals with them, and a reused one never showed running.
+        return [...list.filter(a => a.id !== run.id), row]
+      })
+      if (started.agentId) {
+        rowedAgents.add(started.agentId)
+        if (isPriorDone) finishedAgents.add(started.agentId)
+        else finishedAgents.delete(started.agentId)
+        heard(started.agentId, at)
       }
-      // The run may have been adopted already (its first step, its brief stored, heard before the spawn
-      // answered): that row keeps what it counted and its state, and takes the spawn's name, role and type.
-      const prior = list.find(a => a.id === run.id)
-      isPriorDone = prior !== undefined && prior.status !== 'running'
-      const row: AgentRun = prior
-        ? { ...prior, type: run.type, role: run.role, description: run.description, round, model: prior.model || run.model, contextMax: prior.contextMax || run.contextMax, startedAt: Math.min(prior.startedAt, run.startedAt) }
-        : run
-      // Every row is kept: a cap dropped the oldest ones, their totals with them, and a reused one never showed running.
-      return [...list.filter(a => a.id !== run.id), row]
+      await update($, now, () => at)
+      await syncTicker($)
+      // `off` keeps the panel shut; `any` is the default, and the engine reads a value the option no longer lists as it.
+      if (options.autoOpen !== 'off') await autoOpen($, 'any-agent')
     })
-    if (started.agentId) {
-      rowedAgents.add(started.agentId)
-      if (isPriorDone) finishedAgents.add(started.agentId)
-      else finishedAgents.delete(started.agentId)
-      heard(started.agentId, at)
-    }
-    await update($, now, () => at)
-    await syncTicker($)
-    // `off` keeps the panel shut; `any` is the default, and the engine reads a value the option no longer lists as it.
-    if (options.autoOpen !== 'off') await autoOpen($, 'any-agent')
     return started
   })
 
@@ -988,21 +1135,19 @@ export const register: Register = (on, options) => {
   on('turn.start', async ($, e, next) => {
     const started = await next(e)
     const agentId = e.agentId
-    const at = await $.clock.now()
-    if (agentId !== undefined) heard(agentId, at)
-    if (agentId === undefined) {
-      await update($, root, (prev): AgentRun => ({ ...(prev ?? newRoot(at)), status: 'running' }))
-      await update($, now, () => at)
-      await syncTicker($)
-    } else if (await adoptAgent($, agentId, at, e.text)) {
-      await update($, now, () => at)
-      await syncTicker($)
-    } else if ((await read($, agents)).some(a => a.agentId === agentId && a.status !== 'running')) {
-      finishedAgents.delete(agentId)
-      await update($, agents, list => renew(list, agentId, at, { prompt: e.text }))
-      await update($, now, () => at)
-      await syncTicker($)
-    }
+    await safely($, 'turn start', async () => {
+      const at = await $.clock.now()
+      if (agentId !== undefined) heard(agentId, at)
+      if (agentId === undefined) {
+        await update($, root, (prev): AgentRun => ({ ...(prev ?? newRoot(at)), status: 'running' }))
+        await update($, now, () => at)
+        await syncTicker($)
+      } else if (await adoptAgent($, agentId, at, e.text)) {
+        await markReused($, agentId, at, undefined, true)
+      } else if ((await read($, agents)).some(a => a.agentId === agentId && a.status !== 'running')) {
+        await markReused($, agentId, at, { prompt: e.text })
+      }
+    })
     return started
   })
 
@@ -1012,62 +1157,63 @@ export const register: Register = (on, options) => {
     const agentId = e.agentId
     const usage = result.usage
     if (!usage) return result
+    await safely($, 'turn step', async () => {
+      if (!agentId) {
+        const model = usage.model || e.model
+        const at = await $.clock.now()
+        await update($, root, prev => {
+          const r = prev ?? newRoot(at)
+          return {
+            ...r,
+            model,
+            effort: typeof e.effort === 'string' ? e.effort : r.effort,
+            // The input side, as the status line counts the window (SessionContextUsage.tokens).
+            contextTokens: inputOf(usage),
+            contextMax: r.contextMax || windowOf(model),
+            inputTokens: (r.inputTokens || 0) + inputOf(usage),
+            outputTokens: (r.outputTokens || 0) + (usage.output_tokens || 0),
+            rate: sampled(r, at, usage.output_tokens || 0),
+            costUsd: r.costUsd + costOf(model, usage, true),
+            steps: r.steps + 1,
+          }
+        })
+        await touchNow($, at)
+        return
+      }
 
-    if (!agentId) {
       const model = usage.model || e.model
       const at = await $.clock.now()
-      await update($, root, prev => {
-        const r = prev ?? newRoot(at)
-        return {
-          ...r,
-          model,
-          effort: typeof e.effort === 'string' ? e.effort : r.effort,
-          // The input side, as the status line counts the window (SessionContextUsage.tokens).
-          contextTokens: inputOf(usage),
-          contextMax: r.contextMax || windowOf(model),
-          inputTokens: (r.inputTokens || 0) + inputOf(usage),
-          outputTokens: (r.outputTokens || 0) + (usage.output_tokens || 0),
-          rate: sampled(r, at, usage.output_tokens || 0),
-          costUsd: r.costUsd + costOf(model, usage, true),
-          steps: r.steps + 1,
-        }
-      })
+      heard(agentId, at)
+      await adoptAgent($, agentId, at)
+      // A step of a finished agent whose turn's start went unheard: running again, first under Running, as a
+      // turn's start would have put it.
+      if (finishedAgents.has(agentId)) {
+        finishedAgents.delete(agentId)
+        await update($, agents, list => renew(list, agentId, at))
+      }
+      const stepped = await update($, agents, list =>
+        list.map((a): AgentRun =>
+          a.agentId !== agentId
+            ? a
+            : {
+                ...a,
+                model,
+                effort: typeof e.effort === 'string' ? e.effort : a.effort,
+                status: 'running',
+                endedAt: undefined,
+                contextTokens: inputOf(usage) + (usage.output_tokens || 0),
+                contextMax: windowOf(model),
+                inputTokens: (a.inputTokens || 0) + inputOf(usage),
+                outputTokens: (a.outputTokens || 0) + (usage.output_tokens || 0),
+                rate: sampled(a, at, usage.output_tokens || 0),
+                costUsd: a.costUsd + costOf(model, usage, true),
+                steps: a.steps + 1,
+              },
+        ),
+      )
       await touchNow($, at)
-      return result
-    }
-
-    const model = usage.model || e.model
-    const at = await $.clock.now()
-    heard(agentId, at)
-    await adoptAgent($, agentId, at)
-    // A step of a finished agent whose turn's start went unheard: running again, first under Running, as a
-    // turn's start would have put it.
-    if (finishedAgents.has(agentId)) {
-      finishedAgents.delete(agentId)
-      await update($, agents, list => renew(list, agentId, at))
-    }
-    const stepped = await update($, agents, list =>
-      list.map((a): AgentRun =>
-        a.agentId !== agentId
-          ? a
-          : {
-              ...a,
-              model,
-              effort: typeof e.effort === 'string' ? e.effort : a.effort,
-              status: 'running',
-              endedAt: undefined,
-              contextTokens: inputOf(usage) + (usage.output_tokens || 0),
-              contextMax: windowOf(model),
-              inputTokens: (a.inputTokens || 0) + inputOf(usage),
-              outputTokens: (a.outputTokens || 0) + (usage.output_tokens || 0),
-              rate: sampled(a, at, usage.output_tokens || 0),
-              costUsd: a.costUsd + costOf(model, usage, true),
-              steps: a.steps + 1,
-            },
-      ),
-    )
-    await touchNow($, at)
-    await syncTicker($, stepped)
+      await syncTicker($, stepped)
+    })
     return result
   })
 
@@ -1080,75 +1226,76 @@ export const register: Register = (on, options) => {
     if (!agentId || stored.deny !== undefined) return stored
     // A new input for an agent that is finished, or that has no row: it is at work again. Only these doors
     // read the state; every other row is let go without one.
-    if (REUSE_DOORS.has(e.door) && (finishedAgents.has(agentId) || !(await read($, agents)).some(a => a.agentId === agentId && a.status === 'running'))) {
-      finishedAgents.delete(agentId)
-      const at = await $.clock.now()
-      heard(agentId, at)
-      // The row carries the new task's brief.
-      const content = e.message.content as unknown
-      const text = Array.isArray(content) ? content.map(b => (b as { text?: unknown }).text).find(t => typeof t === 'string') : content
-      const prompt = typeof text === 'string' ? text : undefined
-      if (!(await adoptAgent($, agentId, at, prompt))) await update($, agents, list => renew(list, agentId, at, { prompt }))
-      await update($, now, () => at)
-      await syncTicker($)
+    if (REUSE_DOORS.has(e.door)) {
+      await safely($, 'appended row', async () => {
+        if (!finishedAgents.has(agentId) && (await read($, agents)).some(a => a.agentId === agentId && a.status === 'running')) return
+        const at = await $.clock.now()
+        // The row carries the new task's brief.
+        const content = e.message.content as unknown
+        const text = Array.isArray(content) ? content.map(b => (b as { text?: unknown }).text).find(t => typeof t === 'string') : content
+        const prompt = typeof text === 'string' ? text : undefined
+        await markReused($, agentId, at, { prompt }, await adoptAgent($, agentId, at, prompt))
+      })
     }
     return stored
   })
 
   on('turn.complete', async ($, e, next) => {
-    const agentId = e.agentId
-    if (agentId) {
-      const at = await $.clock.now()
-      // A turn ended, but the engine may hold the agent's loop on work it owns (a background command, an Agent
-      // call, a plan's approval): it is still at work, and its row stays running until the list says it ended.
-      // Not for a teammate, whose listed status may be stale, nor after an interruption.
-      const host = e.reason === 'aborted' ? undefined : (await hostAgents($))?.find(h => h.id === agentId)
-      const isHeld = host !== undefined && !isTeammate(host) && host.status === 'waiting'
-      // The turn is over: a tool call it left unanswered (a permission prompt cancelled) no longer holds the row.
-      inTool.delete(agentId)
-      if (isHeld) heard(agentId, at)
-      else finishedAgents.add(agentId)
-      // An interrupted run is woken by an event of its own, not by a list that may not have caught up.
-      if (e.reason === 'aborted') abortedAgents.add(agentId)
-      // A row follows its events alone; its conversation is not read.
-      await update($, agents, list =>
-        list.map((a): AgentRun => {
-          if (a.agentId !== agentId) return a
-          // A run whose steps went unseen still gets the turn's own sum, added to the
-          // turns before it when the agent was reused.
-          const fallback = a.steps === 0 && e.usage
-          return {
-            ...a,
-            ...(isHeld
-              ? {}
-              : e.reason === 'answer'
-                ? { status: 'done' as AgentRun['status'], endedAt: at, failReason: undefined }
-                : {
-                    status: 'failed' as AgentRun['status'],
-                    endedAt: at,
-                    failReason: failReasonOf(e.reason, e.answer, e.reason === 'refusal' ? e.refusal : undefined),
-                  }),
-            ...(fallback && e.usage
-              ? {
-                  model: e.usage.model || a.model,
-                  inputTokens: (a.inputTokens || 0) + inputOf(e.usage),
-                  outputTokens: (a.outputTokens || 0) + (e.usage.output_tokens || 0),
-                  costUsd: a.costUsd + costOf(e.usage.model || a.model, e.usage, false),
-                }
-              : {}),
-          }
-        }),
-      )
-      await update($, now, () => at)
-      await syncTicker($)
-      recheck($, at)
-    } else {
-      // The main loop's turn ended: its row rests until the next prompt.
-      const at = await $.clock.now()
-      await update($, root, (prev): AgentRun => ({ ...(prev ?? newRoot(at)), status: 'idle' }))
-      await update($, now, () => at)
-      await syncTicker($)
-    }
+    await safely($, 'turn complete', async () => {
+      const agentId = e.agentId
+      if (agentId) {
+        const at = await $.clock.now()
+        // A turn ended, but the engine may hold the agent's loop on work it owns (a background command, an Agent
+        // call, a plan's approval): it is still at work, and its row stays running until the list says it ended.
+        // Not for a teammate, whose listed status may be stale, nor after an interruption.
+        const host = e.reason === 'aborted' ? undefined : (await hostAgents($))?.find(h => h.id === agentId)
+        const isHeld = host !== undefined && !isTeammate(host) && host.status === 'waiting'
+        // The turn is over: a tool call it left unanswered (a permission prompt cancelled) no longer holds the row.
+        inTool.delete(agentId)
+        if (isHeld) heard(agentId, at)
+        else finishedAgents.add(agentId)
+        // An interrupted run is woken by an event of its own, not by a list that may not have caught up.
+        if (e.reason === 'aborted') abortedAgents.add(agentId)
+        // A row follows its events alone; its conversation is not read.
+        await update($, agents, list =>
+          list.map((a): AgentRun => {
+            if (a.agentId !== agentId) return a
+            // A run whose steps went unseen still gets the turn's own sum, added to the
+            // turns before it when the agent was reused.
+            const fallback = a.steps === 0 && e.usage
+            return {
+              ...a,
+              ...(isHeld
+                ? {}
+                : e.reason === 'answer'
+                  ? { status: 'done' as AgentRun['status'], endedAt: at, failReason: undefined }
+                  : {
+                      status: 'failed' as AgentRun['status'],
+                      endedAt: at,
+                      failReason: failReasonOf(e.reason, e.answer, e.reason === 'refusal' ? e.refusal : undefined),
+                    }),
+              ...(fallback && e.usage
+                ? {
+                    model: e.usage.model || a.model,
+                    inputTokens: (a.inputTokens || 0) + inputOf(e.usage),
+                    outputTokens: (a.outputTokens || 0) + (e.usage.output_tokens || 0),
+                    costUsd: a.costUsd + costOf(e.usage.model || a.model, e.usage, false),
+                  }
+                : {}),
+            }
+          }),
+        )
+        await update($, now, () => at)
+        await syncTicker($)
+        recheck($, at)
+      } else {
+        // The main loop's turn ended: its row rests until the next prompt.
+        const at = await $.clock.now()
+        await update($, root, (prev): AgentRun => ({ ...(prev ?? newRoot(at)), status: 'idle' }))
+        await update($, now, () => at)
+        await syncTicker($)
+      }
+    })
     // A turn is over: write the copy now rather than after the usual wait, as the process may end next.
     saveTimer?.cancel()
     await saveSnapshot($)
@@ -1158,7 +1305,7 @@ export const register: Register = (on, options) => {
   // Every change to the panel's state is copied to the store a moment later.
   on('state.set', { plugin: 'the-crew' }, async ($, e, next) => {
     const set = await next(e)
-    if (SAVED_KEYS.has(e.key)) scheduleSave($)
+    if (SAVED_KEYS.has(e.key)) await safely($, 'save timer', async () => scheduleSave($))
     return set
   })
 
@@ -1166,8 +1313,10 @@ export const register: Register = (on, options) => {
   // (SessionMeasureInput): its live window's fill and size replace the step's estimate.
   on('session.measure', async ($, e, next) => {
     const measured = await next(e)
-    const at = await $.clock.now()
-    await update($, root, prev => withContext(prev ?? newRoot(at), e.context))
+    await safely($, 'measure', async () => {
+      const at = await $.clock.now()
+      await update($, root, prev => withContext(prev ?? newRoot(at), e.context))
+    })
     return measured
   })
 
@@ -1253,9 +1402,10 @@ export const register: Register = (on, options) => {
     const isAllSessions = showChart && finished.length > 0 && p.usageScope === 'all'
     let others: OtherSessions = otherSessions ?? { runs: [], sessions: 0, folded: 0 }
     if (isAllSessions && !otherSessions) {
-      const read = await readOtherSessions($)
-      others = read
-      if (read.isComplete) otherSessions = read
+      const generation = otherGeneration
+      const result = await readOtherSessions($)
+      others = result
+      if (result.isComplete && generation === otherGeneration) otherSessions = result
     }
     if (!isAllSessions) others = { runs: [], sessions: 0, folded: 0 }
     const usageRuns = others.runs.length ? [...list, ...others.runs] : list
@@ -1300,6 +1450,7 @@ export const register: Register = (on, options) => {
                 plain
                 onPress={() => {
                   otherSessions = null
+                  otherGeneration++
                   return update($, panel, prev => ({ ...prev, usageScope: sc, usageBack: 0 }))
                 }}
               />
@@ -1433,7 +1584,7 @@ export const register: Register = (on, options) => {
             <Box position="absolute" top={0} left={6} right={0} alignItems="flex-start">
               <Button
                 key={`view-${a.id}`}
-                label={fitText(a.description || a.type, 13, W - CRAB_COL - MARK_COL - 8)}
+                label={fitText(runTitle(a), 13, W - CRAB_COL - MARK_COL - 8)}
                 plain
                 onPress={() => openThread($, a.agentId ?? '')}
               />
@@ -1461,7 +1612,7 @@ export const register: Register = (on, options) => {
               <Svg source={compactDrawing(a, !view)} alt={labels.length ? `${labels.join(', ')} — ${alt}` : alt} width={W} height={COMPACT_H} />
               {view && (
                 <Box position="absolute" top={0} left={4} right={0} alignItems="flex-start">
-                  <Button key={`view-${a.id}`} label={fitText(a.description || a.type, 13, Math.max(0, compactTitleWidth(W, a, at, badgesOf(a)) - 8))} plain onPress={() => openThread($, a.agentId ?? '')} />
+                  <Button key={`view-${a.id}`} label={fitText(runTitle(a), 13, Math.max(0, compactTitleWidth(W, a, at, badgesOf(a)) - 8))} plain onPress={() => openThread($, a.agentId ?? '')} />
                 </Box>
               )}
             </Box>
@@ -1476,7 +1627,7 @@ export const register: Register = (on, options) => {
       // A subagent's row: pressing its title opens its transcript in the app's main view.
       // Neither an Svg nor a Box takes a press, so the title is a Button laid over the row.
       const agentRow = (a: AgentRun, state: string) => {
-        const alt = `${a.description}: ${modelName(a.model)}${a.status === 'failed' && a.failReason ? `, ${a.failReason}` : ''}, ${state}`
+        const alt = `${runTitle(a)}: ${modelName(a.model)}${a.status === 'failed' && a.failReason ? `, ${a.failReason}` : ''}, ${state}`
         return isCompactRow(a) ? compactRow(a, alt) : drawn(a, alt, Boolean(a.agentId))
       }
 
@@ -1605,12 +1756,12 @@ export const register: Register = (on, options) => {
           {a.agentId ? (
             <Button
               key={`view-${a.id}`}
-              label={fitText(a.description || a.type, 13, W / 2)}
+              label={fitText(runTitle(a), 13, W / 2)}
               plain
               onPress={() => openThread($, a.agentId ?? '')}
             />
           ) : (
-            <Text wrap="truncate-end">{fitText(a.description || a.type, 13, W / 2)}</Text>
+            <Text wrap="truncate-end">{fitText(runTitle(a), 13, W / 2)}</Text>
           )}
           <Text dimColor wrap="truncate-end">
             {`${STATUS_GLYPH[a.status]} ${roleLabel(a)} · ${runModel(a)} · ≈${fmtCost(a.costUsd)} · ${fmtRate(rateOf(a, at))} · ${fmtTime(elapsed(a, at))}${a.status === 'failed' && a.failReason ? ` · ${a.failReason}` : ''}`}
@@ -1626,7 +1777,7 @@ export const register: Register = (on, options) => {
         1 + (hasGraph ? 2 : 0) + (isEmpty ? 1 : 0) + (hidden > 0 ? 1 : 0) + (usageNote && hasGraph ? 1 : 0) + (rest.length && showStrip ? 1 : 0) + (restPager ? 1 : 0) + stripList.length + lite.size
       const spacerH = Math.ceil((textRows * 8 + 48) / 4) * 4
       const runningColors = running.map(a => colorOf(roleOf(a)))
-      const finishedCount = finished.reduce((n, a) => n + (a.folded ?? 1), 0)
+      const finishedCount = finished.reduce((n, a) => n + runCount(a), 0)
       const working = [
         rolesToggle,
         hasTable && costTable,
@@ -1717,7 +1868,7 @@ export const register: Register = (on, options) => {
           <Box flexDirection="row" gap={1}>
             <Text color={color}>▣</Text>
             <Text bold wrap="truncate-end">
-              {a.description || a.type}
+              {runTitle(a)}
             </Text>
             <Text color={a.status === 'failed' ? 'red' : a.status === 'done' ? 'green' : color}>{STATUS_GLYPH[a.status]}</Text>
           </Box>
@@ -1815,7 +1966,7 @@ export const register: Register = (on, options) => {
               ...highlightLines(hl).map((line, i) => (
                 <Text key={`hl-${hl.a.id}-${i}`} wrap="truncate-end">
                   <Text dimColor>{line}</Text>
-                  <Text bold>{hl.a.description || hl.a.type}</Text>
+                  <Text bold>{runTitle(hl.a)}</Text>
                 </Text>
               )),
               row(hl.a),
@@ -1868,7 +2019,9 @@ export const register: Register = (on, options) => {
     const crew = list.length + plannedOf(f, list).length
     const isWorking = f.running > 0
     const crewButton = (
-      <Button key="crew-agents" label={`×${crew}`} plain onPress={() => void togglePane($)} />
+      <Button key="crew-agents" label={`×${crew}`} plain onPress={async () => {
+        await togglePane($)
+      }} />
     )
     const percent = `${Math.round(ratio(f) * 100)}%`
     const dismiss = (
@@ -1899,7 +2052,7 @@ export const register: Register = (on, options) => {
       )
     }
 
-    const cols = e.props.bodyColumns
+    const cols = e.props.bodyColumns || 100
     const titleW = Math.max(8, Math.min(30, f.title.length + 2, Math.floor(cols / 3)))
     const width = Math.max(6, Math.min(40, cols - titleW - 32))
     return (

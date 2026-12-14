@@ -6,6 +6,15 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+### Fixed
+- **Saved copies.** The store's sweep and promotion run in order with every other write, so a sweep can no longer delete a snapshot saved a moment before; a failed write evicts at most 3 other sessions. Revived rows are rebuilt field by field: a row with no status or save time never ends before it started or ticks forever, and a stored flow is parsed, not trusted.
+- **Observer hooks.** The panel's bookkeeping no longer blocks the tool call, spawn or turn it observes when the store or clock fails; unhandled promises from the pane button, ticker, auto-open and recheck timer are handled, and a failed auto-open is retried.
+- **Progress input.** The progress tool's input is parsed once: a blank title no longer wipes the flow mid-run, and a non-numeric count no longer draws `NaN`.
+- **Drawing.** Control characters (such as terminal escape codes) in a title or step note no longer blank a row; titles are cut by character, never through an emoji; negative times, widths and shares are clamped.
+- **Usage chart.** A run with more than 8 idle spans keeps its work time between them; a missing cost no longer blanks the chart.
+- **Folded row.** The row holding older subagents' totals is told by its id, titled in the pane's words, and counted as its runs.
+- **render-panel --check** fails when the fixtures folder is missing and names a fixture that does not parse.
+
 ### Added
 - **Built-in transcripts.** Clicking a run's name opens its transcript in the app's own main view (as the tasks list does); the panel draws the thread itself only where the app will not.
 - **Two columns on wide panes.** From 112 columns, running and planned agents sit at the left and the finished section at the right.

@@ -57,6 +57,7 @@ const DRAWERS = {
   },
 }
 
+// The SVGs already written; an output folder not made yet has none.
 const listing = (dir, ext) => {
   try {
     return readdirSync(dir).filter(name => name.endsWith(ext))
@@ -65,9 +66,29 @@ const listing = (dir, ext) => {
   }
 }
 
+// The fixtures are what the check compares against: a folder that cannot be read, or holds none, checks nothing.
+const isCheck = argv.includes('--check')
+let fixtureFiles = []
+try {
+  fixtureFiles = readdirSync(FIXTURES).filter(name => name.endsWith('.json'))
+} catch (e) {
+  console.error(`cannot read the fixtures folder ${shown(FIXTURES)}: ${e instanceof Error ? e.message : e}`)
+  process.exit(1)
+}
+if (isCheck && !fixtureFiles.length) {
+  console.error(`no fixtures in ${shown(FIXTURES)}/: nothing to check`)
+  process.exit(1)
+}
+
 const wanted = new Map()
-for (const file of listing(FIXTURES, '.json')) {
-  const fixture = JSON.parse(readFileSync(join(FIXTURES, file), 'utf8'))
+for (const file of fixtureFiles) {
+  let fixture
+  try {
+    fixture = JSON.parse(readFileSync(join(FIXTURES, file), 'utf8'))
+  } catch (e) {
+    console.error(`${shown(join(FIXTURES, file))}: ${e instanceof Error ? e.message : e}`)
+    process.exit(2)
+  }
   const draw = DRAWERS[fixture.drawer]
   if (!draw) {
     console.error(`${shown(join(FIXTURES, file))}: unknown drawer "${fixture.drawer}" (want ${Object.keys(DRAWERS).join(', ')})`)
@@ -77,7 +98,7 @@ for (const file of listing(FIXTURES, '.json')) {
 }
 const present = listing(OUT, '.svg')
 
-if (argv.includes('--check')) {
+if (isCheck) {
   const problems = [
     ...[...wanted].filter(([name, svg]) => {
       try {

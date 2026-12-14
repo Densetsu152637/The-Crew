@@ -53,7 +53,7 @@ export const usageOf = (list: readonly AgentRun[], at: number, mode: UsageWindow
     const g = by.get(role) ?? { role, color: colorOf(role), counts: new Array<number>(cols).fill(0), runs: 0, total: 0 }
     g.runs++
     // Cost and tokens: the run's whole amount over its active time, each column taking the share of it it holds.
-    const amount = metric === 'cost' ? a.costUsd : metric === 'tokens' ? (a.inputTokens || 0) + (a.outputTokens || 0) : 0
+    const amount = metric === 'cost' ? (Number.isFinite(a.costUsd) ? a.costUsd : 0) : metric === 'tokens' ? (a.inputTokens || 0) + (a.outputTokens || 0) : 0
     const counted = new Set<number>()
     for (const [s0, e0] of inWindow) {
       // Every column the span overlaps, from the one it starts in to the one it ends in.
@@ -362,9 +362,10 @@ const runsHash = (list: readonly AgentRun[]): number => {
   }
   return h >>> 0
 }
-const chartCache = new Map<string, UsageChart>()
+// A cached chart is shared by every caller that asks again, so it is read-only.
+const chartCache = new Map<string, Readonly<UsageChart>>()
 // usageOf, remembered for the last few windows asked for (a redraw asks for one to three widths).
-export const usageOfCached = (list: readonly AgentRun[], at: number, mode: UsageWindow, back: number, wanted?: number, metric: UsageMetric = 'agents'): UsageChart => {
+export const usageOfCached = (list: readonly AgentRun[], at: number, mode: UsageWindow, back: number, wanted?: number, metric: UsageMetric = 'agents'): Readonly<UsageChart> => {
   const key = `${list.length}:${runsHash(list)}:${at}:${mode}:${back}:${wanted ?? ''}:${metric}`
   const hit = chartCache.get(key)
   if (hit) return hit

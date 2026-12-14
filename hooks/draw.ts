@@ -1,9 +1,9 @@
 // The panel's drawings: SVG helpers, the header's tiles, an agent's row, planned rows, the overview and the clock.
 // Pure: imports nothing that runs the engine, so tools/ can import it under Node's type stripping.
 
-import type { AgentRun } from '../types'
+import type { AgentRun, AgentStatus } from '../types'
 import { CRAB_BOX, CRAB_SCALE, crab, crabCss, colorOf } from './crabs.ts'
-import { FONT, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, isFolded, progressOf, rateOf, roleLabel, roleOf, runModel, textWidth, totals, tr, xml } from './format.ts'
+import { FONT, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, failedCount, fmtTokens, isFolded, progressOf, rateOf, roleLabel, roleOf, runCount, runModel, runTitle, textWidth, totals, tr, xml } from './format.ts'
 
 // Room kept free at the pane's right edge: the desktop's scroll bar is drawn over the body when the content is
 // taller than the pane, and the 8 px a column is reckoned at can run a little wide, so drawings stop short of it.
@@ -36,13 +36,21 @@ export const paneCss = (body: string): string => {
 export const LIVE_CSS = `<style>.live{animation:p 1.6s ease-in-out infinite}@keyframes p{50%{opacity:.3}}
 @media (prefers-reduced-motion: reduce){.live{animation:none}}</style>`
 
-export const statusMark = (x: number, y: number, status: string, color: string): string => {
-  if (status === 'running') return `<circle class="live" cx="${x}" cy="${y}" r="3.5" fill="${color}"/>`
-  if (status === 'done') return `<path d="M${x - 5} ${y}l3.5 3.5 6.5-7" fill="none" stroke="#3B9C5F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`
-  if (status === 'failed') return `<path d="M${x - 4} ${y - 4}l8 8M${x + 4} ${y - 4}l-8 8" stroke="#D0453F" stroke-width="1.8" stroke-linecap="round"/>`
-  // The main session between turns: a quiet ring in its own colour.
-  if (status === 'idle') return `<circle cx="${x}" cy="${y}" r="3.5" fill="none" stroke="${color}" stroke-width="1.4"/>`
-  return `<circle cx="${x}" cy="${y}" r="5" fill="none" stroke="#9a9a96" stroke-width="1.4"/><path d="M${x} ${y - 2.5}v2.8l1.8 1.2" fill="none" stroke="#9a9a96" stroke-width="1.4" stroke-linecap="round"/>`
+// A run's status as its row marks it, or `planned` for a task not started.
+export const statusMark = (x: number, y: number, status: AgentStatus | 'planned', color: string): string => {
+  switch (status) {
+    case 'running':
+      return `<circle class="live" cx="${x}" cy="${y}" r="3.5" fill="${color}"/>`
+    case 'done':
+      return `<path d="M${x - 5} ${y}l3.5 3.5 6.5-7" fill="none" stroke="#3B9C5F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`
+    case 'failed':
+      return `<path d="M${x - 4} ${y - 4}l8 8M${x + 4} ${y - 4}l-8 8" stroke="#D0453F" stroke-width="1.8" stroke-linecap="round"/>`
+    // The main session between turns: a quiet ring in its own colour.
+    case 'idle':
+      return `<circle cx="${x}" cy="${y}" r="3.5" fill="none" stroke="${color}" stroke-width="1.4"/>`
+    case 'planned':
+      return `<circle cx="${x}" cy="${y}" r="5" fill="none" stroke="#9a9a96" stroke-width="1.4"/><path d="M${x} ${y - 2.5}v2.8l1.8 1.2" fill="none" stroke="#9a9a96" stroke-width="1.4" stroke-linecap="round"/>`
+  }
 }
 
 // Text that starts at x, and text that ends at x (right-aligned).
@@ -73,9 +81,12 @@ export const HEADS: Strip = { glyphs: HEAD, unit: 600 }
 export const digitW = (size: number): number => size * 0.6
 export const colonW = (size: number): number => size * 0.32
 
+// A time or a width is never below 0, nor not a number: a run's elapsed time can come out negative, a narrow pane's room too.
+const sinceZero = (n: number): number => (Number.isFinite(n) ? Math.max(0, n) : 0)
+
 // The time's width as it will be by the next redraw, so it does not grow into the text before it.
 export const clockWidth = (ms: number, size: number): number => {
-  const s = Math.floor((ms + 2 * DESKTOP_MS) / 1000)
+  const s = Math.floor((sinceZero(ms) + 2 * DESKTOP_MS) / 1000)
   const dw = digitW(size)
   return 3 * dw + colonW(size) + (s >= 3600 ? 2 * dw + colonW(size) : s >= 600 ? dw : 0)
 }
@@ -83,7 +94,8 @@ export const clockWidth = (ms: number, size: number): number => {
 // The time `ms` ending at x, on the baseline y; `attrs` styles its glyphs as the text around it.
 // A coordinate to two places: sums of widths otherwise print as 372.79999999999995.
 const r2 = (n: number): number => Math.round(n * 100) / 100
-export const clock = (x: number, y: number, size: number, ms: number, attrs: string): string => {
+export const clock = (x: number, y: number, size: number, time: number, attrs: string): string => {
+  const ms = sinceZero(time)
   const dw = digitW(size)
   const lh = Math.ceil(size * 1.4)
   const base = Math.ceil(size)
@@ -161,7 +173,7 @@ export const tileGrid = (W: number, top: number, rows: Tile[][], layout: TileLay
   const gap = 6
   const pad = 9
   const cols = Math.max(...rows.map(r => r.length))
-  const room = W - gap * (cols - 1)
+  const room = sinceZero(W - gap * (cols - 1))
   const noteW = (t: Tile, labelSize: number) => (t.note ? textWidth(t.note, labelSize) + 6 : 0)
   const needOf = (t: Tile, size: number, labelSize: number) =>
     Math.ceil(
@@ -211,10 +223,10 @@ export const crewStats = (list: readonly AgentRun[], at: number): CrewStats | nu
   let end = -Infinity
   const marks: [number, number][] = []
   for (const a of list) {
-    if (a.status !== 'running') {
-      finished += a.folded ?? 1
-      // A folded row carries how many of the runs it stands for failed.
-      failed += a.folded !== undefined ? a.foldedFailed ?? 0 : a.status === 'failed' ? 1 : 0
+    // A run is finished once done or failed; a folded row stands for as many as it carries, and how many failed.
+    if (a.status === 'done' || a.status === 'failed') {
+      finished += runCount(a)
+      failed += failedCount(a)
     }
     // A folded row has no single span of its own: it counts toward the runs, not the time.
     if (isFolded(a)) continue
@@ -346,14 +358,14 @@ export const headerStripSvg = (W: number, title: string, t: ReturnType<typeof to
 // so their markup holds while it runs and their CSS animations are not started over.
 export const CRAB_COL = 44
 export const MARK_COL = 22
-export const rowTextW = (W: number): number => W - CRAB_COL - MARK_COL
+export const rowTextW = (W: number): number => sinceZero(W - CRAB_COL - MARK_COL)
 
 export const agentSvg = (W: number, a: AgentRun, at: number, titled = true, isTicking = false): string => {
   const TW = rowTextW(W)
   const s = tr()
   const color = colorOf(roleOf(a))
   const ctx = ctxOf(a)
-  const textW = TW - 2
+  const textW = sinceZero(TW - 2)
   const meta = [runModel(a)]
   if (a.round > 1) meta.push(`${s.round} ${a.round}`)
   if (a.status === 'failed') meta.push(s.failed)
@@ -388,11 +400,11 @@ export const agentSvg = (W: number, a: AgentRun, at: number, titled = true, isTi
   const steps = reason || (a.stepTotal ? `${a.stepDone ?? 0}/${a.stepTotal}${a.stepNote ? ' · ' + a.stepNote : ''}` : '')
   const stepsW = Math.max(0, barW - (ticks ? textWidth(usage, 11) + clockW : textWidth(stats, 11)) - 12)
   // Without reported steps the bar falls back to the context, drawn grey.
-  const fillW = Math.round(barW * (progress ?? ctx / 100))
+  const fillW = Math.round(barW * fraction(progress ?? ctx / 100))
   return svg(
     TW,
     66,
-    `${titled ? `<text class="t" ${startText(2, 18)} font-family="${FONT}" font-size="13" font-weight="600">${xml(fitText(a.description || a.type, 13, textW))}</text>` : ''}
+    `${titled ? `<text class="t" ${startText(2, 18)} font-family="${FONT}" font-size="13" font-weight="600">${xml(fitText(runTitle(a), 13, textW))}</text>` : ''}
 <text ${startText(2, 34)} font-family="${FONT}" font-size="11"><tspan fill="${color}">${xml(role)}</tspan><tspan class="s">${metaFit ? `  ${xml(metaFit)}` : ""}</tspan></text>
 ${steps && stepsW > 30 ? `<text ${reason ? 'fill="#D0453F"' : 'class="t"'} ${startText(2, 49)} font-family="${FONT}" font-size="11" font-variant-numeric="tabular-nums">${xml(fitText(steps, 11, stepsW))}</text>` : ''}
 ${statsSvg}
@@ -463,7 +475,7 @@ export const compactRowSvg = (W: number, a: AgentRun, at: number, badges: readon
     W,
     COMPACT_H,
     `${crab(3, 5, costumeOf(a), false, false, (COMPACT_CRAB - 6) / CRAB_BOX)}
-${titled ? `<text class="t" ${startText(textX, y + 4.5)} font-family="${FONT}" font-size="13" font-weight="600">${xml(fitText(a.description || a.type, 13, titleW))}</text>` : ''}
+${titled ? `<text class="t" ${startText(textX, y + 4.5)} font-family="${FONT}" font-size="13" font-weight="600">${xml(fitText(runTitle(a), 13, titleW))}</text>` : ''}
 ${pills.join('')}
 ${stats ? `<text class="s" ${endText(statsX, y + 4)} font-family="${FONT}" font-size="11" font-variant-numeric="tabular-nums">${xml(stats)}</text>` : ''}
 ${statusMark(W - 8, y, a.status, color)}
@@ -484,14 +496,16 @@ export const compactDetails = (a: AgentRun, at: number): string => {
 export const SECTION_H = 24
 export const sectionSvg = (W: number, label: string, colors: readonly string[] = []): string => {
   const y = 15
-  const lw = textWidth(label, 10) * 1.12 + 1
+  // Drawn in capitals, bold and letter-spaced, so measured as drawn.
+  const heading = label.toUpperCase()
+  const lw = textWidth(heading, 10) * 1.12 + 0.8 * [...heading].length + 1
   const dots = colors.slice(0, Math.max(0, Math.floor((W - lw - 40) / 9)))
   const dotsSvg = dots.map((c, i) => `<circle cx="${(lw + 10 + i * 9).toFixed(1)}" cy="${y - 3.5}" r="3" fill="${c}"/>`).join('')
   const lineX = lw + 10 + dots.length * 9 + (dots.length ? 4 : 0)
   return svg(
     W,
     SECTION_H,
-    `<text class="s" ${startText(0, y)} font-family="${FONT}" font-size="10" font-weight="600" letter-spacing=".8">${xml(label.toUpperCase())}</text>${dotsSvg}<line class="ln" x1="${lineX.toFixed(1)}" y1="${y - 3.5}" x2="${W}" y2="${y - 3.5}"/>`,
+    `<text class="s" ${startText(0, y)} font-family="${FONT}" font-size="10" font-weight="600" letter-spacing=".8">${xml(heading)}</text>${dotsSvg}<line class="ln" x1="${lineX.toFixed(1)}" y1="${y - 3.5}" x2="${W}" y2="${y - 3.5}"/>`,
   )
 }
 
@@ -509,14 +523,16 @@ export const costByRole = (list: readonly AgentRun[]): CostGroup[] => {
   for (const a of list) {
     const label = roleLabel(a)
     const g = by.get(label) ?? { label, n: 0, cost: 0, color: colorOf(roleOf(a)) }
-    g.n += a.folded ?? 1
+    g.n += runCount(a)
     g.cost += a.costUsd
     by.set(label, g)
   }
   return [...by.values()].sort((x, y) => y.cost - x.cost || x.label.localeCompare(y.label))
 }
 
-const shareOf = (cost: number, total: number): number => (total > 0 ? Math.round((cost / total) * 100) : 0)
+// A share of a whole, held to [0, 1]: a bar never draws, or repeats a glyph, a negative number of times.
+const fraction = (x: number): number => (Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0)
+const shareOf = (cost: number, total: number): number => (total > 0 ? Math.round(fraction(cost / total) * 100) : 0)
 
 // "implementer ×3  ≈$4.21  38%": one line of the breakdown, as its alt reads it.
 export const costLine = (g: { label: string; n: number; cost: number }, total: number): string =>
@@ -531,7 +547,7 @@ export const costRows = (groups: readonly CostGroup[], total: number, barW = 10)
   const costW = Math.max(0, ...costs.map(c => c.length))
   return groups.map((g, i) => {
     const share = shareOf(g.cost, total)
-    const filled = total > 0 ? Math.round((g.cost / total) * barW) : 0
+    const filled = Math.round(barW * fraction(total > 0 ? g.cost / total : 0))
     const bar = '█'.repeat(filled) + '░'.repeat(barW - filled)
     return `${g.label.padEnd(labelW)}  ${`×${g.n}`.padEnd(runsW)}  ${costs[i]!.padStart(costW)}  ${bar}  ${String(share).padStart(3)}%`
   })
@@ -581,14 +597,14 @@ export const costTableSvg = (W: number, groups: readonly CostGroup[], total: num
   groups.forEach((g, i) => {
     const y = rowY(i)
     const ty = y + COST_ROW_H / 2 + 4
-    const share = total > 0 ? g.cost / total : 0
+    const portion = fraction(total > 0 ? g.cost / total : 0)
     body += `<line class="ln" x1="${pad}" y1="${y}" x2="${W - pad}" y2="${y}"/>`
     body += `<rect x="${pad}" y="${y + COST_ROW_H / 2 - 5}" width="10" height="10" rx="2" fill="${g.color}"/>`
     body += `<text class="t" ${startText(nameX, ty)} font-size="${size}">${xml(fitText(g.label, size, nameW))}</text>`
     if (barW >= 24) {
       const by = y + COST_ROW_H / 2 - 3
       body += `<rect class="k" x="${barX.toFixed(1)}" y="${by}" width="${barW.toFixed(1)}" height="6" rx="3"/>`
-      if (share > 0) body += `<rect x="${barX.toFixed(1)}" y="${by}" width="${Math.max(3, barW * share).toFixed(1)}" height="6" rx="3" fill="${g.color}"/>`
+      if (portion > 0) body += `<rect x="${barX.toFixed(1)}" y="${by}" width="${Math.max(3, barW * portion).toFixed(1)}" height="6" rx="3" fill="${g.color}"/>`
     }
     if (hasRuns) body += `<text class="s" ${endText(xRuns, ty)} ${num}>×${g.n}</text>`
     body += `<text class="t" ${endText(xCost, ty)} ${num}>${xml(costs[i]!)}</text>`
@@ -645,11 +661,11 @@ export const overviewOf = (list: readonly AgentRun[], at: number): Overview => {
 export const highlightLines = (h: Highlight): string[] => h.labels.map(label => `${label}: `)
 
 export const ctxBar = (pct: number, width: number): string => {
-  const filled = Math.round((width * pct) / 100)
-  return '█'.repeat(filled) + '░'.repeat(Math.max(0, width - filled))
+  const filled = Math.round(Math.max(0, width) * fraction(pct / 100))
+  return '█'.repeat(filled) + '░'.repeat(Math.max(0, Math.max(0, width) - filled))
 }
 
-export const STATUS_GLYPH: Record<string, string> = { running: '●', done: '✓', failed: '✗', planned: '◷', idle: '○' }
+export const STATUS_GLYPH = { running: '●', done: '✓', failed: '✗', planned: '◷', idle: '○' } as const satisfies Record<AgentStatus | 'planned', string>
 
 // --- the main session's row: one AgentRun kept apart from the subagents.
 

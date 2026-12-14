@@ -1,5 +1,5 @@
-import type { AgentRun, AgentStatus, Flow, Panel } from '../types'
-import { IDLE_SPANS } from './format.ts'
+import type { AgentRun, AgentStatus, Flow, Panel, Phase, PlannedTask } from '../types'
+import { FOLD_ID, IDLE_SPANS } from './format.ts'
 
 // What the panel keeps between runs of one session. The engine holds a plugin's state only for the
 // process, so a session resumed later would start with an empty panel; this is the copy that outlives
@@ -48,8 +48,7 @@ export const SESSION_BYTES = 1024 * 1024
 export const STORE_BYTES = 3 * 1024 * 1024
 /** Index entries kept at most, whatever their size, so the index itself stays small. */
 export const INDEX_MAX = 2000
-/** The id of the row that carries the totals of the folded subagents. */
-export const FOLD_ID = 'crew:folded'
+export { FOLD_ID }
 
 export const snapshotKey = (sessionId: string): string => `session:${sessionId}`
 export const INDEX_KEY = 'sessions'
@@ -64,7 +63,9 @@ export function textBytes(s: string): number {
   let n = s.length
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i)
-    if (c >= 0x80) n += c >= 0x800 && (c < 0xd800 || c > 0xdfff) ? 2 : c < 0x800 ? 1 : 0
+    if (c < 0x80) continue
+    // Two bytes under U+0800, three above it; a surrogate pair is four, so each of its units is two.
+    n += c < 0x800 || (c >= 0xd800 && c <= 0xdfff) ? 1 : 2
   }
   return n
 }
@@ -102,7 +103,8 @@ export function foldRows(folded: readonly AgentRun[]): AgentRun {
     id: FOLD_ID,
     type: 'folded',
     role: 'other',
-    description: `${count} earlier subagents`,
+    // The words are drawn from the count (`runTitle`), not kept.
+    description: '',
     model: '',
     status: 'done',
     startedAt: start,
@@ -159,34 +161,82 @@ export function fitSnapshot(s: Snapshot, budget = SESSION_BYTES): Snapshot {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const STATUSES = new Set<AgentStatus>(['running', 'done', 'failed', 'idle'])
+const STATUSES: readonly AgentStatus[] = ['running', 'done', 'failed', 'idle']
+const PHASES: readonly Phase[] = ['plan', 'design', 'delegate', 'review', 'close']
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+// A count, a size or a cost: never below 0.
+const count = (v: unknown): number => Math.max(0, num(v))
+const optNum = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+const optCount = (v: unknown): number | undefined => {
+  const n = optNum(v)
+  return n === undefined ? undefined : Math.max(0, n)
+}
+const optStr = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
+const statusOf = (v: unknown): AgentStatus | undefined => STATUSES.find(s => s === v)
 
-/** A stored row as the panel takes it back: undefined for one that is not a row; a bad count reads 0. */
-function reviveRow(v: unknown): AgentRun | undefined {
-  if (!isObject(v) || typeof v.id !== 'string' || typeof v.startedAt !== 'number') return undefined
-  const a = v as unknown as AgentRun
-  const spans = Array.isArray(a.idle) ? a.idle.filter(isSpan).slice(-IDLE_SPANS) : []
+/** A stored row as the panel takes it back, built from what parses: undefined for one that is not a row; a bad count reads 0. */
+function reviveRow(v: unknown, savedAt: number): AgentRun | undefined {
+  if (!isObject(v) || typeof v.id !== 'string' || optNum(v.startedAt) === undefined) return undefined
+  const startedAt = num(v.startedAt)
+  const spans = Array.isArray(v.idle) ? v.idle.filter(isSpan).slice(-IDLE_SPANS) : []
+  const status = statusOf(v.status)
+  // A row whose status could not be read is finished: with no end of its own it ends when the copy was saved,
+  // never before it started.
+  const endedAt = optNum(v.endedAt) ?? (status ? undefined : Math.max(savedAt, startedAt))
+  const isFold = v.id === FOLD_ID
   return {
-    ...a,
-    type: typeof a.type === 'string' ? a.type : 'other',
-    description: typeof a.description === 'string' ? a.description : '',
-    model: typeof a.model === 'string' ? a.model : '',
-    status: STATUSES.has(a.status) ? a.status : 'done',
-    contextTokens: num(a.contextTokens),
-    contextMax: num(a.contextMax),
-    inputTokens: num(a.inputTokens),
-    outputTokens: num(a.outputTokens),
-    costUsd: num(a.costUsd),
-    steps: num(a.steps),
-    round: num(a.round),
+    id: v.id,
+    agentId: optStr(v.agentId),
+    type: optStr(v.type) ?? 'other',
+    role: optStr(v.role),
+    // The folded row's words are drawn from its count; whatever text an older copy kept is let go.
+    description: isFold ? '' : optStr(v.description) ?? '',
+    model: optStr(v.model) ?? '',
+    effort: optStr(v.effort),
+    status: status ?? 'done',
+    startedAt,
+    endedAt,
+    idleMs: optCount(v.idleMs),
     idle: spans.length ? spans : undefined,
+    contextTokens: count(v.contextTokens),
+    contextMax: count(v.contextMax),
+    inputTokens: count(v.inputTokens),
+    outputTokens: count(v.outputTokens),
+    costUsd: count(v.costUsd),
+    steps: count(v.steps),
+    round: count(v.round),
+    stepDone: optCount(v.stepDone),
+    stepTotal: optCount(v.stepTotal),
+    stepNote: optStr(v.stepNote),
+    failReason: optStr(v.failReason),
+    folded: optCount(v.folded),
+    foldedFailed: optCount(v.foldedFailed),
   }
 }
 
 // An idle span as stored: two finite times, the first before the second.
 const isSpan = (v: unknown): v is [number, number] =>
   Array.isArray(v) && v.length === 2 && Number.isFinite(v[0]) && Number.isFinite(v[1]) && (v[0] as number) < (v[1] as number)
+
+const reviveTask = (v: unknown): PlannedTask | undefined =>
+  isObject(v) && typeof v.title === 'string'
+    ? { title: v.title, role: optStr(v.role) ?? '', after: Array.isArray(v.after) ? v.after.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : [] }
+    : undefined
+
+/** A stored flow as the panel takes it back: nothing runs in a new process, so none is running. */
+function reviveFlow(v: unknown): Flow | null {
+  if (!isObject(v)) return null
+  const phase = PHASES.find(p => p === v.phase)
+  return {
+    title: optStr(v.title) ?? '',
+    total: count(v.total),
+    done: count(v.done),
+    running: 0,
+    phase: phase ?? 'plan',
+    isFinished: v.isFinished === true,
+    tasks: Array.isArray(v.tasks) ? v.tasks.map(reviveTask).filter((t): t is PlannedTask => t !== undefined) : [],
+  }
+}
 
 /**
  * A stored snapshot as the panel resumes it: nothing runs in a process that has just started, so a run
@@ -197,15 +247,15 @@ const isSpan = (v: unknown): v is [number, number] =>
 export function reviveSnapshot(stored: unknown): Snapshot | undefined {
   if (!isObject(stored) || (stored.shape !== 1 && stored.shape !== 2) || !Array.isArray(stored.agents)) return undefined
   const savedAt = num(stored.savedAt)
-  const rest = (a: AgentRun): AgentRun => (a.status === 'running' ? { ...a, status: 'failed', endedAt: savedAt } : a)
-  const agents = stored.agents.map(reviveRow).filter((a): a is AgentRun => a !== undefined).map(rest)
-  const root = reviveRow(stored.root)
+  // A running row ends when the copy was saved, never before it started (a copy with no savedAt reads 0).
+  const rest = (a: AgentRun): AgentRun => (a.status === 'running' ? { ...a, status: 'failed', endedAt: Math.max(savedAt, a.startedAt) } : a)
+  const agents = stored.agents.map(a => reviveRow(a, savedAt)).filter((a): a is AgentRun => a !== undefined).map(rest)
+  const root = reviveRow(stored.root, savedAt)
   const panel = isObject(stored.panel) ? stored.panel : {}
-  const flow = isObject(stored.flow) ? (stored.flow as unknown as Flow) : null
   return {
     shape: 2,
     savedAt,
-    flow: flow ? { ...flow, running: 0 } : null,
+    flow: reviveFlow(stored.flow),
     agents,
     root: root ? { ...root, status: root.status === 'running' ? 'idle' : root.status } : null,
     panel: {
@@ -221,7 +271,7 @@ export function readIndex(index: unknown): IndexEntry[] {
   const seen = new Set<string>()
   const out: IndexEntry[] = []
   for (const x of index) {
-    const e = typeof x === 'string' ? { id: x, bytes: 0 } : isObject(x) && typeof x.id === 'string' ? { id: x.id, bytes: num(x.bytes) } : undefined
+    const e = typeof x === 'string' ? { id: x, bytes: 0 } : isObject(x) && typeof x.id === 'string' ? { id: x.id, bytes: count(x.bytes) } : undefined
     if (!e || seen.has(e.id)) continue
     seen.add(e.id)
     out.push(e)
