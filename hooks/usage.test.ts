@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { DAY_MS, axisValues, fmtMetric, legendFigure, usageGutter, usageMarks, usageScale, usageText } from './usage.ts'
+import { DAY_MS, axisValues, chartTop, fmtMetric, legendFigure, usageGutter, usageMarks, usageScale, usageSvg, usageText } from './usage.ts'
 import type { UsageChart, UsageMetric } from './usage.ts'
 
 const chart = (counts: number[], metric: UsageMetric, max = Math.max(0, ...counts), start = 0, end = DAY_MS): UsageChart => ({
@@ -58,4 +58,28 @@ test("usage: every cost figure carries ≈, in the legend and the terminal scale
   expect(usageScale(u)).toMatch(/^≈\$/)
   expect(usageGutter(u)).toBe(usageScale(u).length + 1)
   expect(legendFigure(u.types[0]!, "cost")).toMatch(/^≈\$/)
+})
+
+test('usage: cost and tokens draw one running-total line per type, agents stacked bars', () => {
+  const twoTypes = (metric: UsageMetric): UsageChart => ({
+    ...chart([0, 1, 0, 2], metric),
+    types: [
+      { role: 'a', color: '#111', counts: [0, 1, 0, 2], runs: 1, total: 3 },
+      { role: 'b', color: '#222', counts: [2, 0, 0, 0], runs: 1, total: 2 },
+    ],
+  })
+  // The top is the largest running total, not the tallest column.
+  expect(chartTop(twoTypes('cost'))).toBe(3)
+  expect(chartTop(twoTypes('agents'))).toBe(2)
+  const lines = usageSvg(240, twoTypes('cost'), true)
+  expect(lines).not.toMatch(/<path fill="#/)
+  expect(lines.match(/<path fill="none" stroke="#\d{3}"/g)).toHaveLength(2)
+  // A line never falls: each point is level with or above the one before it (y grows downwards).
+  for (const d of lines.match(/ d="([^"]+)"/g) ?? []) {
+    const ys = [...d.matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(m => Number(m[1]))
+    ys.slice(1).forEach((y, i) => expect(y).toBeLessThanOrEqual(ys[i]!))
+  }
+  const bars = usageSvg(240, twoTypes('agents'), true)
+  expect(bars).toMatch(/<path fill="#111"/)
+  expect(bars).not.toMatch(/stroke="#111"/)
 })

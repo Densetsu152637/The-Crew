@@ -178,53 +178,31 @@ const placeLabels = (markers: Marker[], x: (t: number) => number, lo: number, hi
   return out
 }
 
+// Where the chart's columns sit: the gutter's width, each column's width and the gap between bars, and the height
+// one unit of the metric takes.
+type Plot = { left: number; cw: number; gap: number; unit: number }
+
+// The running total of a series: each entry is the sum of every entry up to it.
+const runningTotal = (counts: readonly number[]): number[] => {
+  let sum = 0
+  return counts.map(n => (sum += n))
+}
+
 // Cost and tokens add up over the window: each type's figure in a column is what it has spent from the window's
-// start to that column's end.
-export const cumulativeOf = (u: UsageChart): UsageChart => {
-  const types = u.types.map(t => {
-    let sum = 0
-    return { ...t, counts: t.counts.map(n => (sum += n)) }
-  })
+// start to that column's end, and the chart's top is the largest of those totals.
+const cumulativeOf = (u: UsageChart): UsageChart => {
+  const types = u.types.map(t => ({ ...t, counts: runningTotal(t.counts) }))
   return { ...u, types, max: types.reduce((m, t) => Math.max(m, t.counts.at(-1) ?? 0), 0) }
 }
 
 // The chart's top figure: the tallest stack of agents, or the largest running total of cost or tokens.
 export const chartTop = (u: UsageChart): number => (u.metric === 'agents' ? u.max : cumulativeOf(u).max)
 
-// A type's running total as a line through the middle of each column (lines not stacked, so the types read
-// against each other), from the base just before its first figure to the window's end.
-const linePaths = (u: UsageChart, left: number, cw: number, unit: number): string =>
-  u.types
-    .map(t => {
-      const first = t.counts.findIndex(n => n > 0)
-      if (first < 0) return ''
-      const px = (c: number) => (left + (c + 0.5) * cw).toFixed(1)
-      const py = (v: number) => (USAGE_H + 2 - v * unit).toFixed(1)
-      let d = first > 0 ? `M${px(first - 1)} ${py(0)}` : ''
-      for (let c = first; c < u.cols; c++) d += `${d ? 'L' : 'M'}${px(c)} ${py(t.counts[c] ?? 0)}`
-      return `<path fill="none" stroke="${t.color}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" d="${d}"/>`
-    })
-    .join('')
-
-// Agents as stacked columns, one path per type; cost and tokens as one running-total line per type, the axis
-// scaled to the highest. The tallest figure at the top left as the chart's scale (a column counts every run at work
-// at any moment of it, so it can exceed the exact peak in the header), the window's ends on the axis.
-export const usageSvg = (W: number, chart: UsageChart, isNow: boolean): string => {
-  const isLine = chart.metric !== 'agents'
-  const u = isLine ? cumulativeOf(chart) : chart
-  const pad = 2
-  // A gutter at the left for the count axis's labels.
-  const left = gutterOf(u)
-  const inner = W - left - pad
-  const cw = inner / u.cols
-  const gap = cw > 3 ? 1 : 0
-  const unit = u.max ? (USAGE_H - 4) / u.max : 0
+// A type's segments in neighbouring columns that sit at the same height merge into one block, so a long run is
+// one shape, not one per column: the chart stays small however many agents ran.
+const barPaths = (u: UsageChart, { left, cw, gap, unit }: Plot): string => {
   const base = new Array<number>(u.cols).fill(USAGE_H + 2)
-  // A type's segments in neighbouring columns that sit at the same height merge into one block, so a long run
-  // is one shape, not one per column: the chart stays small however many agents ran.
-  const paths = isLine
-    ? linePaths(u, left, cw, unit)
-    : u.types
+  return u.types
     .map(t => {
       let d = ''
       let from = -1
@@ -242,7 +220,7 @@ export const usageSvg = (W: number, chart: UsageChart, isNow: boolean): string =
           continue
         }
         const h = n * unit
-        const y = base[c]! - h
+        const y = (base[c] ?? USAGE_H + 2) - h
         base[c] = y
         if (from >= 0 && (Math.abs(y - at[0]) > 0.05 || Math.abs(h - at[1]) > 0.05)) close(c)
         if (from < 0) {
@@ -254,6 +232,36 @@ export const usageSvg = (W: number, chart: UsageChart, isNow: boolean): string =
       return d ? `<path fill="${t.color}" d="${d}"/>` : ''
     })
     .join('')
+}
+
+// A type's running total as a line through the middle of each column (lines not stacked, so the types read
+// against each other), from the base just before its first figure to the window's end.
+const linePaths = (u: UsageChart, { left, cw, unit }: Plot): string =>
+  u.types
+    .map(t => {
+      const first = t.counts.findIndex(n => n > 0)
+      if (first < 0) return ''
+      const point = (c: number, v: number) => `${(left + (c + 0.5) * cw).toFixed(1)} ${(USAGE_H + 2 - v * unit).toFixed(1)}`
+      const rise = first > 0 ? [point(first - 1, 0)] : []
+      const points = [...rise, ...t.counts.slice(first).map((v, i) => point(first + i, v))]
+      const d = points.map((p, i) => `${i ? 'L' : 'M'}${p}`).join('')
+      return `<path fill="none" stroke="${t.color}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" d="${d}"/>`
+    })
+    .join('')
+
+// Agents as stacked columns, one path per type; cost and tokens as one running-total line per type, the axis
+// scaled to the highest. The tallest figure at the top left as the chart's scale (a column counts every run at work
+// at any moment of it, so it can exceed the exact peak in the header), the window's ends on the axis.
+export const usageSvg = (W: number, chart: UsageChart, isNow: boolean): string => {
+  const isLine = chart.metric !== 'agents'
+  const u = isLine ? cumulativeOf(chart) : chart
+  const pad = 2
+  // A gutter at the left for the count axis's labels.
+  const left = gutterOf(u)
+  const inner = W - left - pad
+  const cw = inner / u.cols
+  const plot: Plot = { left, cw, gap: cw > 3 ? 1 : 0, unit: u.max ? (USAGE_H - 4) / u.max : 0 }
+  const paths = isLine ? linePaths(u, plot) : barPaths(u, plot)
   const axisY = USAGE_H + 16
   const x = (t: number) => left + ((t - u.start) / (u.end - u.start)) * inner
   // Each marker is a faint line through the chart, behind its bars, and a tick under it, its label below; the
