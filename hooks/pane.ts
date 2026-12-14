@@ -1,0 +1,317 @@
+import type { PluginOptions } from 'claude-code'
+
+import type { AgentRun, Flow, Panel } from '../types'
+import { TREE_CHARS, LITE_COST, LITE_KEPT, PANE_GUTTER, costByRole, crewStats, headerLines, headerRows, overviewOf } from './draw.ts'
+import { plannedOf } from './flow.ts'
+import type { Planned } from './flow.ts'
+import { averageRate, byStart, isFolded, jsonChars, sessionRate, totals } from './format.ts'
+import { USAGE_COLS } from './usage.ts'
+import type { UsageChart, UsageMetric, UsageWindow } from './usage.ts'
+
+// The Pane's model: what the panel shows, and what of it fits. Everything here is a plain function of its
+// arguments (the reading of state is register.tsx's, the drawing is its renderers'), so a layout is testable
+// from numbers alone. Sizes are in serialized-tree characters unless said otherwise.
+
+// From this many columns the desktop pane lays its agents in two columns, COLUMN_GAP cells apart.
+export const WIDE_COLUMNS = 112
+export const COLUMN_GAP = 2
+// What the usage chart's controls (its window and paging, its metric, its scope) add to the tree, at most.
+export const USAGE_CONTROLS_COST = 1500
+// What a strip's page controls add to the tree, at most: kept out of the room the page itself takes.
+export const PAGER_COST = 800
+// What the rows above the finished strip leave it, at least: room for its first STRIP_FLOOR crabs, or, listed,
+// LIST_FLOOR rows. Many running agents would otherwise leave a crab or two a page.
+export const STRIP_FLOOR = 24
+export const LIST_FLOOR = 6
+// A room in tree characters, rounded down to this step before it keys a cached layout.
+const ROOM_STEP = 2000
+export const coarse = (room: number): number => Math.floor(room / ROOM_STEP) * ROOM_STEP
+// What the header's rows and the other fixed parts of the pane keep from the tree before any agent row is drawn.
+const FIXED_FULL = 3000
+const FIXED_COMPACT = 4000
+
+// What other stored sessions of this project add to All sessions' chart.
+export type OtherSessions = { runs: AgentRun[]; sessions: number; folded: number }
+
+// What a redraw reads: the stored state, the clocks, and what the chart's scope asked to be read besides.
+export type PaneState = {
+  list: AgentRun[]
+  f: Flow | null
+  p: Panel
+  // The main session's row, pinned first; null only before the session started.
+  main: AgentRun | null
+  isDesktop: boolean
+  // The latest start or tick the panel knows of.
+  at: number
+  // The clock now, while anything runs on the desktop (it counts each running time on by itself); else `at`.
+  clockAt: number
+  // `clockAt` in whole minutes: a drawing kept for the minute is keyed by it.
+  minute: number
+  isBusyNow: boolean
+  // The time the usage chart ends at.
+  usageAt: number
+  isAllSessions: boolean
+  others: OtherSessions
+}
+
+// What the state shows, as the sections and figures both surfaces draw from.
+export type PaneView = {
+  running: AgentRun[]
+  finished: AgentRun[]
+  planned: Planned[]
+  everyone: AgentRun[]
+  t: ReturnType<typeof totals>
+  crew: ReturnType<typeof crewStats>
+  // The pane's title says "Agents"; inside, only the flow's own name.
+  title: string
+  isEmpty: boolean
+  summary: string
+  // The terminal's breakdown by role, when open.
+  breakdown: ReturnType<typeof costByRole>
+  showChart: boolean
+  showStrip: boolean
+  overview: ReturnType<typeof overviewOf> | null
+  // The finished runs drawn as rows: the ones that stand out (or the one run there is); the rest are a strip.
+  standouts: AgentRun[]
+  rest: AgentRun[]
+  usageMode: UsageWindow
+  usageMetric: UsageMetric
+  usageBack: number
+  usageRuns: AgentRun[]
+  hasEarlier: boolean
+}
+
+// What the pane shows of a state. Settings: each section can be left out (`showChart`, `showHighlights`, `showStrip`).
+export function deriveView(st: PaneState, options: PluginOptions): PaneView {
+  const { list, f, p, main, at, usageAt, others } = st
+  const running = list.filter(a => a.status === 'running').reverse()
+  const finished = list.filter(a => a.status !== 'running').reverse()
+  const planned = plannedOf(f, list)
+  const everyone = main ? [main, ...list] : list
+  const t = totals(everyone, at)
+  const crew = crewStats(list, at)
+  const found = finished.length > 0 ? overviewOf(finished, at) : null
+  const overview = found && options.showHighlights === 'off' ? { ...found, highlights: [] } : found
+  const standouts = overview ? [...overview.rows, ...overview.highlights.map(hl => hl.a)] : []
+  const usageMode: UsageWindow = p.usage ?? (options.defaultWindow === 'week' || options.defaultWindow === 'total' ? options.defaultWindow : 'day')
+  const usageRuns = others.runs.length ? [...list, ...others.runs] : list
+  // Earlier pages back only while a subagent started before the window shown.
+  const firstStart = usageRuns.reduce((m, a) => (isFolded(a) ? m : Math.min(m, a.startedAt)), Infinity)
+  const usageBack = usageMode === 'total' ? 0 : (p.usageBack ?? 0)
+  return {
+    running,
+    finished,
+    planned,
+    everyone,
+    t,
+    crew,
+    title: f && !f.isFinished ? f.title : '',
+    isEmpty: list.length === 0 && planned.length === 0,
+    summary: headerLines(headerRows(t, sessionRate(everyone, at), averageRate(t), false, crew)).join('; '),
+    breakdown: p.isCostOpen ? costByRole(everyone) : [],
+    showChart: options.showChart !== 'off',
+    showStrip: options.showStrip !== 'off',
+    overview,
+    standouts,
+    rest: byStart(finished.filter(a => !standouts.includes(a))),
+    usageMode,
+    usageMetric: p.usageMetric ?? 'agents',
+    usageBack,
+    usageRuns,
+    hasEarlier: usageMode !== 'total' && usageAt - (usageBack + 1) * USAGE_COLS[usageMode][0] > firstStart,
+  }
+}
+
+// The desktop's widths in pixels from the pane's width in cells: the header's `head`, and each agent column.
+// A wide pane (WIDE_COLUMNS or more) lays the agents in two columns: running and planned at the left, the
+// finished section at the right, each `column` wide; the header spans both.
+export type PaneWidths = { isWide: boolean; column: number; head: number }
+
+export function paneWidths(bodyColumns: number): PaneWidths {
+  const columns = bodyColumns || 40
+  const whole = Math.min(1800, Math.max(120, columns * 8 - 8 - PANE_GUTTER))
+  const isWide = columns >= WIDE_COLUMNS
+  const column = isWide ? Math.min(860, Math.floor((whole - COLUMN_GAP * 8) / 2)) : Math.min(900, whole)
+  return { isWide, column, head: isWide ? 2 * column + COLUMN_GAP * 8 : column }
+}
+
+// What the collapsed desktop pane's one strip may take: the tree less the header, the open details grid, the
+// role table, the strip's page controls and a fixed part. Rounded down, so a header whose figures change
+// length does not lay the strip out again.
+export const compactRoom = (chars: { header: number; details: number; table: number }): number =>
+  coarse(TREE_CHARS - chars.header - chars.details - FIXED_COMPACT - PAGER_COST - chars.table)
+
+// The usage chart as the budget draws it: the first try, its drawing, and the same over fewer columns.
+export type ChartSource = {
+  start: () => UsageChart
+  draw: (chart: UsageChart) => string
+  halve: (cols: number) => UsageChart
+}
+
+// What the desktop's full layout is weighed from. Rows are opaque to it: it only asks what they cost.
+export type Budget<R extends object, P extends { title: string }> = {
+  // The header strip's characters, the open details grid's (else 0) and the main session's row (else 0).
+  header: number
+  details: number
+  main: number
+  running: readonly R[]
+  standouts: readonly R[]
+  planned: readonly P[]
+  // The finished runs that are not standouts, and whether the strip (or its list) shows them.
+  restCount: number
+  isStripShown: boolean
+  // What the strip's floor asks to keep (see STRIP_FLOOR), and the role table's characters (0 for none).
+  floorWanted: number
+  tableChars: number
+  // The chart, when the finished section has one to draw.
+  chart: ChartSource | null
+  // A row drawn whole; a planned task's drawing, in characters.
+  rowChars: (row: R) => number
+  plannedChars: (task: P) => number
+}
+
+// What fits: the rows drawn whole and as one line, the table, the chart, the planned tasks, and the room the
+// finished strip's page has.
+export type Layout<R extends object, P> = {
+  full: ReadonlySet<R>
+  lite: ReadonlySet<R>
+  // Whether every running agent's card fit before anything else took room.
+  isRunningFirst: boolean
+  hasTable: boolean
+  usage: UsageChart | null
+  graph: string
+  hasGraph: boolean
+  shownPlanned: P[]
+  // The agents, planned tasks and finished runs the budget left out, counted.
+  hidden: number
+  // What the finished strip's page may take, and how many one-line rows a listed page holds.
+  pageRoom: number
+  perList: number
+}
+
+type Ledger<R extends object> = { room: number; full: Set<R>; lite: Set<R> }
+
+// Rows are drawn in order while the tree budget lasts, keeping room for up to LITE_KEPT later agents as
+// one-line rows; past that budget the rest are one-line rows, and past even those, left out.
+function place<R extends object>(l: Ledger<R>, rows: readonly R[], reserve: number, rowChars: (row: R) => number): void {
+  rows.forEach((a, i) => {
+    // Once one row is a one-line row, every later one is too: their drawings are never built.
+    const cost = l.lite.size === 0 ? rowChars(a) : Infinity
+    // Weighed against the room rounded down, so a cost or a time growing by a character does not flip the
+    // last card between drawn and one-line from one redraw to the next.
+    if (l.lite.size === 0 && cost + Math.min(rows.length - i - 1, LITE_KEPT) * LITE_COST + reserve <= coarse(l.room)) {
+      l.room -= cost
+      l.full.add(a)
+    } else if (LITE_COST <= l.room) {
+      l.room -= LITE_COST
+      l.lite.add(a)
+    }
+  })
+}
+
+// Whether every running card fits beside a one-line row per standout and the strip's page controls; the sum
+// stops as soon as it passes the room, so dozens running build no drawings to find out.
+function runningFit<R extends object>(l: Ledger<R>, running: readonly R[], reserve: number, rowChars: (row: R) => number): boolean {
+  let cost = reserve
+  for (const a of running) {
+    if (cost > coarse(l.room)) break
+    cost += rowChars(a)
+  }
+  return cost <= coarse(l.room)
+}
+
+// The chart takes at most a third of what is left: past that its columns are halved, coarser but whole, and
+// only one that still will not fit at a dozen columns is left out, with its controls.
+function fitChart(chart: ChartSource | null, room: number): { usage: UsageChart | null; graph: string } {
+  if (!chart) return { usage: null, graph: '' }
+  let usage = chart.start()
+  let graph = chart.draw(usage)
+  while (graph.length > coarse(room) / 3 && usage.cols > 12) {
+    usage = chart.halve(Math.floor(usage.cols / 2))
+    graph = chart.draw(usage)
+  }
+  return { usage, graph }
+}
+
+// The planned tasks that fit what is left, in order; the first that does not ends them.
+function fitPlanned<P extends { title: string }>(l: { room: number }, planned: readonly P[], plannedChars: (task: P) => number): P[] {
+  const shown: P[] = []
+  for (const task of planned) {
+    const cost = plannedChars(task) + task.title.length + 300
+    if (cost > l.room) break
+    l.room -= cost
+    shown.push(task)
+  }
+  return shown
+}
+
+// Decides what the desktop's full layout draws. When every running agent's card fits, the cards come first and
+// nothing else takes their room: the breakdown by role, the chart, the finished strip's floor and the standout
+// rows take what they leave. When they cannot all fit anyway (dozens running at once), the rest keep their share
+// first, and the running cards past what is left are one-line rows.
+export function layoutDesktop<R extends object, P extends { title: string }>(b: Budget<R, P>): Layout<R, P> {
+  const l: Ledger<R> = { room: TREE_CHARS - b.header - b.details - FIXED_FULL - b.main, full: new Set(), lite: new Set() }
+  const listed = [...b.running, ...b.standouts]
+  const standoutReserve = Math.min(b.standouts.length, LITE_KEPT) * LITE_COST
+  const isRunningFirst = runningFit(l, b.running, standoutReserve + PAGER_COST, b.rowChars)
+  if (isRunningFirst) place(l, b.running, standoutReserve + PAGER_COST, b.rowChars)
+  // The breakdown by role: first among the rest, where what is left holds it.
+  const hasTable = b.tableChars > 0 && b.tableChars <= (isRunningFirst ? coarse(l.room) : coarse(l.room) / 3)
+  if (hasTable) l.room -= b.tableChars
+  const { usage, graph } = fitChart(b.chart, l.room)
+  // A graph that would take more than a third of what is left is not drawn.
+  const hasGraph = graph.length > 0 && graph.length <= coarse(l.room) / 3
+  if (hasGraph) l.room -= jsonChars(graph) + USAGE_CONTROLS_COST
+  // The runs not drawn as rows keep a floor of what is left, whatever the rows after it take.
+  const floor = Math.max(0, Math.min(l.room, b.floorWanted))
+  l.room -= floor
+  place(l, isRunningFirst ? b.standouts : listed, 0, b.rowChars)
+  const shownPlanned = fitPlanned(l, b.planned, b.plannedChars)
+  l.room += floor
+  // Rounded down, so rows whose drawings change length by a little leave the strip's pages as they were.
+  const pageRoom = coarse(l.room - PAGER_COST)
+  return {
+    full: l.full,
+    lite: l.lite,
+    isRunningFirst,
+    hasTable,
+    usage,
+    graph,
+    hasGraph,
+    shownPlanned,
+    hidden: listed.length - l.full.size - l.lite.size + b.planned.length - shownPlanned.length + (b.isStripShown ? 0 : b.restCount),
+    pageRoom,
+    perList: Math.max(1, Math.floor(pageRoom / LITE_COST)),
+  }
+}
+
+// The first run of each page of `count` listed rows, `perPage` to a page.
+export const listStarts = (count: number, perPage: number): number[] => Array.from({ length: Math.ceil(count / perPage) }, (_, i) => i * perPage)
+
+// Which rows of the desktop pane the engine counts as one row each while they draw taller.
+export type TextRows = {
+  hasGraph: boolean
+  isEmpty: boolean
+  hasHidden: boolean
+  hasNote: boolean
+  hasStripButton: boolean
+  hasRestPager: boolean
+  stripList: number
+  lite: number
+}
+
+// The rows drawn as text (buttons, notes, one-line rows): the engine counts each as one row of the pane, while
+// the desktop draws them taller, so a spacer at the end of this height lets the pane scroll to its true end.
+export const spacerHeight = (r: TextRows): number => {
+  const rows =
+    1 +
+    (r.hasGraph ? 2 : 0) +
+    (r.isEmpty ? 1 : 0) +
+    (r.hasHidden ? 1 : 0) +
+    (r.hasNote && r.hasGraph ? 1 : 0) +
+    (r.hasStripButton ? 1 : 0) +
+    (r.hasRestPager ? 1 : 0) +
+    r.stripList +
+    r.lite
+  return Math.ceil((rows * 8 + 48) / 4) * 4
+}

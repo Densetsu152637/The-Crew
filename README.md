@@ -162,7 +162,8 @@ The code is split by concern. All but `register.tsx` and `archive.ts` are pure (
 - `hooks/usage.ts`: the usage chart: its window, agents as columns stacked by type, cost and tokens as one running-total line per type, axes, and the terminal's blocks, scale and marker line.
 - `hooks/strip.ts`: the strip of crabs, each costume drawn once and placed for every run that wears it.
 - `hooks/keep.ts`: the session's copy in the plugin store (sizes, folding, the index) that a resumed session reads back.
-- `hooks/register.tsx`: registers the hooks, tools, `/crew` and the panes, keeps the panel's state and lays out the desktop and terminal panels.
+- `hooks/pane.ts`: the panel's layout as pure functions: what each section shows and how much of the pane it gets, before anything is drawn.
+- `hooks/register.tsx`: registers the hooks, tools, `/crew` and the panes, keeps the panel's state, reads it for each redraw and draws the desktop and terminal panels from the layout.
 
 The crab drawings live in `hooks/crabs.ts` (pixel grids, `COSTUMES`, `CRAB_CSS`), and `hooks/archive.ts` lets go of archived sessions' copies. After changing a costume, regenerate the gallery images with Node 22.18 or later, which runs the TypeScript directly:
 
