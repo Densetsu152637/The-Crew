@@ -1,7 +1,7 @@
 // The subagent usage chart: its window, columns stacked by type, axes and the terminal's line of blocks.
 // Pure: imports nothing that runs the engine, so tools/ can import it under Node's type stripping.
 
-import type { AgentRun } from '../types'
+import type { AgentRun, UsageMetric, UsageWindow } from '../types'
 import { colorOf } from './crabs.ts'
 import { FONT, activeSpans, fmtCost, fmtTokens, isFolded, roleOf, textWidth, roleWord, tr, xml } from './format.ts'
 import { endText, startText, svg } from './draw.ts'
@@ -10,10 +10,10 @@ import { endText, startText, svg } from './draw.ts'
 // each type were at work at any moment of it, stacked by type. A day looks back 24 hours in 15-minute columns,
 // a week 7 days in 2-hour ones, each paged back `back` windows from now; total runs from the first subagent's
 // start to now. Every agent at work in a column is counted, so a burst of any size shows whole.
-export type UsageWindow = 'day' | 'week' | 'total'
+export type { UsageWindow }
 // What a column stacks: the agents at work in it, or their estimated cost or tokens (input + output), each run's
 // spread evenly over its active time.
-export type UsageMetric = 'agents' | 'cost' | 'tokens'
+export type { UsageMetric }
 export type UsageType = { role: string; color: string; counts: number[]; runs: number; total: number }
 export type UsageChart = { mode: UsageWindow; metric: UsageMetric; start: number; end: number; cols: number; types: UsageType[]; max: number }
 

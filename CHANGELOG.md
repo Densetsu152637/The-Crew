@@ -6,6 +6,8 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [2.1.13] - 2026-12-15
+
 ### Fixed
 - **Saved copies.** The store's sweep and promotion run in order with every other write, so a sweep can no longer delete a snapshot saved a moment before; a failed write evicts at most 3 other sessions. Revived rows are rebuilt field by field: a row with no status or save time never ends before it started or ticks forever, and a stored flow is parsed, not trusted.
 - **Observer hooks.** The panel's bookkeeping no longer blocks the tool call, spawn or turn it observes when the store or clock fails; unhandled promises from the pane button, ticker, auto-open and recheck timer are handled, and a failed auto-open is retried.
@@ -326,7 +328,8 @@ First stable release. The [public surface](docs/public-surface.md) now follows s
 ### Added
 - First release as crew-progress, a fork of [savvy-progress](https://github.com/johnnyvizz/claude-kit/tree/main/plugins/savvy-progress) by johnnyvizz (MIT): the main session's own row (model, effort, context, estimated cost, time), a costume per workflow profile and the panel opening at session start.
 
-[Unreleased]: https://github.com/Densetsu152637/The-Crew/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/Densetsu152637/The-Crew/compare/v2.1.13...HEAD
+[2.1.13]: https://github.com/Densetsu152637/The-Crew/compare/v2.0.0...v2.1.13
 [2.0.0]: https://github.com/Densetsu152637/The-Crew/compare/v1.9.1...v2.0.0
 [1.9.1]: https://github.com/Densetsu152637/The-Crew/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/Densetsu152637/The-Crew/compare/v1.8.1...v1.9.0

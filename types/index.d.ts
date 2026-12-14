@@ -1,4 +1,6 @@
-import type { UsageMetric, UsageWindow } from '../hooks/usage.ts'
+// The usage chart's window and what it shows; hooks/usage.ts takes them from here.
+export type UsageWindow = 'day' | 'week' | 'total'
+export type UsageMetric = 'agents' | 'cost' | 'tokens'
 
 export type Phase = 'plan' | 'design' | 'delegate' | 'review' | 'close'
 
