@@ -178,10 +178,37 @@ const placeLabels = (markers: Marker[], x: (t: number) => number, lo: number, hi
   return out
 }
 
-// The stacked columns, one path per type; the tallest stack's count at the top left as the chart's scale (a column
-// counts every run at work at any moment of it, so it can exceed the exact peak in the header), the window's ends
-// on the axis.
-export const usageSvg = (W: number, u: UsageChart, isNow: boolean): string => {
+// A type's line through the middle of each column, at its own figure there (not stacked), so the types' cost or
+// tokens over time read against each other.
+const linePaths = (u: UsageChart, left: number, cw: number, unit: number): string =>
+  u.types
+    .map(t => {
+      if (!t.counts.some(n => n > 0)) return ''
+      // Only the stretches where the type has a figure, each from and back to the base, so the idle base is not
+      // painted over by every type's line.
+      const at = (c: number) => (c >= 0 && c < u.cols ? (t.counts[c] ?? 0) : 0)
+      let d = ''
+      let isDrawing = false
+      for (let c = 0; c < u.cols; c++) {
+        if (!(at(c) > 0 || at(c - 1) > 0 || at(c + 1) > 0)) {
+          isDrawing = false
+          continue
+        }
+        const px = (left + (c + 0.5) * cw).toFixed(1)
+        const py = (USAGE_H + 2 - at(c) * unit).toFixed(1)
+        d += `${isDrawing ? 'L' : 'M'}${px} ${py}`
+        isDrawing = true
+      }
+      return `<path fill="none" stroke="${t.color}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" d="${d}"/>`
+    })
+    .join('')
+
+// Agents as stacked columns, one path per type; cost and tokens as one line per type, the axis scaled to the
+// highest line. The tallest figure at the top left as the chart's scale (a column counts every run at work at any
+// moment of it, so it can exceed the exact peak in the header), the window's ends on the axis.
+export const usageSvg = (W: number, chart: UsageChart, isNow: boolean): string => {
+  const isLine = chart.metric !== 'agents'
+  const u = isLine ? { ...chart, max: chart.types.reduce((m, t) => Math.max(m, ...t.counts), 0) } : chart
   const pad = 2
   // A gutter at the left for the count axis's labels.
   const left = gutterOf(u)
@@ -192,7 +219,9 @@ export const usageSvg = (W: number, u: UsageChart, isNow: boolean): string => {
   const base = new Array<number>(u.cols).fill(USAGE_H + 2)
   // A type's segments in neighbouring columns that sit at the same height merge into one block, so a long run
   // is one shape, not one per column: the chart stays small however many agents ran.
-  const paths = u.types
+  const paths = isLine
+    ? linePaths(u, left, cw, unit)
+    : u.types
     .map(t => {
       let d = ''
       let from = -1

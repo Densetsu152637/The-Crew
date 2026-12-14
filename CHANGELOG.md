@@ -12,6 +12,7 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 - **Badges.** The runs that stand out carry coloured badges on their rows (Longest, Costliest, Most context, Latest failure) in place of a label line over each.
 
 ### Changed
+- **Cost and token lines.** With **Cost** or **Tokens** chosen, the usage chart draws one line per role instead of stacked columns, scaled to the highest line; **Agents** keeps its columns.
 - **One-row header.** The desktop header is the main session's crowned crab (walking while it works) and the key figures: time, rate, agents at work, runs done. **▸ Details** opens only the figures that row leaves out: Input, Output and Avg tok/s, then Peak subagents and Avg parallelism. The panel state gains `isHeaderOpen`.
 - **Short finished rows.** A finished run is one 34 px line (crab, title, badges, cost, time, status); its model, context, rate and steps show on hover. Running rows keep their full height and gain a bar in the role's colour.
 - **Section headings.** Each section's rule and heading are one drawn line, with a dot per running agent in its role's colour.
