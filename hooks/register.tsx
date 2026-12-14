@@ -12,7 +12,7 @@ import type { Usage } from './format.ts'
 import { CRAB_COL, DESKTOP_MS, LITE_COST, LITE_KEPT, MARK_COL, PANE_GUTTER, STATUS_GLYPH, TREE_CHARS, agentCrabSvg, agentMarkSvg, agentSvg, COMPACT_H, SECTION_H, badgeOf, compactDetails, compactRowSvg, compactTitleWidth, costByRole, costLine, costRows, costTableHeight, costTableSvg, crewStats, ctxBar, headerLines, headerRows, detailRows, detailsHeight, detailsSvg, headerStripHeight, headerStripSvg, sectionSvg, highlightLines, overviewOf, rowTextW, svg } from './draw.ts'
 import { ACCENT, DONE, H, PHASES, barText, blank, isNewFlow, label, merge, plannedOf, plannedSvg, ratio, rowSvg, withWorking } from './flow.ts'
 import type { Planned, ProgressInput } from './flow.ts'
-import { USAGE_COLS, axisLabel, usageHeight, usageOfCached, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure } from './usage.ts'
+import { USAGE_COLS, axisLabel, usageHeight, usageOfCached, usageSvg, usageText, usageScale, usageGutter, usageMarks, fmtMetric, legendFigure, chartTop } from './usage.ts'
 import type { UsageChart, UsageWindow, UsageMetric } from './usage.ts'
 import { stripAlt, stripIcon, stripPages, stripRoom, stripSvg } from './strip.ts'
 
@@ -1655,7 +1655,7 @@ export const register: Register = (on, options) => {
           <Svg
             key="usage"
             source={graph}
-            alt={`${s.usage}, ${s[usage.mode]}${metricWord}${usageScopeWord}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${fmtMetric(usage.max, usage.metric)}${usage.metric === 'agents' ? '' : `, ${s.evenSpread}`}`}
+            alt={`${s.usage}, ${s[usage.mode]}${metricWord}${usageScopeWord}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${fmtMetric(chartTop(usage), usage.metric)}${usage.metric === 'agents' ? '' : `, ${s.evenSpread}`}`}
             width={W}
             height={usageHeight}
           />
