@@ -1,0 +1,149 @@
+import { atom, update } from 'claude-code'
+import type { EngineInterface, HookOf } from 'claude-code'
+
+import type { AgentRun } from '../types'
+
+import { costOf, sampled, windowOf } from './format.ts'
+import { safely } from './guard.ts'
+import { hostAgents, recheck, syncTicker, touchNow } from './liveness.ts'
+import { adoptAgent } from './reuse.ts'
+import { failReasonOf, inputOf, isTeammate, newRoot, renew } from './runs.ts'
+import { saveSnapshot, cancelSave } from './save.ts'
+import { dropCalls, heard, isFinished, noteAborted, noteFinished, noteRunning } from './track.ts'
+
+const agents = atom({ plugin: 'the-crew', key: 'agents' } as const, [])
+const now = atom({ plugin: 'the-crew', key: 'now' } as const, 0)
+// The main session's own usage, drawn as the panel's pinned first row.
+const root = atom({ plugin: 'the-crew', key: 'root' } as const, null)
+
+// Each model request: live context, tokens and cost, of a subagent or of the main loop.
+type TurnStepHook = HookOf<'turn.step'>
+
+export async function* onTurnStep($: EngineInterface, e: Parameters<TurnStepHook>[1], next: Parameters<TurnStepHook>[2]): ReturnType<TurnStepHook> {
+  const result = yield* next(e)
+  const agentId = e.agentId
+  const usage = result.usage
+  if (!usage) return result
+  await safely($, 'turn step', async () => {
+    if (!agentId) {
+      const model = usage.model || e.model
+      const at = await $.clock.now()
+      await update($, root, prev => {
+        const r = prev ?? newRoot(at)
+        return {
+          ...r,
+          model,
+          effort: typeof e.effort === 'string' ? e.effort : r.effort,
+          // The input side, as the status line counts the window (SessionContextUsage.tokens).
+          contextTokens: inputOf(usage),
+          contextMax: r.contextMax || windowOf(model),
+          inputTokens: (r.inputTokens || 0) + inputOf(usage),
+          outputTokens: (r.outputTokens || 0) + (usage.output_tokens || 0),
+          rate: sampled(r, at, usage.output_tokens || 0),
+          costUsd: r.costUsd + costOf(model, usage, true),
+          steps: r.steps + 1,
+        }
+      })
+      await touchNow($, at)
+      return
+    }
+
+    const model = usage.model || e.model
+    const at = await $.clock.now()
+    heard(agentId, at)
+    await adoptAgent($, agentId, at)
+    // A step of a finished agent whose turn's start went unheard: running again, first under Running, as a
+    // turn's start would have put it.
+    if (isFinished(agentId)) {
+      noteRunning(agentId)
+      await update($, agents, list => renew(list, agentId, at))
+    }
+    const stepped = await update($, agents, list =>
+      list.map((a): AgentRun =>
+        a.agentId !== agentId
+          ? a
+          : {
+              ...a,
+              model,
+              effort: typeof e.effort === 'string' ? e.effort : a.effort,
+              status: 'running',
+              endedAt: undefined,
+              contextTokens: inputOf(usage) + (usage.output_tokens || 0),
+              contextMax: windowOf(model),
+              inputTokens: (a.inputTokens || 0) + inputOf(usage),
+              outputTokens: (a.outputTokens || 0) + (usage.output_tokens || 0),
+              rate: sampled(a, at, usage.output_tokens || 0),
+              costUsd: a.costUsd + costOf(model, usage, true),
+              steps: a.steps + 1,
+            },
+      ),
+    )
+    await touchNow($, at)
+    await syncTicker($, stepped)
+  })
+  return result
+}
+
+type TurnCompleteHook = HookOf<'turn.complete'>
+
+export async function onTurnComplete($: EngineInterface, e: Parameters<TurnCompleteHook>[1], next: Parameters<TurnCompleteHook>[2]): Promise<Awaited<ReturnType<TurnCompleteHook>>> {
+  await safely($, 'turn complete', async () => {
+    const agentId = e.agentId
+    if (agentId) {
+      const at = await $.clock.now()
+      // A turn ended, but the engine may hold the agent's loop on work it owns (a background command, an Agent
+      // call, a plan's approval): it is still at work, and its row stays running until the list says it ended.
+      // Not for a teammate, whose listed status may be stale, nor after an interruption.
+      const host = e.reason === 'aborted' ? undefined : (await hostAgents($))?.find(h => h.id === agentId)
+      const isHeld = host !== undefined && !isTeammate(host) && host.status === 'waiting'
+      // The turn is over: a tool call it left unanswered (a permission prompt cancelled) no longer holds the row.
+      dropCalls(agentId)
+      if (isHeld) heard(agentId, at)
+      else noteFinished(agentId)
+      // An interrupted run is woken by an event of its own, not by a list that may not have caught up.
+      if (e.reason === 'aborted') noteAborted(agentId)
+      // A row follows its events alone; its conversation is not read.
+      await update($, agents, list =>
+        list.map((a): AgentRun => {
+          if (a.agentId !== agentId) return a
+          // A run whose steps went unseen still gets the turn's own sum, added to the
+          // turns before it when the agent was reused.
+          const fallback = a.steps === 0 && e.usage
+          return {
+            ...a,
+            ...(isHeld
+              ? {}
+              : e.reason === 'answer'
+                ? { status: 'done' as AgentRun['status'], endedAt: at, failReason: undefined }
+                : {
+                    status: 'failed' as AgentRun['status'],
+                    endedAt: at,
+                    failReason: failReasonOf(e.reason, e.answer, e.reason === 'refusal' ? e.refusal : undefined),
+                  }),
+            ...(fallback && e.usage
+              ? {
+                  model: e.usage.model || a.model,
+                  inputTokens: (a.inputTokens || 0) + inputOf(e.usage),
+                  outputTokens: (a.outputTokens || 0) + (e.usage.output_tokens || 0),
+                  costUsd: a.costUsd + costOf(e.usage.model || a.model, e.usage, false),
+                }
+              : {}),
+          }
+        }),
+      )
+      await update($, now, () => at)
+      await syncTicker($)
+      recheck($, at)
+    } else {
+      // The main loop's turn ended: its row rests until the next prompt.
+      const at = await $.clock.now()
+      await update($, root, (prev): AgentRun => ({ ...(prev ?? newRoot(at)), status: 'idle' }))
+      await update($, now, () => at)
+      await syncTicker($)
+    }
+  })
+  // A turn is over: write the copy now rather than after the usual wait, as the process may end next.
+  cancelSave()
+  await saveSnapshot($)
+  return next(e)
+}
