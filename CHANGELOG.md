@@ -6,6 +6,9 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+### Changed
+- **Internal: code brought in line with the coding rules.** `hooks/register.tsx` (2,067 lines) is now 41 lines of wiring over 26 modules, each under 400 lines with every function under 100; `hooks/draw.ts` and `hooks/format.ts` are split by responsibility and re-export what they held; the usage chart is a functional pipeline (`hooks/usage.ts`, `usage-axis.ts`, `usage-draw.ts`); exported functions and types carry TSDoc. No behaviour change: the drawings are byte-identical, no existing test changed, and one test was added (the usage chart cache).
+
 ## [2.1.13] - 2026-12-15
 
 ### Fixed

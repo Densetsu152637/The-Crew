@@ -154,16 +154,29 @@ Changes go to the **`experimental`** branch; `main` is the release branch and ta
 
 The `CI` workflow (`.github/workflows/ci.yml`) installs the pinned CLI with npm and runs `claude plugin validate .`, `claude plugin test .`, `tsc -p .` and the costume check on every push to `main` or `experimental` and every pull request. None of them calls the model API.
 
-The code is split by concern. All but `register.tsx` and `archive.ts` are pure (they import nothing that runs the engine), so tools can import them:
+The code is split by concern. The modules below are pure (they import nothing that runs the engine), so tools can import them:
 
 - `hooks/format.ts`: words and figures: the strings table, roles and costumes, `PRICES` and cost, token, time and rate formats.
 - `hooks/draw.ts`: the panel's drawings: the header's tiles, an agent's row, planned rows, the overview and the clock.
 - `hooks/flow.ts`: the orchestrated flow the progress tool reports, its band above the prompt and its planned tasks.
 - `hooks/usage.ts`: the usage chart: its window, agents as columns stacked by type, cost and tokens as one running-total line per type, axes, and the terminal's blocks, scale and marker line.
+- `hooks/usage-axis.ts`, `hooks/usage-draw.ts`: the usage chart's axes and markers, and its bars and running-total lines; `hooks/usage.ts` counts the window and re-exports them.
+- `hooks/draw-core.ts`, `hooks/draw-clock.ts`, `hooks/draw-header.ts`, `hooks/draw-rows.ts`, `hooks/draw-cost.ts`: the drawings `hooks/draw.ts` re-exports, split by what they draw. `hooks/format-strings.ts`, `hooks/format-text.ts`, `hooks/format-price.ts`, `hooks/format-run.ts`: the words and figures `hooks/format.ts` re-exports.
+- `tools/lib/svg-sync.mjs`: what the two render tools share: writing a folder of SVGs and checking it against what the code draws.
 - `hooks/strip.ts`: the strip of crabs, each costume drawn once and placed for every run that wears it.
 - `hooks/keep.ts`: the session's copy in the plugin store (sizes, folding, the index) that a resumed session reads back.
 - `hooks/pane.ts`: the panel's layout as pure functions: what each section shows and how much of the pane it gets, before anything is drawn.
-- `hooks/register.tsx`: registers the hooks, tools, `/crew` and the panes, keeps the panel's state, reads it for each redraw and draws the desktop and terminal panels from the layout.
+- `hooks/runs.ts`, `hooks/track.ts`, `hooks/memo.ts`, `hooks/atoms.ts`: the rows' transitions and the settling against the engine's agent list, what events showed about each subagent, the render memo, and the plugin's names.
+- `hooks/panectx.ts`, `hooks/controls.tsx`, `hooks/deskframe.tsx`, `hooks/deskrows.tsx`, `hooks/desksections.tsx`, `hooks/desktop.tsx`, `hooks/terminal.tsx`: the desktop and terminal panels, drawn from the layout.
+
+The rest run the engine:
+
+- `hooks/register.tsx`: the entry hooks.json loads; it only wires each hook to its handler.
+- `hooks/lifecycle.ts`, `hooks/reuse.ts`, `hooks/spawn.ts`, `hooks/turns.ts`, `hooks/report-tools.ts`, `hooks/panerender.ts`, `hooks/band.tsx`: the handlers: session start and end, `/crew`, saves on change; reuse of a finished subagent (tool calls, messages, appended rows, turn starts); spawns; each model request and turn end; the progress and step tools; the pane's redraw; the band above the prompt.
+- `hooks/liveness.ts`, `hooks/readpane.ts`, `hooks/panectl.ts`, `hooks/guard.ts`: the clock and the engine-list reconcile, the state a redraw reads, opening and closing the pane, and the guard that keeps the panel's bookkeeping from failing what it watches.
+- `hooks/session.ts`, `hooks/save.ts`, `hooks/store.ts`, `hooks/others.ts`: the session's id and folder, the debounced save and load of its copy, ordered writes to the plugin store with its sweep and archive scan, and other sessions' copies for the All sessions chart.
+
+The engine's scan reads a hooks module the way it loads it: a function handed `$` across an import is a function declaration, a hook is a function literal or the name of one, and each file that reads or updates the panel's state declares the atoms it uses.
 
 The crab drawings live in `hooks/crabs.ts` (pixel grids, `COSTUMES`, `CRAB_CSS`), and `hooks/archive.ts` lets go of archived sessions' copies. After changing a costume, regenerate the gallery images with Node 22.18 or later, which runs the TypeScript directly:
 

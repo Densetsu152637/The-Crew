@@ -14,6 +14,7 @@ import { FOLD_ID, IDLE_SPANS } from './format.ts'
 // folded into one row that carries their totals), and sessions are dropped, least recently saved first,
 // only once the copies together pass STORE_BYTES. A session with nothing on its panel is not stored.
 
+/** The copy of one session's panel that outlives the process. */
 export type Snapshot = {
   /** Which idea of the panel wrote it; another one is let go, as a stored value of another shape. */
   shape: 1 | 2
@@ -50,7 +51,9 @@ export const STORE_BYTES = 3 * 1024 * 1024
 export const INDEX_MAX = 2000
 export { FOLD_ID }
 
+/** The store key of a session's copy. */
 export const snapshotKey = (sessionId: string): string => `session:${sessionId}`
+/** The store key of the index of stored sessions. */
 export const INDEX_KEY = 'sessions'
 
 /** The length of `value` as stored: JSON text, its non-ASCII characters at their UTF-8 width. */
@@ -79,26 +82,17 @@ const elapsedOf = (a: AgentRun): number =>
 
 /** The rows `folded` summed into one: their tokens, cost, steps and time, and how many they were. */
 export function foldRows(folded: readonly AgentRun[]): AgentRun {
-  let count = 0
-  let input = 0
-  let output = 0
-  let cost = 0
-  let steps = 0
-  let time = 0
-  let failed = 0
-  let start = Infinity
-  for (const a of folded) {
-    const n = a.id === FOLD_ID ? a.folded ?? 0 : 1
-    count += n
-    input += a.inputTokens || 0
-    output += a.outputTokens || 0
-    cost += a.costUsd || 0
-    steps += a.steps || 0
-    time += elapsedOf(a)
-    failed += a.id === FOLD_ID ? a.foldedFailed ?? 0 : a.status === 'failed' ? 1 : 0
-    if (a.startedAt < start) start = a.startedAt
-  }
-  if (!Number.isFinite(start)) start = 0
+  const sum = (of: (a: AgentRun) => number): number => folded.reduce((n, a) => n + of(a), 0)
+  const isFold = (a: AgentRun): boolean => a.id === FOLD_ID
+  const count = sum(a => (isFold(a) ? a.folded ?? 0 : 1))
+  const input = sum(a => a.inputTokens || 0)
+  const output = sum(a => a.outputTokens || 0)
+  const cost = sum(a => a.costUsd || 0)
+  const steps = sum(a => a.steps || 0)
+  const time = sum(elapsedOf)
+  const failed = sum(a => (isFold(a) ? a.foldedFailed ?? 0 : a.status === 'failed' ? 1 : 0))
+  const earliest = folded.reduce((m, a) => (a.startedAt < m ? a.startedAt : m), Infinity)
+  const start = Number.isFinite(earliest) ? earliest : 0
   return {
     id: FOLD_ID,
     type: 'folded',

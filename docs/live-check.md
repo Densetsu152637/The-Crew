@@ -31,7 +31,7 @@ Record the outcome in the release notes or the PR: Claude Code version, platform
 
 ## What the other surfaces draw
 
-From the code, not from running them. The surface tests live in `register()` in `hooks/register.tsx`; the drawings they pick come from `hooks/draw.ts`, `hooks/usage.ts`, `hooks/strip.ts` and `hooks/flow.ts`.
+From the code, not from running them. The surface tests live in `hooks/panerender.ts` (the pane) and `hooks/band.tsx` (the band above the prompt); the drawings they pick come from `hooks/draw.ts`, `hooks/usage.ts`, `hooks/strip.ts` and `hooks/flow.ts` and the modules those re-export.
 
 - **Terminal.** The pane draws text rows, not SVG: its `ui.render` hook for `Pane` takes the SVG branch only when `e.surface === 'desktop' && 'Svg' in ui`, and otherwise falls through to the text rows (the branch commented "Terminal: the same content in text rows"), which draw the usage chart as `usageText` (its blocks), `usageScale` and `usageMarks` (its marker line) from `hooks/usage.ts`. The band's `ui.render` hook for `AbovePrompt` uses its SVG row only when `e.surface !== 'terminal' && 'Svg' in ui` and otherwise draws a text bar. Text rows have no crabs and no animation.
 - **Subagent transcript.** Desktop only: a row's title is a Button only on the SVG path (`e.surface === 'desktop' && 'Svg' in ui`), and pressing it calls `$.ui.view`. The terminal's rows open nothing (covered by the test "the terminal panel's rows open nothing").

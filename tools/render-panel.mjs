@@ -12,10 +12,11 @@
 // imported dynamically below (static imports would be hoisted above this line).
 process.env.TZ = 'UTC'
 
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+const { EXIT_BAD_INPUT, EXIT_STALE, checkSvgs, writeSvgs } = await import('./lib/svg-sync.mjs')
 const { CRAB_COL, MARK_COL, headerSvg, agentSvg, agentCrabSvg, agentMarkSvg } = await import('../hooks/draw.ts')
 const { stripIcon, stripSvg } = await import('../hooks/strip.ts')
 const { usageOf, usageSvg } = await import('../hooks/usage.ts')
@@ -27,7 +28,7 @@ const option = name => {
   if (i < 0) return undefined
   if (!argv[i + 1]) {
     console.error(`${name} needs a folder`)
-    process.exit(2)
+    process.exit(EXIT_BAD_INPUT)
   }
   return resolve(argv[i + 1])
 }
@@ -57,68 +58,66 @@ const DRAWERS = {
   },
 }
 
-// The SVGs already written; an output folder not made yet has none.
-const listing = (dir, ext) => {
-  try {
-    return readdirSync(dir).filter(name => name.endsWith(ext))
-  } catch {
-    return []
-  }
-}
+/** A line for a fixture that cannot be used, and the exit status that goes with it. */
+const reject = (message, status = EXIT_BAD_INPUT) => ({ message, status })
 
-// The fixtures are what the check compares against: a folder that cannot be read, or holds none, checks nothing.
-const isCheck = argv.includes('--check')
-let fixtureFiles = []
-try {
-  fixtureFiles = readdirSync(FIXTURES).filter(name => name.endsWith('.json'))
-} catch (e) {
-  console.error(`cannot read the fixtures folder ${shown(FIXTURES)}: ${e instanceof Error ? e.message : e}`)
-  process.exit(1)
-}
-if (isCheck && !fixtureFiles.length) {
-  console.error(`no fixtures in ${shown(FIXTURES)}/: nothing to check`)
-  process.exit(1)
-}
-
-const wanted = new Map()
-for (const file of fixtureFiles) {
+/**
+ * One fixture drawn: its SVG file name and source.
+ * @returns {{ entry: [string, string] } | { message: string, status: number }}
+ */
+const drawFixture = file => {
+  const where = shown(join(FIXTURES, file))
   let fixture
   try {
     fixture = JSON.parse(readFileSync(join(FIXTURES, file), 'utf8'))
   } catch (e) {
-    console.error(`${shown(join(FIXTURES, file))}: ${e instanceof Error ? e.message : e}`)
-    process.exit(2)
+    return reject(`${where}: ${e instanceof Error ? e.message : e}`)
   }
   const draw = DRAWERS[fixture.drawer]
-  if (!draw) {
-    console.error(`${shown(join(FIXTURES, file))}: unknown drawer "${fixture.drawer}" (want ${Object.keys(DRAWERS).join(', ')})`)
-    process.exit(2)
-  }
-  wanted.set(`${file.slice(0, -'.json'.length)}.svg`, draw(fixture.width, fixture.args ?? {}))
+  if (!draw) return reject(`${where}: unknown drawer "${fixture.drawer}" (want ${Object.keys(DRAWERS).join(', ')})`)
+  return { entry: [`${file.slice(0, -'.json'.length)}.svg`, draw(fixture.width, fixture.args ?? {})] }
 }
-const present = listing(OUT, '.svg')
 
-if (isCheck) {
-  const problems = [
-    ...[...wanted].filter(([name, svg]) => {
-      try {
-        return readFileSync(join(OUT, name), 'utf8').replace(/\r\n/g, '\n') !== svg
-      } catch {
-        return true
-      }
-    }).map(([name]) => `missing or stale: ${shown(join(OUT, name))}`),
-    ...present.filter(name => !wanted.has(name)).map(name => `no such fixture: ${shown(join(OUT, name))}`),
-  ]
-  for (const p of problems) console.error(p)
-  if (problems.length) {
-    console.error('Run `node tools/render-panel.mjs` and commit the result.')
-    process.exit(1)
+/** Writes or checks the panel's SVGs; returns the exit status. */
+const main = () => {
+  const isCheck = argv.includes('--check')
+  // The fixtures are what the check compares against: a folder that cannot be read, or holds none, checks nothing.
+  const fixtureFiles = (() => {
+    try {
+      return readdirSync(FIXTURES).filter(name => name.endsWith('.json'))
+    } catch (e) {
+      console.error(`cannot read the fixtures folder ${shown(FIXTURES)}: ${e instanceof Error ? e.message : e}`)
+      return null
+    }
+  })()
+  if (!fixtureFiles) return EXIT_STALE
+  if (isCheck && !fixtureFiles.length) {
+    console.error(`no fixtures in ${shown(FIXTURES)}/: nothing to check`)
+    return EXIT_STALE
   }
-  console.log(`ok: ${wanted.size} panel SVGs match their fixtures`)
-} else if (wanted.size) {
-  mkdirSync(OUT, { recursive: true })
-  for (const [name, svg] of wanted) writeFileSync(join(OUT, name), svg)
+  const drawn = fixtureFiles.map(drawFixture)
+  const bad = drawn.find(d => 'message' in d)
+  if (bad && 'message' in bad) {
+    console.error(bad.message)
+    return bad.status
+  }
+  const wanted = new Map(drawn.flatMap(d => ('entry' in d ? [d.entry] : [])))
+  if (isCheck) {
+    return checkSvgs({
+      wanted,
+      dir: OUT,
+      show: shown,
+      orphan: 'no such fixture',
+      rerun: 'node tools/render-panel.mjs',
+      okMessage: `ok: ${wanted.size} panel SVGs match their fixtures`,
+    })
+  }
+  if (!wanted.size) {
+    console.log(`no fixtures in ${shown(FIXTURES)}/; nothing to render`)
+    return 0
+  }
+  writeSvgs(wanted, OUT)
   console.log(`wrote ${wanted.size} SVGs to ${shown(OUT)}/`)
-} else {
-  console.log(`no fixtures in ${shown(FIXTURES)}/; nothing to render`)
+  return 0
 }
+process.exitCode = main()
