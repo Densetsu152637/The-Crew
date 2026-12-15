@@ -6,6 +6,8 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [2.1.14] - 2026-12-15
+
 ### Changed
 - **Internal: code brought in line with the coding rules.** `hooks/register.tsx` (2,067 lines) is now 41 lines of wiring over 26 modules, each under 400 lines with every function under 100; `hooks/draw.ts` and `hooks/format.ts` are split by responsibility and re-export what they held; the usage chart is a functional pipeline (`hooks/usage.ts`, `usage-axis.ts`, `usage-draw.ts`); exported functions and types carry TSDoc. No behaviour change: the drawings are byte-identical, no existing test changed, and one test was added (the usage chart cache).
 
@@ -331,7 +333,8 @@ First stable release. The [public surface](docs/public-surface.md) now follows s
 ### Added
 - First release as crew-progress, a fork of [savvy-progress](https://github.com/johnnyvizz/claude-kit/tree/main/plugins/savvy-progress) by johnnyvizz (MIT): the main session's own row (model, effort, context, estimated cost, time), a costume per workflow profile and the panel opening at session start.
 
-[Unreleased]: https://github.com/Densetsu152637/The-Crew/compare/v2.1.13...HEAD
+[Unreleased]: https://github.com/Densetsu152637/The-Crew/compare/v2.1.14...HEAD
+[2.1.14]: https://github.com/Densetsu152637/The-Crew/compare/v2.1.13...v2.1.14
 [2.1.13]: https://github.com/Densetsu152637/The-Crew/compare/v2.0.0...v2.1.13
 [2.0.0]: https://github.com/Densetsu152637/The-Crew/compare/v1.9.1...v2.0.0
 [1.9.1]: https://github.com/Densetsu152637/The-Crew/compare/v1.9.0...v1.9.1
