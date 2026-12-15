@@ -11,6 +11,9 @@ import { drawingsOf } from './panectx.ts'
 import type { PaneCtx, SvgTag } from './panectx.ts'
 import { stripAlt, stripIcon, stripPages, stripSvg } from './strip.ts'
 
+// About this many CSS px to a column of the pane's layout.
+const CELL_PX = 8
+
 /**
  * The desktop pane: the header, then the collapsed strip or the full layout, in two columns when wide.
  *
@@ -26,7 +29,7 @@ export function drawDesktop(c: PaneCtx, Svg: SvgTag, bodyColumns: number) {
   if (c.st.p.isCompact) return drawDeskCompact(c, d)
   const rows = deskRows(c, d, dr)
   const { working, plannedPart, finishedPart, spacer } = deskSections(c, d, rows)
-  const cells = Math.ceil(d.W / 8)
+  const cells = Math.ceil(d.W / CELL_PX)
   return (
     <Box flexDirection="column">
       {d.headerBlock}
@@ -78,7 +81,7 @@ function drawDeskCompact(c: PaneCtx, d: Frame) {
       {d.rolesToggle}
       {d.costTable}
       {strip}
-      {pager(c, 'strip-pages', page, starts.length, from, shown, icons.length)}
+      {pager(c, 'strip-pages', { page, pages: starts.length, from, shown, total: icons.length })}
     </Box>
   )
 }

@@ -6,9 +6,11 @@ import type { Panel } from '../types'
 import { PANEL_INITIAL } from './atoms.ts'
 import { DESKTOP_MS } from './draw.ts'
 import { addSurface, syncTicker } from './liveness.ts'
-import { readOthers } from './others.ts'
+import { NO_OTHERS, readOthers } from './others.ts'
 import type { PaneState } from './pane.ts'
 import { rootRow } from './runs.ts'
+
+const MINUTE_MS = 60_000
 
 const flow = atom({ plugin: 'the-crew', key: 'flow' } as const, null)
 const agents = atom({ plugin: 'the-crew', key: 'agents' } as const, [])
@@ -44,7 +46,7 @@ export async function readPane($: EngineInterface, options: PluginOptions, targe
   // First in the finished section: subagent usage over the chosen window, running ones included.
   // The chart ends at the time it is drawn, not at the panel's last tick: idle, that tick may be hours old.
   // Up to the next whole minute, so the drawing is reused within a minute and a run started now stays in it.
-  const usageAt = hasFinished ? Math.ceil(Math.max(at, await $.clock.now()) / 60_000) * 60_000 : at
+  const usageAt = hasFinished ? Math.ceil(Math.max(at, await $.clock.now()) / MINUTE_MS) * MINUTE_MS : at
   const isAllSessions = options.showChart !== 'off' && hasFinished && p.usageScope === 'all'
-  return { list, f, p, main, isDesktop, at, clockAt, minute: Math.floor(clockAt / DESKTOP_MS), isBusyNow, usageAt, isAllSessions, others: await readOthers($, isAllSessions) }
+  return { list, f, p, main, isDesktop, at, clockAt, minute: Math.floor(clockAt / DESKTOP_MS), isBusyNow, usageAt, isAllSessions, others: isAllSessions ? await readOthers($) : NO_OTHERS }
 }

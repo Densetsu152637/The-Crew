@@ -16,16 +16,39 @@ const root = atom({ plugin: 'the-crew', key: 'root' } as const, null)
 
 /**
  * A finished subagent reused at `at` (ms): it is heard, its row is running again under its new task, first under
- * Running (unless the caller just adopted it, `isAdopted`), and the panel's time and ticker follow.
+ * Running, and the panel's time and ticker follow.
  *
  * @throws when the panel's state cannot be written
  */
-export async function markReused($: EngineInterface, agentId: string, at: number, task?: Task, isAdopted = false): Promise<void> {
+export async function markReused($: EngineInterface, agentId: string, at: number, task?: Task): Promise<void> {
   noteRunning(agentId)
   heard(agentId, at)
-  if (!isAdopted) await update($, agents, list => renew(list, agentId, at, task))
+  await update($, agents, list => renew(list, agentId, at, task))
   await update($, now, () => at)
   await syncTicker($)
+}
+
+/**
+ * A subagent reused at `at` (ms) whose row was just adopted (see `adoptAgent`), so it already runs, newest: it is
+ * heard, and the panel's time and ticker follow.
+ *
+ * @throws when the panel's state cannot be written
+ */
+async function markAdoptedReused($: EngineInterface, agentId: string, at: number): Promise<void> {
+  noteRunning(agentId)
+  heard(agentId, at)
+  await update($, now, () => at)
+  await syncTicker($)
+}
+
+// The agent `to` names in the engine's list (by id or name), or undefined from a host without one.
+async function listedId($: EngineInterface, to: string): Promise<string | undefined> {
+  try {
+    return (await $.agent.list()).find(l => l.id === to || l.name === to)?.id
+  } catch {
+    // No agent list from this host: the resume's own spawn renews the row.
+    return undefined
+  }
 }
 
 /**
@@ -63,6 +86,7 @@ type ToolCallHook = HookOf<'tool.call'>
  * `tool.call`, any tool: while a subagent's call is in flight (its permission prompt, a long command) the agent is
  * at work, whatever the engine's list says. A call from a finished agent means it is at work again: its row is
  * running, first under Running. Only those read the state; every other call is let go without a read.
+ *
  * @param $ - the engine
  * @param e - the event
  * @param next - the rest of the chain
@@ -78,7 +102,8 @@ export async function onToolCall($: EngineInterface, e: Parameters<ToolCallHook>
         const at = await $.clock.now()
         noteRunning(agentId)
         heard(agentId, at)
-        await markReused($, agentId, at, undefined, await adoptAgent($, agentId, at))
+        if (await adoptAgent($, agentId, at)) await markAdoptedReused($, agentId, at)
+        else await markReused($, agentId, at)
       })
     }
     return await next(e)
@@ -92,6 +117,7 @@ type SendMessageHook = MatchedHook<'tool.call', { tool: 'SendMessage' }>
 /**
  * `tool.call` of SendMessage: a message to a finished subagent resumes it with a new task, so its row is renewed
  * before the send, as a resumed run may end before the call answers. A refused or failed send puts the row back.
+ *
  * @param $ - the engine
  * @param e - the event
  * @param next - the rest of the chain
@@ -107,14 +133,7 @@ export async function onSendMessage($: EngineInterface, e: Parameters<SendMessag
   const row = await safely($, 'message', async (): Promise<AgentRun | null> => {
     const list = await read($, agents)
     if (!to || !list.some(a => a.agentId && a.status !== 'running')) return null
-    let id = list.some(a => a.agentId === to) ? to : undefined
-    if (!id) {
-      try {
-        id = (await $.agent.list()).find(l => l.id === to || l.name === to)?.id
-      } catch {
-        // No agent list from this host: the resume's own spawn renews the row.
-      }
-    }
+    const id = list.some(a => a.agentId === to) ? to : await listedId($, to)
     const found = id ? list.find(a => a.agentId === id) : undefined
     if (!found?.agentId || found.status === 'running') return null
     await markReused($, found.agentId, await $.clock.now(), { summary: text(input.summary), prompt: text(input.message) })
@@ -144,6 +163,7 @@ type TurnStartHook = HookOf<'turn.start'>
 /**
  * `turn.start`: the main loop's row walks while it runs, and a subagent's finished row, its agent reused, is
  * running again (a row is adopted for an agent that has none).
+ *
  * @param $ - the engine
  * @param e - the event
  * @param next - the rest of the chain
@@ -160,7 +180,7 @@ export async function onTurnStart($: EngineInterface, e: Parameters<TurnStartHoo
       await update($, now, () => at)
       await syncTicker($)
     } else if (await adoptAgent($, agentId, at, e.text)) {
-      await markReused($, agentId, at, undefined, true)
+      await markAdoptedReused($, agentId, at)
     } else if ((await read($, agents)).some(a => a.agentId === agentId && a.status !== 'running')) {
       await markReused($, agentId, at, { prompt: e.text })
     }
@@ -174,6 +194,7 @@ type AppendHook = HookOf<'session.append'>
  * `session.append`: each row a subagent's conversation keeps (its reply, a tool call's result, a message sent to
  * it). A new input (REUSE_DOORS) for a finished subagent, or one with no row, means it was reused: its row is
  * running again. Any other row is let go without a state read.
+ *
  * @param $ - the engine
  * @param e - the event
  * @param next - the rest of the chain
@@ -193,7 +214,8 @@ export async function onAppend($: EngineInterface, e: Parameters<AppendHook>[1],
       const content = e.message.content as unknown
       const text = Array.isArray(content) ? content.map(b => (b as { text?: unknown }).text).find(t => typeof t === 'string') : content
       const prompt = typeof text === 'string' ? text : undefined
-      await markReused($, agentId, at, { prompt }, await adoptAgent($, agentId, at, prompt))
+      if (await adoptAgent($, agentId, at, prompt)) await markAdoptedReused($, agentId, at)
+      else await markReused($, agentId, at, { prompt })
     })
   }
   return stored

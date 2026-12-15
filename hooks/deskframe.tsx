@@ -7,6 +7,10 @@ import type { PaneCtx, SvgTag } from './panectx.ts'
 
 // --- the desktop.
 
+// What the role table adds to the serialized tree beside its drawing: its alt text per role, and its elements.
+const COST_ALT_PER_ROLE = 80
+const COST_TABLE_CHARS = 300
+
 /**
  * The header, the controls under it and the role table: what the collapsed and the full layouts share.
  *
@@ -67,7 +71,7 @@ export function deskFrame(c: PaneCtx, Svg: SvgTag, bodyColumns: number) {
   const costTable = deskBreakdown.length ? (
     <Svg key="cost-table" source={costTableSource} alt={`${s.byRole}: ${deskBreakdown.map(g => costLine(g, t.cost)).join('; ')}`} width={W} height={costTableH} />
   ) : null
-  const costTableChars = deskBreakdown.length ? jsonChars(costTableSource) + 80 * deskBreakdown.length + 300 : 0
+  const costTableChars = deskBreakdown.length ? jsonChars(costTableSource) + COST_ALT_PER_ROLE * deskBreakdown.length + COST_TABLE_CHARS : 0
   // A section's heading and rule as one drawn line, with a dot per agent in its role's colour.
   const section = (key: string, text: string, colors: readonly string[] = [], width = W) => (
     <Svg key={key} source={memo.get(`sec${JSON.stringify([width, text, colors])}`, () => sectionSvg(width, text, colors))} alt={text} width={width} height={SECTION_H} />

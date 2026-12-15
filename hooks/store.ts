@@ -85,10 +85,12 @@ async function discardArchived($: EngineInterface): Promise<void> {
       HOME: await $.env.get('HOME'),
       USERPROFILE: await $.env.get('USERPROFILE'),
     })
-    const { ids: archived, commit } = await scanArchived($, roots)
+    const { ids, commit } = await scanArchived($, roots)
     // This session's own copy is never discarded while it runs; its record is read again later (after a
     // `/clear`, this process goes on as another session and may discard it then).
-    const isOwn = archived.delete(currentSessionId())
+    const own = currentSessionId()
+    const isOwn = ids.has(own)
+    const archived = new Set([...ids].filter(id => id !== own))
     if (archived.size > 0) {
       await inOrder(async () => {
         const index = readIndex(await $.store.get(INDEX_KEY))

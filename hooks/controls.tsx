@@ -65,12 +65,19 @@ export const usageNote = ({ kit: { Text }, s, st }: PaneCtx) => {
 }
 
 /**
+ * Where a strip's paging stands: the page shown (`page`, of `pages`), the index of its first run (`from`), how
+ * many runs it shows and how many there are in all.
+ */
+export type PageInfo = { page: number; pages: number; from: number; shown: number; total: number }
+
+/**
  * The pager under a strip (or its list) that pages: back and on a page, and which runs this one holds, as
  * "41–80 of 312". The page shown is the one asked for, clamped to the pages there are now.
  *
+ * @param key - the pager's element key, a prefix of its buttons'
  * @returns the pager, or null with one page
  */
-export const pager = ({ act, kit: { Box, Text, Button }, s }: PaneCtx, key: string, page: number, pages: number, from: number, shown: number, total: number) =>
+export const pager = ({ act, kit: { Box, Text, Button }, s }: PaneCtx, key: string, { page, pages, from, shown, total }: PageInfo) =>
   pages > 1 ? (
     <Box key={key} flexDirection="row" gap={2}>
       {page > 0 && <Button key={`${key}-prev`} label={s.previous} plain onPress={() => act.patch(prev => ({ ...prev, stripPage: page - 1 }))} />}

@@ -5,6 +5,14 @@ import type { AgentRun } from '../types'
 import { PROFILES, PROFILE_TAG, ROOT_ID, clip, roleOfSpawn, tr, withIdle } from './format.ts'
 import type { Usage } from './format.ts'
 
+/** A task's title is clipped to this many characters. */
+const TITLE_CHARS = 80
+/** A quoted detail (a turn's last line, a refusal's explanation) is clipped to this many characters. */
+const DETAIL_CHARS = 160
+
+/** `text` with every run of white space as one space, clipped to `max` characters. */
+const oneLine = (text: string, max: number): string => clip(text.replace(/\s+/g, ' '), max)
+
 /**
  * A finished run reused (resumed by a message, a turn started in its loop) is running again: its totals stay,
  * and the time it sat finished is left out of its elapsed time.
@@ -36,7 +44,7 @@ export type Task = { summary?: string; prompt?: string }
  * @returns the title, or '' when the task says nothing
  */
 export const taskTitle = (t: Task): string =>
-  clip((t.summary?.trim() || (t.prompt ?? '').split('\n').find(l => l.trim()) || '').trim().replace(/\s+/g, ' '), 80)
+  oneLine((t.summary?.trim() || (t.prompt ?? '').split('\n').find(l => l.trim()) || '').trim(), TITLE_CHARS)
 
 /**
  * A finished row given a new task is running again under the task's title: its role follows a new brief's
@@ -90,8 +98,7 @@ export const isHostWorking = (s: HostStatus): boolean => s === 'pending' || s ==
 const hostEnd = (s: HostStatus): 'done' | 'failed' => (s === 'failed' || s === 'killed' ? 'failed' : 'done')
 
 // A turn's last non-empty line, collapsed to one line and kept short.
-const lastLine = (text: string): string =>
-  clip((text.split('\n').map(l => l.trim()).filter(Boolean).at(-1) ?? '').replace(/\s+/g, ' '), 160)
+const lastLine = (text: string): string => oneLine(text.split('\n').map(l => l.trim()).filter(Boolean).at(-1) ?? '', DETAIL_CHARS)
 
 /**
  * Why a turn that did not answer ended, in a few words, with what the API or the turn said of it.
@@ -103,7 +110,7 @@ const lastLine = (text: string): string =>
  */
 export const failReasonOf = (reason: TurnCompleteReason, answer: string, refusal?: { category: string | null; explanation: string | null }): string => {
   const s = tr()
-  const said = (word: string, detail: string): string => (detail ? `${word}: ${clip(detail.replace(/\s+/g, ' '), 160)}` : word)
+  const said = (word: string, detail: string): string => (detail ? `${word}: ${oneLine(detail, DETAIL_CHARS)}` : word)
   switch (reason) {
     case 'answer':
       // An answer is no failure: nothing to say.
@@ -130,54 +137,58 @@ export const isTeammate = (h: AgentInfo): boolean => h.teammateId !== undefined 
 /** The agents of the list whose status the rows follow: every one but a teammate. */
 export const trusted = (host: readonly AgentInfo[]): AgentInfo[] => host.filter(h => !isTeammate(h))
 
+/** Which rows `settle` leaves as their events said: `isHeld`, and those `isWakeable` (all by default) refuses to wake. */
+export type SettleRules = {
+  isHeld: (agentId: string) => boolean
+  isWakeable?: (agentId: string) => boolean
+}
+
+// One row against the listed agents: the row as settled, whether the list ended it, and whether the list wakes it.
+type SettledRow = { row: AgentRun; isEnded: boolean; isWoken: boolean }
+
+const settleRow = (a: AgentRun, byId: ReadonlyMap<string, AgentInfo>, at: number, rules: SettleRules): SettledRow => {
+  const { isHeld, isWakeable = () => true } = rules
+  const h = a.agentId ? byId.get(a.agentId) : undefined
+  if (!h || !a.agentId) return { row: a, isEnded: false, isWoken: false }
+  if (isHostWorking(h.status)) {
+    const isWoken = a.status !== 'running' && at - (a.endedAt ?? 0) >= HOST_GRACE_MS && isWakeable(a.agentId)
+    return { row: a, isEnded: false, isWoken }
+  }
+  if (a.status !== 'running' || isHeld(a.agentId)) return { row: a, isEnded: false, isWoken: false }
+  const status = hostEnd(h.status)
+  return { row: { ...a, status, endedAt: at, ...(status === 'failed' ? { failReason: `${tr().stopped} (${h.status})` } : {}) }, isEnded: true, isWoken: false }
+}
+
 /**
  * The rows as the engine's list has them. A finished row whose loop is at work there is running again, moved
- * first under Running, unless `isWakeable` refuses it (a turn that ended by interruption, which the list may
+ * first under Running, unless `rules.isWakeable` refuses it (a turn that ended by interruption, which the list may
  * lag); a running row whose loop has ended or gone idle is finished. A row the list does not name, or names as
- * a teammate, keeps what its events said, and so does one `isHeld` names (a tool call of its own in flight, an
- * event heard within HOST_GRACE_MS).
+ * a teammate, keeps what its events said, and so does one `rules.isHeld` names (a tool call of its own in flight,
+ * an event heard within HOST_GRACE_MS).
  *
  * @param list - the rows
  * @param host - the engine's list
  * @param at - now (ms)
- * @param isHeld - agents whose row stays running whatever the list says
- * @param isWakeable - agents the list may wake; all by default
- * @returns the settled rows; `list` itself when nothing changed
+ * @param rules - which rows keep what their events said
+ * @returns the settled rows, woken ones renewed in the order they stand; `list` itself when nothing changed
  */
-export const settle = (
-  list: AgentRun[],
-  host: readonly AgentInfo[],
-  at: number,
-  isHeld: (agentId: string) => boolean,
-  isWakeable: (agentId: string) => boolean = () => true,
-): AgentRun[] => {
+export const settle = (list: AgentRun[], host: readonly AgentInfo[], at: number, rules: SettleRules): AgentRun[] => {
   const byId = new Map(trusted(host).map(h => [h.id, h]))
-  const woken: string[] = []
-  let isChanged = false
-  const ended = list.map((a): AgentRun => {
-    const h = a.agentId ? byId.get(a.agentId) : undefined
-    if (!h || !a.agentId) return a
-    if (isHostWorking(h.status)) {
-      if (a.status !== 'running' && at - (a.endedAt ?? 0) >= HOST_GRACE_MS && isWakeable(a.agentId)) woken.push(a.agentId)
-      return a
-    }
-    if (a.status !== 'running' || isHeld(a.agentId)) return a
-    isChanged = true
-    const status = hostEnd(h.status)
-    return { ...a, status, endedAt: at, ...(status === 'failed' ? { failReason: `${tr().stopped} (${h.status})` } : {}) }
-  })
-  return woken.reduce((out, id) => renew(out, id, at), isChanged ? ended : list)
+  const settled = list.map(a => settleRow(a, byId, at, rules))
+  const woken = settled.flatMap(r => (r.isWoken && r.row.agentId ? [r.row.agentId] : []))
+  const isChanged = settled.some(r => r.isEnded)
+  return woken.reduce((out, id) => renew(out, id, at), isChanged ? settled.map(r => r.row) : list)
 }
 
-/** A fresh, idle row for the main session, counted from `startedAt` (SessionUsage.startedAt, ms). */
-export const newRoot = (startedAt: number): AgentRun => ({
-  id: `crew-${ROOT_ID}`,
-  type: ROOT_ID,
-  role: ROOT_ID,
-  description: '',
-  model: '',
-  status: 'idle',
-  startedAt,
+/** What names a new row: everything but its counts, which start at nothing. */
+export type RowHead = Pick<AgentRun, 'id' | 'agentId' | 'type' | 'role' | 'description' | 'model' | 'status' | 'startedAt'>
+
+/**
+ * A new row: `head`, then counts that start at nothing (no window, tokens, cost or steps; its first round). The
+ * fields keep one order, so rows serialize alike.
+ */
+export const blankRun = (head: RowHead): AgentRun => ({
+  ...head,
   contextTokens: 0,
   contextMax: 0,
   inputTokens: 0,
@@ -186,6 +197,10 @@ export const newRoot = (startedAt: number): AgentRun => ({
   steps: 0,
   round: 1,
 })
+
+/** A fresh, idle row for the main session, counted from `startedAt` (SessionUsage.startedAt, ms). */
+export const newRoot = (startedAt: number): AgentRun =>
+  blankRun({ id: `crew-${ROOT_ID}`, type: ROOT_ID, role: ROOT_ID, description: '', model: '', status: 'idle', startedAt })
 
 /** The row with its live window as the engine measures it (SessionContextUsage): its fill and its size. */
 export const withContext = (r: AgentRun, c: SessionContextUsage): AgentRun => ({
@@ -210,7 +225,7 @@ export const rootRow = (r: AgentRun | null): AgentRun | null => (r ? { ...r, des
  */
 export const newRun = (agentId: string, at: number, info?: { description?: string; type?: string; name?: string }, prompt?: string): AgentRun => {
   const type = info?.type || 'general-purpose'
-  return {
+  return blankRun({
     id: agentId,
     agentId,
     type,
@@ -219,12 +234,5 @@ export const newRun = (agentId: string, at: number, info?: { description?: strin
     model: '',
     status: 'running',
     startedAt: at,
-    contextTokens: 0,
-    contextMax: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    costUsd: 0,
-    steps: 0,
-    round: 1,
-  }
+  })
 }

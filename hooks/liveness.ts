@@ -146,7 +146,7 @@ async function reconcilePass($: EngineInterface): Promise<void> {
   const isHeld = isHeldAt(at)
   const isWakeable = (agentId: string) => !isAborted(agentId)
   const apply = (list: AgentRun[]): AgentRun[] => {
-    const settled = settle(list, host, at, isHeld, isWakeable)
+    const settled = settle(list, host, at, { isHeld, isWakeable })
     const rowed = new Set(list.map(a => a.agentId))
     const missing = trusted(host).filter(h => isHostWorking(h.status) && !rowed.has(h.id))
     return missing.length ? [...settled, ...missing.map(h => newRun(h.id, at, h))] : settled
@@ -164,7 +164,9 @@ async function reconcilePass($: EngineInterface): Promise<void> {
   await syncTicker($)
 }
 
-const RECHECK_MS = HOST_GRACE_MS + 500
+// How long after the list may lag an event it is read again, past the grace.
+const RECHECK_SLACK_MS = 500
+const RECHECK_MS = HOST_GRACE_MS + RECHECK_SLACK_MS
 let recheckDue = 0
 /**
  * A subagent's turn ended at `at` (ms): the list is read again a moment later, as it may not have caught up yet

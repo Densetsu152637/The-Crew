@@ -114,6 +114,15 @@ export function scheduleSave($: EngineInterface): void {
   if (currentSessionId() && !saveTimer) saveTimer = $.clock.after(SAVE_MS, () => saveSnapshot($))
 }
 
+// The session's stored copy, or undefined when there is none or it cannot be read.
+async function storedCopy($: EngineInterface): Promise<Snapshot | undefined> {
+  try {
+    return reviveSnapshot(await $.store.get(snapshotKey(currentSessionId())))
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Loads the stored copy of this session, if any, only into an empty panel (a hot reload keeps the live state,
  * which is newer than the copy).
@@ -122,12 +131,7 @@ export function scheduleSave($: EngineInterface): void {
  */
 export async function loadSnapshot($: EngineInterface): Promise<void> {
   if (!currentSessionId()) return
-  let snapshot: Snapshot | undefined
-  try {
-    snapshot = reviveSnapshot(await $.store.get(snapshotKey(currentSessionId())))
-  } catch {
-    return
-  }
+  const snapshot = await storedCopy($)
   if (!snapshot) return
   const isEmpty = (await read($, agents)).length === 0 && (await read($, flow)) === null && (await read($, root)) === null
   if (!isEmpty) return

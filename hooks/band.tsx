@@ -10,6 +10,24 @@ import { togglePane } from './panectl.ts'
 const flow = atom({ plugin: 'the-crew', key: 'flow' } as const, null)
 const agents = atom({ plugin: 'the-crew', key: 'agents' } as const, [])
 
+// The width taken when the surface reports none (columns).
+const DEFAULT_COLS = 100
+// The desktop's band: about this many CSS px per reported column, less the count, the dismiss and their gaps,
+// within these bounds (px).
+const COL_PX = 8
+const CONTROLS_PX = 96
+const BAND_MIN_PX = 180
+const BAND_MAX_PX = 1600
+// The terminal's band: the title's width (its text and two, at most a third of the body, within these bounds),
+// and the bar's (what the title and the figures leave, within these bounds), in columns.
+const TITLE_MIN = 8
+const TITLE_MAX = 30
+const TITLE_PAD = 2
+const TITLE_SHARE = 3
+const BAR_MIN = 6
+const BAR_MAX = 40
+const FIGURES_COLS = 32
+
 // The band's drawing as last made. While its inputs stand it is the same string, so the engine does not
 // load it again; a changed input draws it anew, from the clock at that time (see `barMotionCss`).
 let band: { key: string; source: string } | undefined
@@ -39,6 +57,7 @@ type AbovePromptHook = MatchedHook<'ui.render', { component: 'AbovePrompt' }>
  * `ui.render` of AbovePrompt: the flow's band above the prompt, with the crew count (which toggles the pane) and a
  * dismiss button, over the other mods' bands. A drawn row on the desktop, text in the terminal; nothing of its own
  * without a flow or while a survey shows.
+ *
  * @param $ - the engine
  * @param e - the event
  * @param next - the rest of the chain
@@ -80,7 +99,7 @@ export async function onAbovePrompt($: EngineInterface, e: Parameters<AbovePromp
     const { Svg } = ui
     // About 8 CSS px per reported column; the rest is the count, the dismiss
     // and their gaps. No floor above the slot: a row wider than it would wrap.
-    const width = Math.max(180, Math.min(1600, (e.props.bodyColumns || 100) * 8 - 96))
+    const width = Math.max(BAND_MIN_PX, Math.min(BAND_MAX_PX, (e.props.bodyColumns || DEFAULT_COLS) * COL_PX - CONTROLS_PX))
     return (
       <Box flexDirection="column">
         <Box flexDirection="row" alignItems="center" gap={1}>
@@ -93,9 +112,9 @@ export async function onAbovePrompt($: EngineInterface, e: Parameters<AbovePromp
     )
   }
 
-  const cols = e.props.bodyColumns || 100
-  const titleW = Math.max(8, Math.min(30, f.title.length + 2, Math.floor(cols / 3)))
-  const width = Math.max(6, Math.min(40, cols - titleW - 32))
+  const cols = e.props.bodyColumns || DEFAULT_COLS
+  const titleW = Math.max(TITLE_MIN, Math.min(TITLE_MAX, f.title.length + TITLE_PAD, Math.floor(cols / TITLE_SHARE)))
+  const width = Math.max(BAR_MIN, Math.min(BAR_MAX, cols - titleW - FIGURES_COLS))
   return (
     <Box flexDirection="column">
       <Box flexDirection="row" gap={2}>

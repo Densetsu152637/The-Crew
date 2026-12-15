@@ -12,6 +12,19 @@ import type { UsageChart } from './usage.ts'
 
 // --- the terminal: the same content in text rows.
 
+// The narrowest body drawn, and the width taken when the surface reports none (columns).
+const MIN_COLS = 24
+const DEFAULT_COLS = 40
+// A context bar's width: what the row's figures leave of the body, within these bounds (columns).
+const BAR_MIN = 6
+const BAR_MAX = 20
+const BAR_FIGURES = 34
+// A section's rule is at most this wide (columns).
+const RULE_MAX = 60
+// The usage chart's line is at least this wide, and two columns narrower than the body (columns).
+const CHART_MIN = 8
+const CHART_INSET = 2
+
 // An agent as three lines: its title and state, its role and model, and its context bar with the figures.
 function terminalRow(c: PaneCtx, a: AgentRun, barW: number) {
   const { kit: { Box, Text }, s, st } = c
@@ -71,9 +84,9 @@ function terminalChart(c: PaneCtx, cols: number) {
   const { kit: { Text }, s, st, v } = c
   const { usageRuns, usageMode, usageMetric, usageBack } = v
   // The scale's gutter comes out of the line's width: measured on a first pass, its figure from the second.
-  const chartOf = (w: number) => usageOfCached(usageRuns, st.usageAt, usageMode, usageBack, Math.max(8, w), usageMetric)
-  const gutter = usageGutter(chartOf(cols - 2))
-  const u = chartOf(cols - 2 - gutter)
+  const chartOf = (w: number) => usageOfCached(usageRuns, st.usageAt, usageMode, usageBack, Math.max(CHART_MIN, w), usageMetric)
+  const gutter = usageGutter(chartOf(cols - CHART_INSET))
+  const u = chartOf(cols - CHART_INSET - gutter)
   const lead = Math.max(gutter, usageGutter(u))
   const label = usageBack === 0 && usageMode !== 'total' ? s.now : axisLabel(u.end, u.mode, true)
   return [
@@ -190,10 +203,10 @@ function terminalBody(c: PaneCtx, cols: number, barW: number) {
     <Box flexDirection="column" marginTop={1}>
       {main && row(main)}
       {v.isEmpty && <Text dimColor>{s.empty}</Text>}
-      {running.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, 60))}</Text>}
+      {running.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, RULE_MAX))}</Text>}
       {running.length > 0 && <Text dimColor>{s.running} · {running.length}</Text>}
       {running.map(row)}
-      {finished.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, 60))}</Text>}
+      {finished.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, RULE_MAX))}</Text>}
       {finished.length > 0 && <Text dimColor>{s.finished}</Text>}
       {usageControls(c)}
       {showChart && finished.length > 0 && terminalChart(c, cols)}
@@ -233,8 +246,8 @@ function terminalBody(c: PaneCtx, cols: number, barW: number) {
  */
 export function drawTerminal(c: PaneCtx, bodyColumns: number) {
   const { kit: { Box } } = c
-  const cols = Math.max(24, bodyColumns || 40)
-  const barW = Math.max(6, Math.min(20, cols - 34))
+  const cols = Math.max(MIN_COLS, bodyColumns || DEFAULT_COLS)
+  const barW = Math.max(BAR_MIN, Math.min(BAR_MAX, cols - BAR_FIGURES))
   return (
     <Box flexDirection="column">
       {terminalTitle(c)}

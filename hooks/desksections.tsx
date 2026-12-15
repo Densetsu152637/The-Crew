@@ -17,7 +17,10 @@ import type { UsageChart } from './usage.ts'
 
 // The finished strip (or its list) past the rows drawn, paged to the room the layout left it: the page shown,
 // its drawing, and the runs on it. Either pages past what the room holds, so every run is on one page.
-function restPaging(c: PaneCtx, d: Frame, layout: Layout<AgentRun, Planned>, restIcons: ReturnType<typeof stripIcon>[], isListed: boolean) {
+// How the runs past the rows drawn show: as the strip's icons, or (`isListed`) as one-line rows.
+type RestShape = { restIcons: ReturnType<typeof stripIcon>[]; isListed: boolean }
+
+function restPaging(c: PaneCtx, d: Frame, layout: Layout<AgentRun, Planned>, { restIcons, isListed }: RestShape) {
   const { p } = c.st
   const { rest } = c.v
   const { W } = d
@@ -34,16 +37,23 @@ function restPaging(c: PaneCtx, d: Frame, layout: Layout<AgentRun, Planned>, res
     ? (JSON.parse(memo.get(`sf${page}:${restKey}`, () => JSON.stringify(stripSvg(W, restIcons.slice(from), pageRoom)))) as { source: string; height: number; shown: number })
     : null
   const shown = isListed ? Math.min(perList, rest.length - from) : (strip?.shown ?? 0)
-  return { strip, runs: rest.slice(from, from + shown), pager: c.v.showStrip && rest.length > 0 ? pager(c, 'strip-pages', page, restStarts.length, from, shown, rest.length) : null }
+  return { strip, runs: rest.slice(from, from + shown), pager: c.v.showStrip && rest.length > 0 ? pager(c, 'strip-pages', { page, pages: restStarts.length, from, shown, total: rest.length }) : null }
 }
 
 // What the strip (or its list) needs at least, when it shows: its pager and a first page of icons or lines.
-function restFloor(c: PaneCtx, W: number, restIcons: ReturnType<typeof stripIcon>[], isListed: boolean): number {
+function restFloor(c: PaneCtx, W: number, { restIcons, isListed }: RestShape): number {
   const { showStrip, rest } = c.v
   return showStrip && rest.length > 0
     ? PAGER_COST + (isListed ? LIST_FLOOR * LITE_COST : Number(memo.get(`sfl${JSON.stringify([W, restIcons.slice(0, STRIP_FLOOR)])}`, () => String(stripRoom(W, restIcons.slice(0, STRIP_FLOOR))))))
     : 0
 }
+
+// The Total window's chart: a column per this many px of the width less its inset, and at least this many columns.
+const TOTAL_COL_PX = 4
+const TOTAL_INSET_PX = 4
+const TOTAL_MIN_COLS = 24
+// A planned task's drawn row, as plannedSvg draws it (px).
+const PLANNED_H = 46
 
 // The usage chart as the layout weighs it: its first drawing, its drawing at a width, and a halved one.
 function chartSource(c: PaneCtx, W: number): ChartSource | null {
@@ -51,7 +61,7 @@ function chartSource(c: PaneCtx, W: number): ChartSource | null {
   const { finished, showChart, usageMode, usageMetric, usageBack, usageRuns } = c.v
   return showChart && finished.length > 0
     ? {
-        start: () => usageOfCached(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined, usageMetric),
+        start: () => usageOfCached(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(TOTAL_MIN_COLS, Math.floor((W - TOTAL_INSET_PX) / TOTAL_COL_PX)) : undefined, usageMetric),
         draw: u => memo.get(`us${JSON.stringify([W, u.mode, u.metric, u.start, u.end, u.cols, u.max, u.types, usageBack === 0])}`, () => usageSvg(W, u, usageBack === 0)),
         halve: cols => usageOfCached(usageRuns, usageAt, usageMode, usageBack, cols, usageMetric),
       }
@@ -82,12 +92,12 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
   const { running, finished, planned, standouts, rest, overview, showStrip } = v
   const isListed = Boolean(p.isStripList) && showStrip && rest.length > 0
   const restIcons = showStrip && !isListed ? rest.map(stripIcon) : []
-  const floorWanted = restFloor(c, W, restIcons, isListed)
+  const floorWanted = restFloor(c, W, { restIcons, isListed })
   const chart = chartSource(c, W)
   const layout = layoutDesktop({
     header: jsonChars(d.headStrip),
     details: p.isHeaderOpen ? jsonChars(d.headGrid) : 0,
-    main: main ? rows.rowCost(main, false) : 0,
+    main: main ? rows.rowCost(main, { hasViewButton: false }) : 0,
     running,
     standouts,
     planned,
@@ -96,11 +106,11 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     floorWanted,
     tableChars: d.costTableChars,
     chart,
-    rowChars: a => rows.rowCost(a, Boolean(a.agentId)),
+    rowChars: a => rows.rowCost(a, { hasViewButton: Boolean(a.agentId) }),
     plannedChars: pl => rows.plannedDrawing(pl).length,
   })
   const { full, lite, hasTable, usage, graph, hasGraph, shownPlanned, hidden } = layout
-  const rested = restPaging(c, d, layout, restIcons, isListed)
+  const rested = restPaging(c, d, layout, { restIcons, isListed })
   const stripList = isListed ? rested.runs : []
   const note = usageNote(c)
   const row = (a: AgentRun, state: string) => (full.has(a) ? rows.agentRow(a, state) : lite.has(a) ? rows.liteRow(a) : null)
@@ -121,7 +131,7 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
   const working = [
     d.rolesToggle,
     hasTable && d.costTable,
-    main && rows.drawn(main, `${main.description}: ${modelName(main.model)}, ${main.status === 'running' ? s.isRunning : s.isIdle}`),
+    main && rows.drawn(main, `${main.description}: ${modelName(main.model)}, ${main.status === 'running' ? s.isRunning : s.isIdle}`, { hasViewButton: false }),
     v.isEmpty && (
       <Text key="empty" dimColor>
         {s.empty}
@@ -132,7 +142,7 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
   ]
   const plannedPart = [
     planned.length > 0 && d.section('h-plan', `${s.planned} · ${planned.length}`),
-    ...shownPlanned.map(pl => <Svg key={`plan-${pl.n}`} source={rows.plannedDrawing(pl)} alt={`${pl.n}. ${pl.title}: ${s.isPlanned}`} width={W} height={46} />),
+    ...shownPlanned.map(pl => <Svg key={`plan-${pl.n}`} source={rows.plannedDrawing(pl)} alt={`${pl.n}. ${pl.title}: ${s.isPlanned}`} width={W} height={PLANNED_H} />),
     hidden > 0 && (
       <Text key="h-hidden" dimColor>
         {`+${hidden} ${s.hidden}`}

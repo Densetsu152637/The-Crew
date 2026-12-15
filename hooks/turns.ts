@@ -21,6 +21,7 @@ type TurnStepHook = HookOf<'turn.step'>
 /**
  * `turn.step`, each model request: the live context, tokens and cost of a subagent or of the main loop. A step of
  * a finished subagent whose turn's start went unheard runs its row again.
+ *
  * @param $ - the engine
  * @param e - the event
  * @param next - the rest of the chain
@@ -93,10 +94,36 @@ export async function* onTurnStep($: EngineInterface, e: Parameters<TurnStepHook
 
 type TurnCompleteHook = HookOf<'turn.complete'>
 
+// How a turn's end leaves a row: unchanged while the engine holds its loop, else done or failed with the reason.
+function endOf(e: Parameters<TurnCompleteHook>[1], at: number, isHeld: boolean): Partial<AgentRun> {
+  if (isHeld) return {}
+  if (e.reason === 'answer') return { status: 'done', endedAt: at, failReason: undefined }
+  return { status: 'failed', endedAt: at, failReason: failReasonOf(e.reason, e.answer, e.reason === 'refusal' ? e.refusal : undefined) }
+}
+
+// A subagent's row at its turn's end (see `endOf`). A run whose steps went unseen still gets the turn's own sum,
+// added to the turns before it when the agent was reused.
+function finishRow(a: AgentRun, e: Parameters<TurnCompleteHook>[1], at: number, isHeld: boolean): AgentRun {
+  const usage = a.steps === 0 ? e.usage : undefined
+  return {
+    ...a,
+    ...endOf(e, at, isHeld),
+    ...(usage
+      ? {
+          model: usage.model || a.model,
+          inputTokens: (a.inputTokens || 0) + inputOf(usage),
+          outputTokens: (a.outputTokens || 0) + (usage.output_tokens || 0),
+          costUsd: a.costUsd + costOf(usage.model || a.model, usage, false),
+        }
+      : {}),
+  }
+}
+
 /**
  * `turn.complete`: a subagent's row finishes (done, or failed with the reason) unless the engine holds its loop on
  * work it owns; the main loop's row rests. The list is read again a moment later, and the copy is saved now, as
  * the process may end next.
+ *
  * @param $ - the engine
  * @param e - the event
  * @param next - the rest of the chain
@@ -119,34 +146,7 @@ export async function onTurnComplete($: EngineInterface, e: Parameters<TurnCompl
       // An interrupted run is woken by an event of its own, not by a list that may not have caught up.
       if (e.reason === 'aborted') noteAborted(agentId)
       // A row follows its events alone; its conversation is not read.
-      await update($, agents, list =>
-        list.map((a): AgentRun => {
-          if (a.agentId !== agentId) return a
-          // A run whose steps went unseen still gets the turn's own sum, added to the
-          // turns before it when the agent was reused.
-          const fallback = a.steps === 0 && e.usage
-          return {
-            ...a,
-            ...(isHeld
-              ? {}
-              : e.reason === 'answer'
-                ? { status: 'done' as AgentRun['status'], endedAt: at, failReason: undefined }
-                : {
-                    status: 'failed' as AgentRun['status'],
-                    endedAt: at,
-                    failReason: failReasonOf(e.reason, e.answer, e.reason === 'refusal' ? e.refusal : undefined),
-                  }),
-            ...(fallback && e.usage
-              ? {
-                  model: e.usage.model || a.model,
-                  inputTokens: (a.inputTokens || 0) + inputOf(e.usage),
-                  outputTokens: (a.outputTokens || 0) + (e.usage.output_tokens || 0),
-                  costUsd: a.costUsd + costOf(e.usage.model || a.model, e.usage, false),
-                }
-              : {}),
-          }
-        }),
-      )
+      await update($, agents, list => list.map(a => (a.agentId === agentId ? finishRow(a, e, at, isHeld) : a)))
       await update($, now, () => at)
       await syncTicker($)
       recheck($, at)

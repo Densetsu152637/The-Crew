@@ -43,18 +43,18 @@ export const dropOthers = (): void => {
   otherGeneration++
 }
 
-const NO_OTHERS: OtherSessions = { runs: [], sessions: 0, folded: 0 }
+/** No other sessions: what the chart's This session scope draws from. */
+export const NO_OTHERS: OtherSessions = { runs: [], sessions: 0, folded: 0 }
 
 /**
- * This project's other stored sessions, for All sessions: read once and kept until the scope is chosen again.
+ * This project's other stored sessions, for the chart's All sessions scope: read once and kept until the scope is
+ * chosen again.
  *
  * @param $ - the engine, for the store
- * @param isAllSessions - whether the chart's scope is All sessions; otherwise nothing is read
- * @returns their runs and counts; empty for this session's scope. Never throws: an unreadable store answers what
- * was read, and the next drawing reads again.
+ * @returns their runs and counts. Never throws: an unreadable store answers what was read, and the next drawing
+ * reads again.
  */
-export async function readOthers($: EngineInterface, isAllSessions: boolean): Promise<OtherSessions> {
-  if (!isAllSessions) return NO_OTHERS
+export async function readOthers($: EngineInterface): Promise<OtherSessions> {
   if (otherSessions) return otherSessions
   const generation = otherGeneration
   const result = await readOtherSessions($)

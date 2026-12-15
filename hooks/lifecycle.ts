@@ -27,6 +27,7 @@ type SessionEndHook = HookOf<'session.end'>
 
 /**
  * `session.end` (an exit, a `/clear`, a resume of another): the session's copy is written now, under its own id.
+ *
  * @param $ - the engine
  * @param e - the event
  * @param next - the rest of the chain
@@ -38,6 +39,16 @@ export async function onSessionEnd($: EngineInterface, e: Parameters<SessionEndH
   return next(e)
 }
 
+// The session's usage as the status line has it, or undefined from a host with no figures: the row then counts
+// from now, its window filled in by the first measure or step.
+async function sessionUsage($: EngineInterface): Promise<SessionUsage | undefined> {
+  try {
+    return await $.session.usage()
+  } catch {
+    return undefined
+  }
+}
+
 type StartArgs = Parameters<HookOf<'session.start'>>
 
 /**
@@ -45,6 +56,7 @@ type StartArgs = Parameters<HookOf<'session.start'>>
  * stored copy is loaded into an empty panel, the store is swept, the tools and `/crew` are registered, the main
  * row is dated, and the engine's list and the ticker are read. Each step is guarded alone, so one that fails does
  * not leave the ticker, the tools or the command unset.
+ *
  * @param $ - the engine
  * @param e - the event
  * @param next - the rest of the chain
@@ -104,12 +116,7 @@ export async function onSessionStart($: EngineInterface, e: StartArgs[1], next: 
   // status line has them (SessionUsage). A reload keeps the counts already made.
   await safely($, 'main row', async () => {
     const at = await $.clock.now()
-    let usage: SessionUsage | undefined
-    try {
-      usage = await $.session.usage()
-    } catch {
-      // No figures from this host: count from now, the window filled in by the first measure or step.
-    }
+    const usage = await sessionUsage($)
     await update($, root, prev => {
       const base = prev ?? newRoot(usage?.startedAt ?? at)
       const dated = usage ? { ...base, startedAt: usage.startedAt } : base
@@ -152,6 +159,7 @@ type StateSetHook = MatchedHook<'state.set', { plugin: 'the-crew' }>
 /**
  * `state.set` of the plugin's own state: a change to a saved key (SAVED_KEYS) is copied to the store a moment
  * later.
+ *
  * @param $ - the engine
  * @param e - the event
  * @param next - the rest of the chain
@@ -168,6 +176,7 @@ type MeasureHook = HookOf<'session.measure'>
 /**
  * `session.measure`, the engine's own measure of the main session after each main-thread turn
  * (SessionMeasureInput): its live window's fill and size replace the step's estimate.
+ *
  * @param $ - the engine
  * @param e - the event
  * @param next - the rest of the chain
