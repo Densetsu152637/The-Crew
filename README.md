@@ -160,6 +160,9 @@ The code is split by concern. The modules below are pure (they import nothing th
 - `hooks/draw.ts`: the panel's drawings: the header's tiles, an agent's row, planned rows, the overview and the clock.
 - `hooks/flow.ts`: the orchestrated flow the progress tool reports, its band above the prompt and its planned tasks.
 - `hooks/usage.ts`: the usage chart: its window, agents as columns stacked by type, cost and tokens as one running-total line per type, axes, and the terminal's blocks, scale and marker line.
+- `hooks/usage-axis.ts`, `hooks/usage-draw.ts`: the usage chart's axes and markers, and its bars and running-total lines; `hooks/usage.ts` counts the window and re-exports them.
+- `hooks/draw-core.ts`, `hooks/draw-clock.ts`, `hooks/draw-header.ts`, `hooks/draw-rows.ts`, `hooks/draw-cost.ts`: the drawings `hooks/draw.ts` re-exports, split by what they draw. `hooks/format-strings.ts`, `hooks/format-text.ts`, `hooks/format-price.ts`, `hooks/format-run.ts`: the words and figures `hooks/format.ts` re-exports.
+- `tools/lib/svg-sync.mjs`: what the two render tools share: writing a folder of SVGs and checking it against what the code draws.
 - `hooks/strip.ts`: the strip of crabs, each costume drawn once and placed for every run that wears it.
 - `hooks/keep.ts`: the session's copy in the plugin store (sizes, folding, the index) that a resumed session reads back.
 - `hooks/pane.ts`: the panel's layout as pure functions: what each section shows and how much of the pane it gets, before anything is drawn.
