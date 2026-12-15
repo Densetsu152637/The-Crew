@@ -12,28 +12,33 @@ import type { UsageChart, UsageMetric, UsageWindow } from './usage.ts'
 // arguments (the reading of state is register.tsx's, the drawing is its renderers'), so a layout is testable
 // from numbers alone. Sizes are in serialized-tree characters unless said otherwise.
 
-// From this many columns the desktop pane lays its agents in two columns, COLUMN_GAP cells apart.
+/** From this many columns the desktop pane lays its agents in two columns, COLUMN_GAP cells apart. */
 export const WIDE_COLUMNS = 112
+/** The gap between the two columns of a wide pane, in cells. */
 export const COLUMN_GAP = 2
-// What the usage chart's controls (its window and paging, its metric, its scope) add to the tree, at most.
+/** What the usage chart's controls (its window and paging, its metric, its scope) add to the tree, at most. */
 export const USAGE_CONTROLS_COST = 1500
-// What a strip's page controls add to the tree, at most: kept out of the room the page itself takes.
+/** What a strip's page controls add to the tree, at most: kept out of the room the page itself takes. */
 export const PAGER_COST = 800
-// What the rows above the finished strip leave it, at least: room for its first STRIP_FLOOR crabs, or, listed,
-// LIST_FLOOR rows. Many running agents would otherwise leave a crab or two a page.
+/**
+ * What the rows above the finished strip leave it, at least: room for its first STRIP_FLOOR crabs, or, listed,
+ * LIST_FLOOR rows. Many running agents would otherwise leave a crab or two a page.
+ */
 export const STRIP_FLOOR = 24
+/** The fewest rows the finished section keeps when it is listed. */
 export const LIST_FLOOR = 6
 // A room in tree characters, rounded down to this step before it keys a cached layout.
 const ROOM_STEP = 2000
+/** A room in tree characters rounded down to ROOM_STEP, so a layout is cached for a range of rooms, not for each. */
 export const coarse = (room: number): number => Math.floor(room / ROOM_STEP) * ROOM_STEP
 // What the header's rows and the other fixed parts of the pane keep from the tree before any agent row is drawn.
 const FIXED_FULL = 3000
 const FIXED_COMPACT = 4000
 
-// What other stored sessions of this project add to All sessions' chart.
+/** What other stored sessions of this project add to All sessions' chart. */
 export type OtherSessions = { runs: AgentRun[]; sessions: number; folded: number }
 
-// What a redraw reads: the stored state, the clocks, and what the chart's scope asked to be read besides.
+/** What a redraw reads: the stored state, the clocks, and what the chart's scope asked to be read besides. */
 export type PaneState = {
   list: AgentRun[]
   f: Flow | null
@@ -54,7 +59,7 @@ export type PaneState = {
   others: OtherSessions
 }
 
-// What the state shows, as the sections and figures both surfaces draw from.
+/** What the state shows, as the sections and figures both surfaces draw from. */
 export type PaneView = {
   running: AgentRun[]
   finished: AgentRun[]
@@ -81,7 +86,7 @@ export type PaneView = {
   hasEarlier: boolean
 }
 
-// What the pane shows of a state. Settings: each section can be left out (`showChart`, `showHighlights`, `showStrip`).
+/** What the pane shows of a state. Settings: each section can be left out (`showChart`, `showHighlights`, `showStrip`). */
 export function deriveView(st: PaneState, options: PluginOptions): PaneView {
   const { list, f, p, main, at, usageAt, others } = st
   const running = list.filter(a => a.status === 'running').reverse()
@@ -122,11 +127,17 @@ export function deriveView(st: PaneState, options: PluginOptions): PaneView {
   }
 }
 
-// The desktop's widths in pixels from the pane's width in cells: the header's `head`, and each agent column.
-// A wide pane (WIDE_COLUMNS or more) lays the agents in two columns: running and planned at the left, the
-// finished section at the right, each `column` wide; the header spans both.
+/**
+ * The desktop's widths in pixels from the pane's width in cells: the header's `head`, and each agent column.
+ * A wide pane (WIDE_COLUMNS or more) lays the agents in two columns: running and planned at the left, the
+ * finished section at the right, each `column` wide; the header spans both.
+ */
 export type PaneWidths = { isWide: boolean; column: number; head: number }
 
+/**
+ * The desktop's widths from the pane's width in cells.
+ * @param bodyColumns The pane's columns; 0 reads as 40.
+ */
 export function paneWidths(bodyColumns: number): PaneWidths {
   const columns = bodyColumns || 40
   const whole = Math.min(1800, Math.max(120, columns * 8 - 8 - PANE_GUTTER))
@@ -135,20 +146,22 @@ export function paneWidths(bodyColumns: number): PaneWidths {
   return { isWide, column, head: isWide ? 2 * column + COLUMN_GAP * 8 : column }
 }
 
-// What the collapsed desktop pane's one strip may take: the tree less the header, the open details grid, the
-// role table, the strip's page controls and a fixed part. Rounded down, so a header whose figures change
-// length does not lay the strip out again.
+/**
+ * What the collapsed desktop pane's one strip may take: the tree less the header, the open details grid, the
+ * role table, the strip's page controls and a fixed part. Rounded down, so a header whose figures change
+ * length does not lay the strip out again.
+ */
 export const compactRoom = (chars: { header: number; details: number; table: number }): number =>
   coarse(TREE_CHARS - chars.header - chars.details - FIXED_COMPACT - PAGER_COST - chars.table)
 
-// The usage chart as the budget draws it: the first try, its drawing, and the same over fewer columns.
+/** The usage chart as the budget draws it: the first try, its drawing, and the same over fewer columns. */
 export type ChartSource = {
   start: () => UsageChart
   draw: (chart: UsageChart) => string
   halve: (cols: number) => UsageChart
 }
 
-// What the desktop's full layout is weighed from. Rows are opaque to it: it only asks what they cost.
+/** What the desktop's full layout is weighed from. Rows are opaque to it: it only asks what they cost. */
 export type Budget<R extends object, P extends { title: string }> = {
   // The header strip's characters, the open details grid's (else 0) and the main session's row (else 0).
   header: number
@@ -170,8 +183,10 @@ export type Budget<R extends object, P extends { title: string }> = {
   plannedChars: (task: P) => number
 }
 
-// What fits: the rows drawn whole and as one line, the table, the chart, the planned tasks, and the room the
-// finished strip's page has.
+/**
+ * What fits: the rows drawn whole and as one line, the table, the chart, the planned tasks, and the room the
+ * finished strip's page has.
+ */
 export type Layout<R extends object, P> = {
   full: ReadonlySet<R>
   lite: ReadonlySet<R>
@@ -189,6 +204,10 @@ export type Layout<R extends object, P> = {
   perList: number
 }
 
+/**
+ * What is left of the tree budget as rows are placed, and which rows are drawn in full or as one line. A working set:
+ * `place` and the checks beside it update it in place, and it never leaves the layout that made it.
+ */
 type Ledger<R extends object> = { room: number; full: Set<R>; lite: Set<R> }
 
 // Rows are drawn in order while the tree budget lasts, keeping room for up to LITE_KEPT later agents as
@@ -220,13 +239,18 @@ function runningFit<R extends object>(l: Ledger<R>, running: readonly R[], reser
   return cost <= coarse(l.room)
 }
 
+/** The chart (and the breakdown table, when the finished section comes first) takes at most this share of what is left: a third. */
+const CHART_SHARE = 3
+/** The fewest columns the chart is halved down to before it is left out. */
+const MIN_CHART_COLS = 12
+
 // The chart takes at most a third of what is left: past that its columns are halved, coarser but whole, and
 // only one that still will not fit at a dozen columns is left out, with its controls.
 function fitChart(chart: ChartSource | null, room: number): { usage: UsageChart | null; graph: string } {
   if (!chart) return { usage: null, graph: '' }
   let usage = chart.start()
   let graph = chart.draw(usage)
-  while (graph.length > coarse(room) / 3 && usage.cols > 12) {
+  while (graph.length > coarse(room) / CHART_SHARE && usage.cols > MIN_CHART_COLS) {
     usage = chart.halve(Math.floor(usage.cols / 2))
     graph = chart.draw(usage)
   }
@@ -245,10 +269,12 @@ function fitPlanned<P extends { title: string }>(l: { room: number }, planned: r
   return shown
 }
 
-// Decides what the desktop's full layout draws. When every running agent's card fits, the cards come first and
-// nothing else takes their room: the breakdown by role, the chart, the finished strip's floor and the standout
-// rows take what they leave. When they cannot all fit anyway (dozens running at once), the rest keep their share
-// first, and the running cards past what is left are one-line rows.
+/**
+ * Decides what the desktop's full layout draws. When every running agent's card fits, the cards come first and
+ * nothing else takes their room: the breakdown by role, the chart, the finished strip's floor and the standout
+ * rows take what they leave. When they cannot all fit anyway (dozens running at once), the rest keep their share
+ * first, and the running cards past what is left are one-line rows.
+ */
 export function layoutDesktop<R extends object, P extends { title: string }>(b: Budget<R, P>): Layout<R, P> {
   const l: Ledger<R> = { room: TREE_CHARS - b.header - b.details - FIXED_FULL - b.main, full: new Set(), lite: new Set() }
   const listed = [...b.running, ...b.standouts]
@@ -256,11 +282,11 @@ export function layoutDesktop<R extends object, P extends { title: string }>(b: 
   const isRunningFirst = runningFit(l, b.running, standoutReserve + PAGER_COST, b.rowChars)
   if (isRunningFirst) place(l, b.running, standoutReserve + PAGER_COST, b.rowChars)
   // The breakdown by role: first among the rest, where what is left holds it.
-  const hasTable = b.tableChars > 0 && b.tableChars <= (isRunningFirst ? coarse(l.room) : coarse(l.room) / 3)
+  const hasTable = b.tableChars > 0 && b.tableChars <= (isRunningFirst ? coarse(l.room) : coarse(l.room) / CHART_SHARE)
   if (hasTable) l.room -= b.tableChars
   const { usage, graph } = fitChart(b.chart, l.room)
   // A graph that would take more than a third of what is left is not drawn.
-  const hasGraph = graph.length > 0 && graph.length <= coarse(l.room) / 3
+  const hasGraph = graph.length > 0 && graph.length <= coarse(l.room) / CHART_SHARE
   if (hasGraph) l.room -= jsonChars(graph) + USAGE_CONTROLS_COST
   // The runs not drawn as rows keep a floor of what is left, whatever the rows after it take.
   const floor = Math.max(0, Math.min(l.room, b.floorWanted))
@@ -285,10 +311,10 @@ export function layoutDesktop<R extends object, P extends { title: string }>(b: 
   }
 }
 
-// The first run of each page of `count` listed rows, `perPage` to a page.
+/** The first run of each page of `count` listed rows, `perPage` to a page. */
 export const listStarts = (count: number, perPage: number): number[] => Array.from({ length: Math.ceil(count / perPage) }, (_, i) => i * perPage)
 
-// Which rows of the desktop pane the engine counts as one row each while they draw taller.
+/** Which rows of the desktop pane the engine counts as one row each while they draw taller. */
 export type TextRows = {
   hasGraph: boolean
   isEmpty: boolean
@@ -300,8 +326,10 @@ export type TextRows = {
   lite: number
 }
 
-// The rows drawn as text (buttons, notes, one-line rows): the engine counts each as one row of the pane, while
-// the desktop draws them taller, so a spacer at the end of this height lets the pane scroll to its true end.
+/**
+ * The rows drawn as text (buttons, notes, one-line rows): the engine counts each as one row of the pane, while
+ * the desktop draws them taller, so a spacer at the end of this height lets the pane scroll to its true end.
+ */
 export const spacerHeight = (r: TextRows): number => {
   const rows =
     1 +

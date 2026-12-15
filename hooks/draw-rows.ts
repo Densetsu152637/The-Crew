@@ -8,14 +8,26 @@ import { FONT, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fm
 import { endText, fraction, rowCrab, sinceZero, startText, statusMark, svg } from './draw-core.ts'
 import { CLOCK_MAX, clock, clockWidth } from './draw-clock.ts'
 
-// `titled: false` leaves the title out, for a row whose title is drawn as a pressable over it.
-// A row is three images side by side, in flow: the crab, the text, the status mark. Only the text
-// changes every second (the elapsed time); the other two depend on the row's costume and state alone,
-// so their markup holds while it runs and their CSS animations are not started over.
+/**
+ * `titled: false` leaves the title out, for a row whose title is drawn as a pressable over it.
+ * A row is three images side by side, in flow: the crab, the text, the status mark. Only the text
+ * changes every second (the elapsed time); the other two depend on the row's costume and state alone,
+ * so their markup holds while it runs and their CSS animations are not started over.
+ */
 export const CRAB_COL = 44
+/** The width of an agent row's status mark image. */
 export const MARK_COL = 22
+/** The width of an agent row's text image at pane width `W`. */
 export const rowTextW = (W: number): number => sinceZero(W - CRAB_COL - MARK_COL)
 
+/**
+ * An agent's text image: its title, role and model, steps, stats and bar.
+ * @param W The row's width.
+ * @param a The run.
+ * @param at Now, in ms.
+ * @param titled False leaves the title out, for a row whose title is drawn as a pressable over it.
+ * @param isTicking Whether the run's time counts by itself.
+ */
 export const agentSvg = (W: number, a: AgentRun, at: number, titled = true, isTicking = false): string => {
   const TW = rowTextW(W)
   const s = tr()
@@ -69,9 +81,10 @@ ${statsSvg}
   )
 }
 
+/** The rule under an agent row, `w` wide. */
 export const rowLine = (w: number): string => `<line class="ln" x1="0" y1="65.5" x2="${w}" y2="65.5"/>`
 
-// A running row carries a bar in its role's colour at its left edge, so live work stands out from the rest.
+/** A running row carries a bar in its role's colour at its left edge, so live work stands out from the rest. */
 export const agentCrabSvg = (a: AgentRun): string =>
   svg(
     CRAB_COL,
@@ -79,21 +92,30 @@ export const agentCrabSvg = (a: AgentRun): string =>
     `${a.status === 'running' ? `<rect x="0" y="6" width="3" height="54" rx="1.5" fill="${colorOf(roleOf(a))}"/>` : ''}${rowCrab(5, 14, costumeOf(a), false, a.status === 'running')}${rowLine(CRAB_COL)}`,
   )
 
+/** An agent row's status mark image. */
 export const agentMarkSvg = (a: AgentRun): string =>
   svg(MARK_COL, 66, `${statusMark(MARK_COL - 8, 16, a.status, colorOf(roleOf(a)))}${rowLine(MARK_COL)}`)
 
-// A finished run as one short line: a small crab, its title, any badges it earned (Longest, Costliest...), its
-// estimated cost and time, and its status mark. The rest of its stats open under it on hover.
+/**
+ * A finished run as one short line: a small crab, its title, any badges it earned (Longest, Costliest...), its
+ * estimated cost and time, and its status mark. The rest of its stats open under it on hover.
+ */
 export const COMPACT_H = 34
+/** The size of a finished run's small crab, in pixels. */
 export const COMPACT_CRAB = 30
+/** A badge's height, in pixels. */
 export const BADGE_H = 16
-// Each badge in a colour of its own, whatever the run's role: time blue, cost amber, context violet, failure red.
+/** Each badge in a colour of its own, whatever the run's role: time blue, cost amber, context violet, failure red. */
 export const BADGE_COLORS: Record<string, string> = { Longest: '#3A7BD5', Costliest: '#C98A12', 'Most context': '#8E5CC4', 'Latest failure': '#D0453F' }
+/** A badge's width for its label. */
 export const badgeWidth = (label: string): number => Math.ceil(textWidth(label, 10)) + 12
+/** A badge: a pill in `color` with its label. */
 export const badge = (x: number, y: number, label: string, color: string): string =>
   `<rect x="${x}" y="${y}" width="${badgeWidth(label)}" height="${BADGE_H}" rx="8" fill="${color}" fill-opacity=".16"/><text ${startText(x + 6, y + 11.5)} font-family="${FONT}" font-size="10" font-weight="600" fill="${color}">${xml(label)}</text>`
-// The room the title has left of the badges and stats, shared with the press-able title laid over the row so
-// the two never overlap.
+/**
+ * The room the title has left of the badges and stats, shared with the press-able title laid over the row so
+ * the two never overlap.
+ */
 export const compactTitleWidth = (W: number, a: AgentRun, at: number, badges: readonly string[] = []): number => compactLayout(W, a, at, badges).titleW
 const compactLayout = (W: number, a: AgentRun, at: number, badges: readonly string[]) => {
   const color = colorOf(roleOf(a))
@@ -125,6 +147,14 @@ const compactLayout = (W: number, a: AgentRun, at: number, badges: readonly stri
   const titleW = Math.max(0, bx - textX - 6)
   return { color, y, statsX, textX, stats, pills, titleW }
 }
+/**
+ * A finished run as one short line.
+ * @param W The width.
+ * @param a The run.
+ * @param at Now, in ms.
+ * @param badges The badges it earned, which drop as the row narrows.
+ * @param titled False leaves the title out, for a row whose title is drawn as a pressable over it.
+ */
 export const compactRowSvg = (W: number, a: AgentRun, at: number, badges: readonly string[] = [], titled = true): string => {
   const { color, y, statsX, textX, stats, pills, titleW } = compactLayout(W, a, at, badges)
   return svg(
@@ -139,7 +169,7 @@ ${statusMark(W - 8, y, a.status, color)}
   )
 }
 
-// A finished run's details, as its hover line reads them: role, model, context, tokens, rate, steps or why it failed.
+/** A finished run's details, as its hover line reads them: role, model, context, tokens, rate, steps or why it failed. */
 export const compactDetails = (a: AgentRun, at: number): string => {
   const s = tr()
   const parts = [roleLabel(a), runModel(a), `${s.ctx} ${ctxOf(a)}%`, fmtTokens(a.contextTokens), fmtRate(rateOf(a, at))]
@@ -148,8 +178,14 @@ export const compactDetails = (a: AgentRun, at: number): string => {
   return parts.join(' · ')
 }
 
-// A section's heading and its rule as one line: "RUNNING · 3", a dot per agent in its role's colour, then the rule.
+/** A section's heading and its rule as one line: "RUNNING · 3", a dot per agent in its role's colour, then the rule. */
 export const SECTION_H = 24
+/**
+ * A section's heading and rule as one drawing.
+ * @param W The width.
+ * @param label The heading.
+ * @param colors One dot per agent, in its role's colour.
+ */
 export const sectionSvg = (W: number, label: string, colors: readonly string[] = []): string => {
   const y = 15
   // Drawn in capitals, bold and letter-spaced, so measured as drawn.
@@ -165,16 +201,18 @@ export const sectionSvg = (W: number, label: string, colors: readonly string[] =
   )
 }
 
-// The short words a standout run's badges read, by its highlight's label.
+/** The short words a standout run's badges read, by its highlight's label. */
 export const badgeOf = (label: string): string => {
   const s = tr()
   return label === s.longestAgent ? s.badgeLongest : label === s.costliestAgent ? s.badgeCostliest : label === s.fullestAgent ? s.badgeFullest : label === s.latestFailure ? s.badgeFailure : label
 }
 
+/** The terminal's bar for a percentage: `width` characters, the share filled. */
 export const ctxBar = (pct: number, width: number): string => {
   const filled = Math.round(Math.max(0, width) * fraction(pct / 100))
   return '█'.repeat(filled) + '░'.repeat(Math.max(0, Math.max(0, width) - filled))
 }
 
 
+/** The glyph the terminal's rows use for each status. */
 export const STATUS_GLYPH = { running: '●', done: '✓', failed: '✗', planned: '◷', idle: '○' } as const satisfies Record<AgentStatus | 'planned', string>

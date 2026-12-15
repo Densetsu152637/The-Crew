@@ -6,17 +6,21 @@ import type { AgentStatus } from '../types'
 import { CRAB_BOX, CRAB_SCALE, crab, crabCss } from './crabs.ts'
 import { FONT } from './format.ts'
 
-// Room kept free at the pane's right edge: the desktop's scroll bar is drawn over the body when the content is
-// taller than the pane, and the 8 px a column is reckoned at can run a little wide, so drawings stop short of it.
+/**
+ * Room kept free at the pane's right edge: the desktop's scroll bar is drawn over the body when the content is
+ * taller than the pane, and the 8 px a column is reckoned at can run a little wide, so drawings stop short of it.
+ */
 export const PANE_GUTTER = 20
 
-// A Text or Button row on the desktop is about 20px; the estimate errs taller.
+/** A Text or Button row on the desktop is about 20px; the estimate errs taller. */
 export const LINE_H = 24
-// The engine refuses an Svg taller than 4096px; a drawing that could grow past it (the strip) stops there.
+/** The engine refuses an Svg taller than 4096px; a drawing that could grow past it (the strip) stops there. */
 export const GRID_TILE = 4096
 
-// Per class: the property it sets, its light colour and its dark one. A drawing carries the rules of the
-// classes it uses, as every character of the pane counts against its tree's bound (TREE_CHARS).
+/**
+ * Per class: the property it sets, its light colour and its dark one. A drawing carries the rules of the
+ * classes it uses, as every character of the pane counts against its tree's bound (TREE_CHARS).
+ */
 export const PANE_CLASSES: [cls: string, prop: string, light: string, dark: string][] = [
   ['t', 'fill', '#1f1f1f', '#ececec'],
   ['s', 'fill', '#6b6b68', '#a8a8a4'],
@@ -26,6 +30,10 @@ export const PANE_CLASSES: [cls: string, prop: string, light: string, dark: stri
   ['yl', 'stroke', '#8a8a86', '#8f8f8b'],
   ['tile', 'fill', '#f4f3f0', '#262625'],
 ]
+/**
+ * The rules of the classes a drawing uses, as a style element, for light and dark; nothing when it uses none.
+ * @param body The drawing's markup.
+ */
 export const paneCss = (body: string): string => {
   const used = PANE_CLASSES.filter(([cls]) => body.includes(`class="${cls}"`) || body.includes(`class="${cls} `))
   if (!used.length) return ''
@@ -33,11 +41,11 @@ export const paneCss = (body: string): string => {
   return `<style>${rules(false)}@media (prefers-color-scheme: dark){${rules(true)}}</style>`
 }
 
-// Only a drawing with a running mark carries this; finished and idle drawings hold no animation.
+/** Only a drawing with a running mark carries this; finished and idle drawings hold no animation. */
 export const LIVE_CSS = `<style>.live{animation:p 1.6s ease-in-out infinite}@keyframes p{50%{opacity:.3}}
 @media (prefers-reduced-motion: reduce){.live{animation:none}}</style>`
 
-// A run's status as its row marks it, or `planned` for a task not started.
+/** A run's status as its row marks it, or `planned` for a task not started. */
 export const statusMark = (x: number, y: number, status: AgentStatus | 'planned', color: string): string => {
   switch (status) {
     case 'running':
@@ -54,16 +62,18 @@ export const statusMark = (x: number, y: number, status: AgentStatus | 'planned'
   }
 }
 
-// Text that starts at x, and text that ends at x (right-aligned).
+/** Text that starts at x, and text that ends at x (right-aligned). */
 export const startText = (x: number, y: number): string => `x="${x}" y="${y}"`
+/** The x, y and anchor attributes of text that ends at x (right-aligned). */
 export const endText = (x: number, y: number): string => `x="${x}" y="${y}" text-anchor="end"`
 
-// A time or a width is never below 0, nor not a number: a run's elapsed time can come out negative, a narrow pane's room too.
+/** A time or a width is never below 0, nor not a number: a run's elapsed time can come out negative, a narrow pane's room too. */
 export const sinceZero = (n: number): number => (Number.isFinite(n) ? Math.max(0, n) : 0)
 
+/** The width a crab takes at `scale`, in pixels. */
 export const crabWidth = (scale: number): number => Math.round(CRAB_BOX * scale * 100) / 100
 
-// A panel crab at x.
+/** A panel crab at x. */
 export const rowCrab = (x: number, y: number, costume: string, dim = false, isWalking = false): string =>
   crab(x, y, costume, dim, isWalking, CRAB_SCALE)
 
@@ -72,26 +82,34 @@ export const rowCrab = (x: number, y: number, costume: string, dim = false, isWa
 // The font is named once per drawing, in its style, not on each of its texts: a running row's text and clock
 // named it a dozen times, some 80 characters each, against the pane's size bound.
 const FONT_ATTR = ` font-family="${FONT}"`
+/**
+ * A drawing wrapped as an SVG element: the font named once in a style, and the class rules and motion CSS the body uses.
+ * @param W The width.
+ * @param H The height.
+ * @param body The drawing's markup.
+ */
 export const svg = (W: number, H: number, body: string): string => {
   const lean = body.replaceAll(FONT_ATTR, '')
   const font = lean.length < body.length ? `<style>text{font-family:${FONT}}</style>` : ''
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${font}${paneCss(lean)}${lean.includes('class="live"') ? LIVE_CSS : ''}${runningCrabCss(lean)}${lean}</svg>`
 }
 
-// The crab motion a drawing's walking crabs use, their own props' rules only.
+/** The crab motion a drawing's walking crabs use, their own props' rules only. */
 export const runningCrabCss = (body: string): string => {
   const walking = [...body.matchAll(/class="c-([a-z-]+) run"/g)].map(m => m[1] ?? '')
   return walking.length ? crabCss(walking) : ''
 }
 
-// A share of a whole, held to [0, 1]: a bar never draws, or repeats a glyph, a negative number of times.
+/** A share of a whole, held to [0, 1]: a bar never draws, or repeats a glyph, a negative number of times. */
 export const fraction = (x: number): number => (Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0)
 
-// The engine refuses a pane whose tree passes 100,000 characters serialized (or 20,000 nodes), and the
-// desktop then shows the pane empty. A long session's rows passed it, so every drawing the pane returns
-// is spent from this budget, with room left for the elements around them.
+/**
+ * The engine refuses a pane whose tree passes 100,000 characters serialized (or 20,000 nodes), and the
+ * desktop then shows the pane empty. A long session's rows passed it, so every drawing the pane returns
+ * is spent from this budget, with room left for the elements around them.
+ */
 export const TREE_CHARS = 90_000
-// What an agent's one-line row (past the budget for drawn rows) adds to the tree, at most.
+/** What an agent's one-line row (past the budget for drawn rows) adds to the tree, at most. */
 export const LITE_COST = 500
-// How many one-line rows the drawn rows leave room for.
+/** How many one-line rows the drawn rows leave room for. */
 export const LITE_KEPT = 40

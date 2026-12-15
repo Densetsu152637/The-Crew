@@ -26,17 +26,23 @@ export function archivedIds(record: unknown): string[] {
   return [r.cliSessionId, r.lastAssistantCliSessionId].filter((x, i, all): x is string => typeof x === 'string' && x !== '' && all.indexOf(x) === i)
 }
 
+/** How many folders deep a scan for records goes. */
 const MAX_DEPTH = 4
+
+/** The entries of folder `dir`, or none when it cannot be listed (a folder that is not there, or not readable). */
+async function listDir($: EngineInterface, dir: string) {
+  try {
+    return await $.fs.list(dir)
+  } catch {
+    return null
+  }
+}
 
 /** Every `local_*.json` under `dir`, a few levels deep. */
 async function records($: EngineInterface, dir: string, depth = 0): Promise<string[]> {
   if (depth > MAX_DEPTH) return []
-  let entries
-  try {
-    entries = await $.fs.list(dir)
-  } catch {
-    return []
-  }
+  const entries = await listDir($, dir)
+  if (!entries) return []
   const out: string[] = []
   for (const e of entries) {
     const path = `${dir}/${e.name}`
@@ -50,22 +56,16 @@ async function records($: EngineInterface, dir: string, depth = 0): Promise<stri
 async function sessionFolders($: EngineInterface, roots: readonly string[]): Promise<string[]> {
   const out: string[] = []
   for (const root of roots) {
-    let entries
-    try {
-      entries = await $.fs.list(root)
-    } catch {
-      continue
-    }
+    const entries = await listDir($, root)
+    if (!entries) continue
     for (const e of entries) {
       if (e.kind !== 'dir') continue
       if (e.name === 'claude-code-sessions') out.push(`${root}/${e.name}`)
       else {
         // The Windows store build nests its data one folder down (`Claude-Data/<package>/`).
-        try {
-          if ((await $.fs.list(`${root}/${e.name}`)).some(x => x.kind === 'dir' && x.name === 'claude-code-sessions')) out.push(`${root}/${e.name}/claude-code-sessions`)
-        } catch {
-          // Not a data folder.
-        }
+        // Not a data folder when it cannot be listed.
+        const inner = await listDir($, `${root}/${e.name}`)
+        if (inner?.some(x => x.kind === 'dir' && x.name === 'claude-code-sessions')) out.push(`${root}/${e.name}/claude-code-sessions`)
       }
     }
   }
@@ -75,6 +75,7 @@ async function sessionFolders($: EngineInterface, roots: readonly string[]): Pro
 /** Per record: its last-seen change time, so an unchanged one is not read again in this process. */
 const seen = new Map<string, number>()
 
+/** Forgets which records the scan has read, so the next scan reads them all again (for tests). */
 export const resetArchiveScan = (): void => seen.clear()
 
 /**

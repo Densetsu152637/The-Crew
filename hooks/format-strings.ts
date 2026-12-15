@@ -5,6 +5,7 @@
 // area would only scatter the words a translator needs side by side.
 // Pure: imports nothing that runs the engine, so tools/ can import it under Node's type stripping.
 
+/** The pane's words, by language (English only: Russian and Hebrew were removed in 0.14.1). */
 export const STRINGS = {
   en: {
     pane: 'Agents',
@@ -106,8 +107,10 @@ export const STRINGS = {
   },
 } as const
 
+/** The words in use. */
 export const tr = () => STRINGS.en
 
-// Role and effort words as shown; anything unknown shows as it came.
+/** Role and effort words as shown; anything unknown shows as it came. */
 export const roleWord = (role: string): string => (Object.hasOwn(tr().role, role) ? (tr().role as Record<string, string>)[role] : undefined) ?? role
+/** An effort level as shown; one the table does not know shows as it came. */
 export const effortWord = (effort: string): string => (Object.hasOwn(tr().effort, effort) ? (tr().effort as Record<string, string>)[effort] : undefined) ?? effort
