@@ -13,6 +13,7 @@ import type { ChartSource, Layout } from './pane.ts'
 import type { PaneCtx } from './panectx.ts'
 import { stripAlt, stripIcon, stripPages, stripRoom, stripSvg } from './strip.ts'
 import { chartTop, fmtMetric, usageHeight, usageOfCached, usageSvg } from './usage.ts'
+import type { UsageChart } from './usage.ts'
 
 // The finished strip (or its list) past the rows drawn, paged to the room the layout left it: the page shown,
 // its drawing, and the runs on it. Either pages past what the room holds, so every run is on one page.
@@ -36,27 +37,53 @@ function restPaging(c: PaneCtx, d: Frame, layout: Layout<AgentRun, Planned>, res
   return { strip, runs: rest.slice(from, from + shown), pager: c.v.showStrip && rest.length > 0 ? pager(c, 'strip-pages', page, restStarts.length, from, shown, rest.length) : null }
 }
 
-// The full layout's parts: the running section, the planned tasks, the finished section and the end spacer,
-// each drawn as far as the budget allows.
+// What the strip (or its list) needs at least, when it shows: its pager and a first page of icons or lines.
+function restFloor(c: PaneCtx, W: number, restIcons: ReturnType<typeof stripIcon>[], isListed: boolean): number {
+  const { showStrip, rest } = c.v
+  return showStrip && rest.length > 0
+    ? PAGER_COST + (isListed ? LIST_FLOOR * LITE_COST : Number(memo.get(`sfl${JSON.stringify([W, restIcons.slice(0, STRIP_FLOOR)])}`, () => String(stripRoom(W, restIcons.slice(0, STRIP_FLOOR))))))
+    : 0
+}
+
+// The usage chart as the layout weighs it: its first drawing, its drawing at a width, and a halved one.
+function chartSource(c: PaneCtx, W: number): ChartSource | null {
+  const { usageAt } = c.st
+  const { finished, showChart, usageMode, usageMetric, usageBack, usageRuns } = c.v
+  return showChart && finished.length > 0
+    ? {
+        start: () => usageOfCached(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined, usageMetric),
+        draw: u => memo.get(`us${JSON.stringify([W, u.mode, u.metric, u.start, u.end, u.cols, u.max, u.types, usageBack === 0])}`, () => usageSvg(W, u, usageBack === 0)),
+        halve: cols => usageOfCached(usageRuns, usageAt, usageMode, usageBack, cols, usageMetric),
+      }
+    : null
+}
+
+// The chart's words for a screen reader: its window, metric and scope, the runs in it and its top figure.
+function usageAlt({ s, st, v }: PaneCtx, usage: UsageChart): string {
+  const { usageMetric } = v
+  const metricWord = usageMetric === 'cost' ? `, ${s.costMetric}` : usageMetric === 'tokens' ? `, ${s.tokensMetric}` : ''
+  const usageScopeWord = st.isAllSessions ? `, ${st.others.sessions + 1} ${s.sessionsWord}` : ''
+  return `${s.usage}, ${s[usage.mode]}${metricWord}${usageScopeWord}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${fmtMetric(chartTop(usage), usage.metric)}${usage.metric === 'agents' ? '' : `, ${s.evenSpread}`}`
+}
+
+/**
+ * The full layout's parts: the running section, the planned tasks, the finished section and the end spacer, each
+ * drawn as far as the tree's budget allows (see `layoutDesktop`).
+ *
+ * @param c - the pane's context
+ * @param d - the frame
+ * @param rows - the row builders
+ * @returns the elements of each part, for the desktop to place in one or two columns
+ */
 export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
   const { act, kit: { Text, Button }, s, st, v } = c
   const { Svg, W, WH } = d
-  const { p, main, usageAt } = st
-  const { running, finished, planned, standouts, rest, overview, showChart, showStrip, usageMode, usageMetric, usageBack, usageRuns } = v
+  const { p, main } = st
+  const { running, finished, planned, standouts, rest, overview, showStrip } = v
   const isListed = Boolean(p.isStripList) && showStrip && rest.length > 0
   const restIcons = showStrip && !isListed ? rest.map(stripIcon) : []
-  const floorWanted =
-    showStrip && rest.length > 0
-      ? PAGER_COST + (isListed ? LIST_FLOOR * LITE_COST : Number(memo.get(`sfl${JSON.stringify([W, restIcons.slice(0, STRIP_FLOOR)])}`, () => String(stripRoom(W, restIcons.slice(0, STRIP_FLOOR))))))
-      : 0
-  const chart: ChartSource | null =
-    showChart && finished.length > 0
-      ? {
-          start: () => usageOfCached(usageRuns, usageAt, usageMode, usageBack, usageMode === 'total' ? Math.max(24, Math.floor((W - 4) / 4)) : undefined, usageMetric),
-          draw: u => memo.get(`us${JSON.stringify([W, u.mode, u.metric, u.start, u.end, u.cols, u.max, u.types, usageBack === 0])}`, () => usageSvg(W, u, usageBack === 0)),
-          halve: cols => usageOfCached(usageRuns, usageAt, usageMode, usageBack, cols, usageMetric),
-        }
-      : null
+  const floorWanted = restFloor(c, W, restIcons, isListed)
+  const chart = chartSource(c, W)
   const layout = layoutDesktop({
     header: jsonChars(d.headStrip),
     details: p.isHeaderOpen ? jsonChars(d.headGrid) : 0,
@@ -91,8 +118,6 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
   })
   const runningColors = running.map(a => colorOf(roleOf(a)))
   const finishedCount = finished.reduce((n, a) => n + runCount(a), 0)
-  const metricWord = usageMetric === 'cost' ? `, ${s.costMetric}` : usageMetric === 'tokens' ? `, ${s.tokensMetric}` : ''
-  const usageScopeWord = st.isAllSessions ? `, ${st.others.sessions + 1} ${s.sessionsWord}` : ''
   const working = [
     d.rolesToggle,
     hasTable && d.costTable,
@@ -121,7 +146,7 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
       <Svg
         key="usage"
         source={graph}
-        alt={`${s.usage}, ${s[usage.mode]}${metricWord}${usageScopeWord}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${fmtMetric(chartTop(usage), usage.metric)}${usage.metric === 'agents' ? '' : `, ${s.evenSpread}`}`}
+        alt={usageAlt(c, usage)}
         width={W}
         height={usageHeight}
       />

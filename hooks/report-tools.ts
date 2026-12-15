@@ -14,6 +14,7 @@ const agents = atom({ plugin: 'the-crew', key: 'agents' } as const, [])
 type ToolDescriptor = Parameters<EngineInterface['tool']['register']>[0]
 type CommandDescriptor = Parameters<EngineInterface['command']['register']>[0]
 
+/** The progress tool's descriptor for `$.tool.register`, built fresh for each registration. */
 export const progressTool = (): ToolDescriptor => ({
   name: 'progress',
   description:
@@ -47,6 +48,7 @@ export const progressTool = (): ToolDescriptor => ({
   },
 })
 
+/** The step tool's descriptor for `$.tool.register`: not deferred, so every worker has it. */
 export const stepTool = (): ToolDescriptor => ({
   name: 'step',
   description:
@@ -66,6 +68,7 @@ export const stepTool = (): ToolDescriptor => ({
   isDeferred: false,
 })
 
+/** The `/crew` command's descriptor for `$.command.register`. */
 export const crewCommand = (): CommandDescriptor => ({
   name: COMMAND,
   description: 'Show or hide the crew panel: the main session plus running, finished and planned subagents, with model, context, cost and time',
@@ -74,6 +77,15 @@ export const crewCommand = (): CommandDescriptor => ({
 
 type ProgressHook = MatchedHook<'tool.call', { tool: typeof TOOL }>
 
+/**
+ * The progress tool: the main session reports its orchestrated flow. A new flow clears the finished rows; a plan
+ * with tasks opens the pane once per flow.
+ *
+ * @param $ - the engine
+ * @param e - the call, its input parsed by `parseProgress`
+ * @param options - the plugin's options (`autoOpen`)
+ * @returns the tool's result text: the flow's label, or why a subagent's call was ignored
+ */
 export async function onProgress($: EngineInterface, e: Parameters<ProgressHook>[1], options: PluginOptions): Promise<Awaited<ReturnType<ProgressHook>>> {
   // The flow is the main session's: a call from a worker's loop carries its agentId
   // and changes nothing, or any subagent could rename, finish or reset the flow.
@@ -93,9 +105,15 @@ export async function onProgress($: EngineInterface, e: Parameters<ProgressHook>
   return { result: `ok: ${label(withWorking(next ?? blank(), await read($, agents)))}` }
 }
 
-// A worker's own progress: the call runs in the worker's loop, so agentId names it.
 type StepHook = MatchedHook<'tool.call', { tool: typeof STEP_TOOL }>
 
+/**
+ * The step tool: a worker's own progress. The call runs in the worker's loop, so its agentId names the row.
+ *
+ * @param $ - the engine
+ * @param e - the call, its input parsed by `parseStep`
+ * @returns the tool's result text: ok, or why it was ignored
+ */
 export async function onStep($: EngineInterface, e: Parameters<StepHook>[1]): Promise<Awaited<ReturnType<StepHook>>> {
   const input = parseStep(e)
   const agentId = e.agentId

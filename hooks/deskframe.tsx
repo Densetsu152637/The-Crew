@@ -7,7 +7,15 @@ import type { PaneCtx, SvgTag } from './panectx.ts'
 
 // --- the desktop.
 
-// The header, the controls under it and the role table: what the collapsed and the full layouts share.
+/**
+ * The header, the controls under it and the role table: what the collapsed and the full layouts share.
+ *
+ * @param c - the pane's context
+ * @param Svg - the desktop's image element
+ * @param bodyColumns - the pane's width in columns
+ * @returns the widths (`W` a column's, `WH` the header's), the drawings and their sizes in the tree, the elements
+ * and `section`, which draws a section's heading
+ */
 export function deskFrame(c: PaneCtx, Svg: SvgTag, bodyColumns: number) {
   const { act, kit: { Box, Button }, s, st, v } = c
   const { list, p, main, isBusyNow, clockAt, minute } = st
@@ -66,4 +74,5 @@ export function deskFrame(c: PaneCtx, Svg: SvgTag, bodyColumns: number) {
   )
   return { Svg, W, WH, isWide, headStrip, headGrid, headerBlock, deskControls, rolesToggle, costTable, costTableChars, section }
 }
+/** What `deskFrame` gives the desktop's layouts. */
 export type Frame = ReturnType<typeof deskFrame>

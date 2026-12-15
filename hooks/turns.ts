@@ -16,9 +16,16 @@ const now = atom({ plugin: 'the-crew', key: 'now' } as const, 0)
 // The main session's own usage, drawn as the panel's pinned first row.
 const root = atom({ plugin: 'the-crew', key: 'root' } as const, null)
 
-// Each model request: live context, tokens and cost, of a subagent or of the main loop.
 type TurnStepHook = HookOf<'turn.step'>
 
+/**
+ * `turn.step`, each model request: the live context, tokens and cost of a subagent or of the main loop. A step of
+ * a finished subagent whose turn's start went unheard runs its row again.
+ * @param $ - the engine
+ * @param e - the event
+ * @param next - the rest of the chain
+ * @returns the request's own result, its chunks passed through unchanged
+ */
 export async function* onTurnStep($: EngineInterface, e: Parameters<TurnStepHook>[1], next: Parameters<TurnStepHook>[2]): ReturnType<TurnStepHook> {
   const result = yield* next(e)
   const agentId = e.agentId
@@ -86,6 +93,15 @@ export async function* onTurnStep($: EngineInterface, e: Parameters<TurnStepHook
 
 type TurnCompleteHook = HookOf<'turn.complete'>
 
+/**
+ * `turn.complete`: a subagent's row finishes (done, or failed with the reason) unless the engine holds its loop on
+ * work it owns; the main loop's row rests. The list is read again a moment later, and the copy is saved now, as
+ * the process may end next.
+ * @param $ - the engine
+ * @param e - the event
+ * @param next - the rest of the chain
+ * @returns the rest of the chain's result
+ */
 export async function onTurnComplete($: EngineInterface, e: Parameters<TurnCompleteHook>[1], next: Parameters<TurnCompleteHook>[2]): Promise<Awaited<ReturnType<TurnCompleteHook>>> {
   await safely($, 'turn complete', async () => {
     const agentId = e.agentId

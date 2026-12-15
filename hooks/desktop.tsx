@@ -11,7 +11,14 @@ import { drawingsOf } from './panectx.ts'
 import type { PaneCtx, SvgTag } from './panectx.ts'
 import { stripAlt, stripIcon, stripPages, stripSvg } from './strip.ts'
 
-// The desktop pane: the header, then the collapsed strip or the full layout.
+/**
+ * The desktop pane: the header, then the collapsed strip or the full layout, in two columns when wide.
+ *
+ * @param c - the pane's context
+ * @param Svg - the desktop's image element
+ * @param bodyColumns - the pane's width in columns
+ * @returns the pane's element tree
+ */
 export function drawDesktop(c: PaneCtx, Svg: SvgTag, bodyColumns: number) {
   const { kit: { Box } } = c
   const d = deskFrame(c, Svg, bodyColumns)

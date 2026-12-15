@@ -15,6 +15,17 @@ const now = atom({ plugin: 'the-crew', key: 'now' } as const, 0)
 
 type SpawnArgs = Parameters<HookOf<'agent.spawn'>>
 
+/**
+ * `agent.spawn`: a fresh spawn adds its running row (or names a row already adopted for it); a resume renews its
+ * row before the run starts, as the run may end before the spawn answers, and a refused resume leaves it as it
+ * was.
+ * @param $ - the engine
+ * @param e - the event
+ * @param next - the rest of the chain
+ * @param options - the plugin's options (`autoOpen`)
+ * @returns the spawn's own result
+ * @throws what the spawn threw, after a resumed row is put back
+ */
 export async function onSpawn($: EngineInterface, e: SpawnArgs[1], next: SpawnArgs[2], options: PluginOptions): Promise<Awaited<ReturnType<HookOf<'agent.spawn'>>>> {
   // A resume renews its row before the run starts, as the run may end before the
   // spawn answers; a refused resume leaves it as it was.

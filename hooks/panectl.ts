@@ -7,8 +7,10 @@ import { tr } from './format.ts'
 const panel = atom({ plugin: 'the-crew', key: 'panel' } as const, PANEL_INITIAL)
 const now = atom({ plugin: 'the-crew', key: 'now' } as const, 0)
 
-// Pressing a run's name puts its transcript in the app's main view, as picking it from the tasks list does.
-// Where the app will not show one, the press does nothing.
+/**
+ * Puts a run's transcript in the app's main view, as picking it from the tasks list does. Where the app will not
+ * show one, or `agentId` is '', nothing happens; never throws.
+ */
 export async function openThread($: EngineInterface, agentId: string): Promise<void> {
   if (!agentId) return
   try {
@@ -18,7 +20,12 @@ export async function openThread($: EngineInterface, agentId: string): Promise<v
   }
 }
 
-// Opens the agents pane, or closes it when it is up; true when it ends up open.
+/**
+ * Opens the agents pane, or closes it when it is up. Opening writes the panel's time first, so it draws current.
+ *
+ * @returns true when it ends up open
+ * @throws when the engine refuses to list, open or close panes
+ */
 export async function togglePane($: EngineInterface): Promise<boolean> {
   const isOpen = (await $.ui.panes()).some(p => p.id === PANE)
   if (isOpen) {
@@ -31,10 +38,16 @@ export async function togglePane($: EngineInterface): Promise<boolean> {
   return true
 }
 
+/**
+ * Opens the agents pane once for the reason `key` (a flow's title, `any-agent`, `session-start`). The keys already
+ * used are kept in the panel's state, so a closed pane is not reopened by a different reason taking turns with an
+ * earlier one.
+ *
+ * @throws when the panel's state cannot be written
+ */
 export async function autoOpen($: EngineInterface, key: string): Promise<void> {
-  // Each reason opens the pane once: the keys already used are kept, so a closed pane is not reopened by
-  // a different reason taking turns with an earlier one. The key is taken in the same update that checks it,
-  // so two callers at once do not both open; a refused open gives it back, and a later call tries again.
+  // The key is taken in the same update that checks it, so two callers at once do not both open; a refused open
+  // gives it back, and a later call tries again.
   let isTaken = false
   await update($, panel, prev => {
     const used = prev.autoOpened ?? []

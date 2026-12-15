@@ -28,13 +28,22 @@ async function bandClock($: EngineInterface): Promise<number> {
   }
 }
 
-// session.start lets the drawing go: a new session draws its band anew.
+/** What session.start clears: the band's kept drawing, so a new session draws it anew. */
 export const resetBand = (): void => {
   band = undefined
 }
 
 type AbovePromptHook = MatchedHook<'ui.render', { component: 'AbovePrompt' }>
 
+/**
+ * `ui.render` of AbovePrompt: the flow's band above the prompt, with the crew count (which toggles the pane) and a
+ * dismiss button, over the other mods' bands. A drawn row on the desktop, text in the terminal; nothing of its own
+ * without a flow or while a survey shows.
+ * @param $ - the engine
+ * @param e - the event
+ * @param next - the rest of the chain
+ * @returns the band's element tree, or the rest of the chain's when it draws none
+ */
 export async function onAbovePrompt($: EngineInterface, e: Parameters<AbovePromptHook>[1], next: Parameters<AbovePromptHook>[2]): Promise<Awaited<ReturnType<AbovePromptHook>>> {
   const stored = await read($, flow)
   if (stored === null || e.props.hasSurvey) return next(e)

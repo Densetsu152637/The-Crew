@@ -14,8 +14,12 @@ const now = atom({ plugin: 'the-crew', key: 'now' } as const, 0)
 // The main session's own usage, drawn as the panel's pinned first row.
 const root = atom({ plugin: 'the-crew', key: 'root' } as const, null)
 
-// A finished subagent reused at `at`: its row is running again under its new task, first under Running, unless
-// the caller just adopted it (`isAdopted`). Whatever the event it was heard in, the same four steps.
+/**
+ * A finished subagent reused at `at` (ms): it is heard, its row is running again under its new task, first under
+ * Running (unless the caller just adopted it, `isAdopted`), and the panel's time and ticker follow.
+ *
+ * @throws when the panel's state cannot be written
+ */
 export async function markReused($: EngineInterface, agentId: string, at: number, task?: Task, isAdopted = false): Promise<void> {
   noteRunning(agentId)
   heard(agentId, at)
@@ -24,11 +28,17 @@ export async function markReused($: EngineInterface, agentId: string, at: number
   await syncTicker($)
 }
 
-// A subagent at work with no row (dropped by an older version, folded out of a large stored copy, or
-// spawned before the panel loaded) gets one again, running, so its reuse shows. Its description and type
-// come from the engine's agent list. A loop the list does not name (the engine's own forks for compaction or
-// memory, which carry ids no list names) is no subagent and gets none; a host with no list names none, and
-// the row is then named from its task. True when a row was added.
+/**
+ * A subagent at work with no row (dropped by an older version, folded out of a large stored copy, or spawned
+ * before the panel loaded) gets one again, running, so its reuse shows. Its description and type come from the
+ * engine's agent list. A loop the list does not name (the engine's own forks for compaction or memory, which carry
+ * ids no list names) is no subagent and gets none; a host with no list names none, and the row is then named from
+ * its task.
+ *
+ * @param prompt - the agent's task, for a row the list cannot name
+ * @returns true when a row was added
+ * @throws when the panel's state cannot be read or written
+ */
 export async function adoptAgent($: EngineInterface, agentId: string, at: number, prompt?: string): Promise<boolean> {
   // An agent known to have a row needs no read: each model request of a subagent asks.
   if (isRowed(agentId)) return false
@@ -47,11 +57,17 @@ export async function adoptAgent($: EngineInterface, agentId: string, at: number
   return true
 }
 
-// A subagent's tool call: while it is in flight (its permission prompt, a long command) the agent is at work,
-// whatever the engine's list says. A call from a finished agent means it is at work again: its row is running,
-// first under Running. Only those read the state; every other call is let go without a read.
 type ToolCallHook = HookOf<'tool.call'>
 
+/**
+ * `tool.call`, any tool: while a subagent's call is in flight (its permission prompt, a long command) the agent is
+ * at work, whatever the engine's list says. A call from a finished agent means it is at work again: its row is
+ * running, first under Running. Only those read the state; every other call is let go without a read.
+ * @param $ - the engine
+ * @param e - the event
+ * @param next - the rest of the chain
+ * @returns the call's own result; the panel's bookkeeping never fails it
+ */
 export async function onToolCall($: EngineInterface, e: Parameters<ToolCallHook>[1], next: Parameters<ToolCallHook>[2]): Promise<Awaited<ReturnType<ToolCallHook>>> {
   const agentId = e.agentId
   if (!agentId) return next(e)
@@ -71,10 +87,17 @@ export async function onToolCall($: EngineInterface, e: Parameters<ToolCallHook>
   }
 }
 
-// A message to a finished subagent resumes it with a new task: its row is renewed
-// before the send, as a resumed run may end before the call answers.
 type SendMessageHook = MatchedHook<'tool.call', { tool: 'SendMessage' }>
 
+/**
+ * `tool.call` of SendMessage: a message to a finished subagent resumes it with a new task, so its row is renewed
+ * before the send, as a resumed run may end before the call answers. A refused or failed send puts the row back.
+ * @param $ - the engine
+ * @param e - the event
+ * @param next - the rest of the chain
+ * @returns the send's own result
+ * @throws what the send threw, after the row is put back
+ */
 export async function onSendMessage($: EngineInterface, e: Parameters<SendMessageHook>[1], next: Parameters<SendMessageHook>[2]): Promise<Awaited<ReturnType<SendMessageHook>>> {
   // The model's input: a text is taken as one, anything else (a structured message) is no task for the row.
   const input: Readonly<Record<string, unknown>> = { ...e }
@@ -116,10 +139,16 @@ export async function onSendMessage($: EngineInterface, e: Parameters<SendMessag
   }
 }
 
-// A turn starts: the main loop's row walks while it runs, and a subagent's finished
-// row, its agent reused, is running again.
 type TurnStartHook = HookOf<'turn.start'>
 
+/**
+ * `turn.start`: the main loop's row walks while it runs, and a subagent's finished row, its agent reused, is
+ * running again (a row is adopted for an agent that has none).
+ * @param $ - the engine
+ * @param e - the event
+ * @param next - the rest of the chain
+ * @returns the turn's own start
+ */
 export async function onTurnStart($: EngineInterface, e: Parameters<TurnStartHook>[1], next: Parameters<TurnStartHook>[2]): Promise<Awaited<ReturnType<TurnStartHook>>> {
   const started = await next(e)
   const agentId = e.agentId
@@ -139,11 +168,17 @@ export async function onTurnStart($: EngineInterface, e: Parameters<TurnStartHoo
   return started
 }
 
-// Each row a subagent's conversation keeps (its reply, a tool call's result, a message sent to it):
-// a row of a finished subagent means it was reused: its row is running again. Any other agent's rows
-// are let go without a state read.
 type AppendHook = HookOf<'session.append'>
 
+/**
+ * `session.append`: each row a subagent's conversation keeps (its reply, a tool call's result, a message sent to
+ * it). A new input (REUSE_DOORS) for a finished subagent, or one with no row, means it was reused: its row is
+ * running again. Any other row is let go without a state read.
+ * @param $ - the engine
+ * @param e - the event
+ * @param next - the rest of the chain
+ * @returns the append's own result
+ */
 export async function onAppend($: EngineInterface, e: Parameters<AppendHook>[1], next: Parameters<AppendHook>[2]): Promise<Awaited<ReturnType<AppendHook>>> {
   const stored = await next(e)
   const agentId = e.agentId

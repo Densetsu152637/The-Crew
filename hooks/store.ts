@@ -16,6 +16,12 @@ const inOrder = <T,>(f: () => Promise<T>): Promise<T> => {
   return run
 }
 
+/**
+ * Stores `snapshot` under the session's id, and the index with it, in order with the other writers.
+ *
+ * @param bytes - the copy's serialized size, for the index
+ * @throws the store's error when the write fails even after dropping MAX_EVICTIONS other sessions' copies
+ */
 export function writeSnapshot($: EngineInterface, snapshot: Snapshot, bytes: number): Promise<void> {
   return inOrder(() => writeSnapshotNow($, snapshot, bytes))
 }
@@ -39,10 +45,13 @@ async function writeSnapshotNow($: EngineInterface, snapshot: Snapshot, bytes: n
   }
 }
 
-// Copies left behind by an index that lost them (a write cut short, an older version): let go, so they
-// never count against the store's cap unseen.
-// Run in order with the writers, the index read inside: a save landing between the index and the keys would
-// otherwise have its fresh copy let go as unknown.
+/**
+ * Lets go of copies left behind by an index that lost them (a write cut short, an older version), so they never
+ * count against the store's cap unseen. Runs in order with the writers, the index read inside: a save landing
+ * between the index and the keys would otherwise have its fresh copy let go as unknown.
+ *
+ * @throws the store's error when it cannot be listed or read
+ */
 export function sweepStore($: EngineInterface): Promise<void> {
   return inOrder(async () => {
     const known = new Set(readIndex(await $.store.get(INDEX_KEY)).map(e => snapshotKey(e.id)))
@@ -50,7 +59,11 @@ export function sweepStore($: EngineInterface): Promise<void> {
   })
 }
 
-// A session opened again goes first in the index, so one in use is the last to be dropped, however old.
+/**
+ * Moves the session first in the index: one opened again, in use, is the last to be dropped, however old.
+ *
+ * @throws the store's error when the index cannot be read or written
+ */
 export function promoteSession($: EngineInterface): Promise<void> {
   return inOrder(async () => {
     const index = promote(await $.store.get(INDEX_KEY), currentSessionId())
@@ -94,7 +107,12 @@ async function discardArchived($: EngineInterface): Promise<void> {
   }
 }
 
-// The archive scan starts over: one scan now, then one every ARCHIVE_SCAN_MS (the previous timer cancelled).
+/**
+ * The archive scan starts over: one scan now, then one every ARCHIVE_SCAN_MS, the previous timer cancelled.
+ * Copies of sessions the desktop app archived are let go at each; the open session's never.
+ *
+ * @throws when the engine's clock refuses the timer (the scan already started is let run)
+ */
 export function startArchiveScan($: EngineInterface): void {
   archiveTimer?.cancel()
   resetArchiveScan()

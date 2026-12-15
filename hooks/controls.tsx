@@ -1,11 +1,13 @@
 import type { PaneCtx } from './panectx.ts'
 
 // --- the controls both surfaces share.
+
+/** The button that collapses or expands the pane (and turns the strip back to its first page). */
 export const toggleCompact = ({ act, kit: { Button }, s, st }: PaneCtx) => (
   <Button key="compact" label={st.p.isCompact ? s.expand : s.collapse} plain onPress={() => act.patch(prev => ({ ...prev, isCompact: !prev.isCompact, stripPage: 0 }))} />
 )
 
-// The usage chart's controls: its window and paging, its metric, its scope, a row each.
+/** The usage chart's controls: its window and paging, its metric, its scope, a row each; null without a chart. */
 export const usageControls = ({ act, kit: { Box, Button }, s, st, v }: PaneCtx) =>
   v.showChart && v.finished.length > 0 ? (
     <Box key="usage-controls" flexDirection="row" flexWrap="wrap" columnGap={4}>
@@ -48,8 +50,10 @@ export const usageControls = ({ act, kit: { Box, Button }, s, st, v }: PaneCtx) 
     </Box>
   ) : null
 
-// Under the chart in All sessions: that no other session of this project was found, so the scope visibly
-// answers; or how many runs folded out of stored copies have no span to chart.
+/**
+ * The note under the chart in All sessions: that no other session of this project was found, so the scope visibly
+ * answers; or how many runs folded out of stored copies have no span to chart. Null when there is nothing to say.
+ */
 export const usageNote = ({ kit: { Text }, s, st }: PaneCtx) => {
   const { isAllSessions, others } = st
   const text = !isAllSessions ? '' : others.sessions === 0 ? s.noOtherSessions : others.folded > 0 ? `${others.folded} ${s.notCharted}` : ''
@@ -60,8 +64,12 @@ export const usageNote = ({ kit: { Text }, s, st }: PaneCtx) => {
   ) : null
 }
 
-// Under a strip (or its list) that pages: back and on a page, and which runs this one holds, as "41–80 of 312".
-// The page shown is the one asked for, clamped to the pages there are now.
+/**
+ * The pager under a strip (or its list) that pages: back and on a page, and which runs this one holds, as
+ * "41–80 of 312". The page shown is the one asked for, clamped to the pages there are now.
+ *
+ * @returns the pager, or null with one page
+ */
 export const pager = ({ act, kit: { Box, Text, Button }, s }: PaneCtx, key: string, page: number, pages: number, from: number, shown: number, total: number) =>
   pages > 1 ? (
     <Box key={key} flexDirection="row" gap={2}>

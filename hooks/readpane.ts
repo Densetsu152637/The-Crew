@@ -17,7 +17,16 @@ const now = atom({ plugin: 'the-crew', key: 'now' } as const, 0)
 // The main session's own usage, drawn as the panel's pinned first row.
 const root = atom({ plugin: 'the-crew', key: 'root' } as const, null)
 
-// Reads what a redraw shows: the panel's atoms, the clocks and the other sessions the chart's scope asks for.
+/**
+ * Reads what a redraw shows: the panel's atoms, the clocks and the other sessions the chart's scope asks for.
+ *
+ * @param $ - the engine
+ * @param options - the plugin's options (`showChart`)
+ * @param target - the surface drawing, and whether it draws the desktop's images
+ * @returns the pane's state for this redraw
+ * @remarks Side effect: the first draw on a surface notes it and retimes the ticker, before the panel's time is
+ * read, as the desktop ticks once a minute.
+ */
 export async function readPane($: EngineInterface, options: PluginOptions, target: { surface: string; isDesktop: boolean }): Promise<PaneState> {
   const { isDesktop } = target
   const list = await read($, agents)

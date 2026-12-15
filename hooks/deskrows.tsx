@@ -8,8 +8,15 @@ import { costumeOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, jsonChars, mode
 import { memo } from './memo.ts'
 import type { Drawings, PaneCtx } from './panectx.ts'
 
-// The rows the desktop draws: a running agent's card, a finished one's short line, a one-line row past the
-// budget, and what each costs the tree.
+/**
+ * The rows the desktop draws: a running agent's card, a finished one's short line, a one-line row past the budget,
+ * and what each costs the tree.
+ *
+ * @param c - the pane's context
+ * @param d - the frame (its column width and image element)
+ * @param dr - the redraw's memoed drawings
+ * @returns the row builders and `rowCost`, a row's size in the serialized tree
+ */
 export function deskRows(c: PaneCtx, d: Frame, dr: Drawings) {
   const { act, kit: { Box, Text, Button }, st, v } = c
   const { Svg, W } = d
@@ -80,4 +87,5 @@ export function deskRows(c: PaneCtx, d: Frame, dr: Drawings) {
   const plannedDrawing = (pl: Planned) => memo.get(`p${JSON.stringify([W, pl])}`, () => plannedSvg(W, pl))
   return { drawn, rowCost, agentRow, liteRow, plannedDrawing }
 }
+/** The desktop's row builders (see `deskRows`). */
 export type Rows = ReturnType<typeof deskRows>

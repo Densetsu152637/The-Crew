@@ -30,15 +30,21 @@ async function isBusy($: EngineInterface): Promise<boolean> {
 let hostTimer: Timer | undefined
 let recheckTimer: Timer | undefined
 
-// A surface that drew the panel; true the first time this session.
+/**
+ * Notes a surface that drew the panel: the ticker's pace follows the surfaces seen.
+ *
+ * @returns true the first time this session the surface draws
+ */
 export const addSurface = (surface: string): boolean => {
   if (paneSurfaces.has(surface)) return false
   paneSurfaces.add(surface)
   return true
 }
 
-// What session.start clears: the clocks and the surfaces seen. A reload starts from nothing: no timer of the old
-// module is touched (a new module starts with none).
+/**
+ * What session.start clears: the ticker, the list's timers and the surfaces seen. The reconcile and sync passes
+ * under way are left to finish.
+ */
 export const resetLiveness = (): void => {
   ticker?.timer.cancel()
   ticker = undefined
@@ -49,10 +55,16 @@ export const resetLiveness = (): void => {
   paneSurfaces.clear()
 }
 
-// `list` is the rows as a caller just wrote them, which spares a read. One call decides at a time: a call made
-// meanwhile runs once more after it, reading the rows as they are then, so two never set a ticker the other cancels.
 let isSyncing = false
 let isSyncDue = false
+/**
+ * Starts, retimes or stops the ticker and the list's timer to match what runs. One call decides at a time: a call
+ * made meanwhile runs once more after it, reading the rows as they are then, so two never set a ticker the other
+ * cancels.
+ *
+ * @param list - the rows as a caller just wrote them, which spares a read
+ * @throws when the panel's state cannot be read or the clock refuses a timer
+ */
 export async function syncTicker($: EngineInterface, list?: readonly AgentRun[]): Promise<void> {
   if (isSyncing) {
     isSyncDue = true
@@ -86,7 +98,7 @@ async function syncTickerNow($: EngineInterface, list?: readonly AgentRun[]): Pr
   ticker = ms ? { ms, timer: $.clock.every(ms, () => tick($)) } : undefined
 }
 
-// The engine's list, or nothing from a host without one.
+/** The engine's agent list, or undefined from a host without one; never throws. */
 export async function hostAgents($: EngineInterface): Promise<AgentInfo[] | undefined> {
   try {
     const listed = await $.agent.list()
@@ -96,11 +108,16 @@ export async function hostAgents($: EngineInterface): Promise<AgentInfo[] | unde
   }
 }
 
-// The rows settled against the engine's list (see `settle`), and a row for each agent the list has at work
-// that has none (a teammate never: its status may be stale). Nothing is written when nothing changed. A read
-// asked for while one is under way is not dropped: one more pass runs after it, with the list as it is then.
 let isReconciling = false
 let isReconcileDue = false
+/**
+ * Settles the rows against the engine's list (see `settle`), and adds a row for each agent the list has at work
+ * that has none (a teammate never: its status may be stale). Nothing is written when nothing changed. A read
+ * asked for while one is under way is not dropped: one more pass runs after it, with the list as it is then.
+ *
+ * @remarks Never throws: a refused read or write leaves the rows as they were. Side effects: the finished set,
+ * the panel's time and the ticker follow the settled rows.
+ */
 export async function reconcileHost($: EngineInterface): Promise<void> {
   if (isReconciling) {
     isReconcileDue = true
@@ -147,11 +164,15 @@ async function reconcilePass($: EngineInterface): Promise<void> {
   await syncTicker($)
 }
 
-// A subagent's turn ended: the list is read again a moment later, as it may not have caught up yet (a loop
-// the engine holds on its background work shows `waiting` only after the turn's end). A burst of ends reads it
-// once, after the last of them: one timer, put off while ends keep coming.
 const RECHECK_MS = HOST_GRACE_MS + 500
 let recheckDue = 0
+/**
+ * A subagent's turn ended at `at` (ms): the list is read again a moment later, as it may not have caught up yet
+ * (a loop the engine holds on its background work shows `waiting` only after the turn's end). A burst of ends
+ * reads it once, after the last of them: one timer, put off while ends keep coming.
+ *
+ * @throws when the engine's clock refuses the timer
+ */
 export function recheck($: EngineInterface, at: number): void {
   recheckDue = at + RECHECK_MS
   if (recheckTimer) return
@@ -173,13 +194,15 @@ export function recheck($: EngineInterface, at: number): void {
   wait(RECHECK_MS)
 }
 
-// Ticks the running clocks (agents', and the main session's mid-turn).
-// The panel's time, written by an event only while no ticker writes it: each write redraws the pane, and a
-// redraw drops the buttons of the drawing before it, so a press landing just after one is lost.
+/**
+ * Writes the panel's time `at` (ms), only while no ticker writes it: each write redraws the pane, and a redraw
+ * drops the buttons of the drawing before it, so a press landing just after one is lost.
+ */
 export async function touchNow($: EngineInterface, at: number): Promise<void> {
   if (!ticker) await update($, now, () => at)
 }
 
+// Ticks the running clocks (agents', and the main session's mid-turn).
 async function tick($: EngineInterface): Promise<void> {
   try {
     const at = await $.clock.now()

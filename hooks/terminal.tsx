@@ -4,6 +4,7 @@ import { toggleCompact, usageControls, usageNote } from './controls.tsx'
 import { colorOf } from './crabs.ts'
 import { STATUS_GLYPH, costRows, ctxBar, headerRows, highlightLines } from './draw.ts'
 import { ACCENT } from './flow.ts'
+import type { Planned } from './flow.ts'
 import { averageRate, byStart, ctxOf, elapsed, fmtCost, fmtRate, fmtTime, fmtTokens, progressOf, rateOf, roleLabel, roleOf, roleWord, runModel, runTitle, sessionRate } from './format.ts'
 import type { PaneCtx } from './panectx.ts'
 import { axisLabel, fmtMetric, legendFigure, usageGutter, usageMarks, usageOfCached, usageScale, usageText } from './usage.ts'
@@ -91,29 +92,17 @@ function terminalChart(c: PaneCtx, cols: number) {
   ]
 }
 
-// The terminal pane: a title and controls, the header's figures, the breakdown by role, then the agents
-// (or, collapsed, one glyph each).
-export function drawTerminal(c: PaneCtx, bodyColumns: number) {
+// The title row: the session's title, and the collapse and cost-breakdown toggles.
+function terminalTitle(c: PaneCtx) {
   const { act, kit: { Box, Text, Button }, s, st, v } = c
-  const { list, p, main, at } = st
-  const { running, finished, planned, everyone, t, crew, title, rest, overview, showChart, showStrip } = v
-  const cols = Math.max(24, bodyColumns || 40)
-  const barW = Math.max(6, Math.min(20, cols - 34))
-  const row = (a: AgentRun) => terminalRow(c, a, barW)
   const toggleCost = (
     <Button
       key="cost"
-      label={`${p.isCostOpen ? '▾' : '▸'} ${s.costByRole}`}
+      label={`${st.p.isCostOpen ? '▾' : '▸'} ${s.costByRole}`}
       plain
       onPress={() => act.patch(prev => ({ ...prev, isCostOpen: !prev.isCostOpen }))}
     />
   )
-  // The breakdown: aligned columns with a bar of each role's share.
-  const costLines = costRows(v.breakdown, t.cost).map((line, i) => (
-    <Text key={`cost-${i}`} dimColor wrap="truncate-end">
-      {`  ${line}`}
-    </Text>
-  ))
   const controls = (
     <Box key="controls" flexDirection="row" gap={2}>
       {toggleCompact(c)}
@@ -121,87 +110,137 @@ export function drawTerminal(c: PaneCtx, bodyColumns: number) {
     </Box>
   )
   return (
-    <Box flexDirection="column">
-      <Box flexDirection="row" justifyContent="space-between">
-        <Text bold wrap="truncate-end">
-          {title}
-        </Text>
-        {controls}
-      </Box>
-      {headerRows(t, sessionRate(everyone, at), averageRate(t), false, crew).map((r, i) => (
-        <Text key={`hr-${i}`} wrap="truncate-end">
-          {r.map((tl, j) => (
-            <Text key={`hc-${j}`}>
-              {j ? <Text dimColor> · </Text> : null}
-              <Text dimColor>{tl.k} </Text>
-              <Text bold>{tl.v}</Text>
-            </Text>
-          ))}
+    <Box flexDirection="row" justifyContent="space-between">
+      <Text bold wrap="truncate-end">
+        {v.title}
+      </Text>
+      {controls}
+    </Box>
+  )
+}
+
+// The header's figures, a text line per row of tiles.
+function terminalFigures({ kit: { Text }, st, v }: PaneCtx) {
+  const { t, everyone, crew } = v
+  return headerRows(t, sessionRate(everyone, st.at), averageRate(t), false, crew).map((r, i) => (
+    <Text key={`hr-${i}`} wrap="truncate-end">
+      {r.map((tl, j) => (
+        <Text key={`hc-${j}`}>
+          {j ? <Text dimColor> · </Text> : null}
+          <Text dimColor>{tl.k} </Text>
+          <Text bold>{tl.v}</Text>
         </Text>
       ))}
-      {costLines}
-      {p.isCompact ? (
-        <Text wrap="truncate-end">
-          {[...(main ? [main] : []), ...byStart(list)].map(a => (
-            <Text key={a.id} color={colorOf(roleOf(a))}>
+    </Text>
+  ))
+}
+
+// The breakdown: aligned columns with a bar of each role's share.
+const terminalCost = ({ kit: { Text }, v }: PaneCtx) =>
+  costRows(v.breakdown, v.t.cost).map((line, i) => (
+    <Text key={`cost-${i}`} dimColor wrap="truncate-end">
+      {`  ${line}`}
+    </Text>
+  ))
+
+// Collapsed: one glyph per agent, the main session first, then a dim one per planned task.
+function terminalCompact({ kit: { Text }, st, v }: PaneCtx) {
+  const { list, main } = st
+  return (
+    <Text wrap="truncate-end">
+      {[...(main ? [main] : []), ...byStart(list)].map(a => (
+        <Text key={a.id} color={colorOf(roleOf(a))}>
+          {STATUS_GLYPH[a.status]}{' '}
+        </Text>
+      ))}
+      {v.planned.map(pl => (
+        <Text key={`plan-${pl.n}`} dimColor>
+          ◷{' '}
+        </Text>
+      ))}
+    </Text>
+  )
+}
+
+// A planned task as two lines: its number, title and role's mark, then its role and what it waits for.
+function terminalPlanned({ kit: { Box, Text }, s }: PaneCtx, pl: Planned) {
+  const role = pl.role || 'other'
+  return (
+    <Box key={`plan-${pl.n}`} flexDirection="column" marginBottom={1}>
+      <Text dimColor wrap="truncate-end">
+        <Text color={colorOf(role)}>▢</Text> {pl.n}. {pl.title} ◷
+      </Text>
+      <Text dimColor wrap="truncate-end">
+        {'  '}
+        {roleWord(role)}
+        {pl.after.length ? ` · ${s.after} ${pl.after.join(', ')}` : ''}
+      </Text>
+    </Box>
+  )
+}
+
+// Expanded: the main session's row, the running agents, the finished ones under the usage chart, the rest as
+// glyphs, then the planned tasks.
+function terminalBody(c: PaneCtx, cols: number, barW: number) {
+  const { kit: { Box, Text }, s, st, v } = c
+  const { main } = st
+  const { running, finished, planned, rest, overview, showChart, showStrip } = v
+  const row = (a: AgentRun) => terminalRow(c, a, barW)
+  return (
+    <Box flexDirection="column" marginTop={1}>
+      {main && row(main)}
+      {v.isEmpty && <Text dimColor>{s.empty}</Text>}
+      {running.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, 60))}</Text>}
+      {running.length > 0 && <Text dimColor>{s.running} · {running.length}</Text>}
+      {running.map(row)}
+      {finished.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, 60))}</Text>}
+      {finished.length > 0 && <Text dimColor>{s.finished}</Text>}
+      {usageControls(c)}
+      {showChart && finished.length > 0 && terminalChart(c, cols)}
+      {overview?.rows.map(row)}
+      {overview?.highlights.map(hl => [
+        ...highlightLines(hl).map((line, i) => (
+          <Text key={`hl-${hl.a.id}-${i}`} wrap="truncate-end">
+            <Text dimColor>{line}</Text>
+            <Text bold>{runTitle(hl.a)}</Text>
+          </Text>
+        )),
+        row(hl.a),
+      ])}
+      {rest.length > 0 && !showStrip && <Text dimColor>{`+${rest.length} ${s.hidden}`}</Text>}
+      {rest.length > 0 && showStrip && (
+        <Text wrap="wrap">
+          {rest.map(a => (
+            <Text key={`r-${a.id}`} color={a.status === 'failed' ? 'red' : colorOf(roleOf(a))}>
               {STATUS_GLYPH[a.status]}{' '}
             </Text>
           ))}
-          {planned.map(pl => (
-            <Text key={`plan-${pl.n}`} dimColor>
-              ◷{' '}
-            </Text>
-          ))}
         </Text>
-      ) : (
-        <Box flexDirection="column" marginTop={1}>
-          {main && row(main)}
-          {v.isEmpty && <Text dimColor>{s.empty}</Text>}
-          {running.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, 60))}</Text>}
-          {running.length > 0 && <Text dimColor>{s.running} · {running.length}</Text>}
-          {running.map(row)}
-          {finished.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, 60))}</Text>}
-          {finished.length > 0 && <Text dimColor>{s.finished}</Text>}
-          {usageControls(c)}
-          {showChart && finished.length > 0 && terminalChart(c, cols)}
-          {overview?.rows.map(row)}
-          {overview?.highlights.map(hl => [
-            ...highlightLines(hl).map((line, i) => (
-              <Text key={`hl-${hl.a.id}-${i}`} wrap="truncate-end">
-                <Text dimColor>{line}</Text>
-                <Text bold>{runTitle(hl.a)}</Text>
-              </Text>
-            )),
-            row(hl.a),
-          ])}
-          {rest.length > 0 && !showStrip && <Text dimColor>{`+${rest.length} ${s.hidden}`}</Text>}
-          {rest.length > 0 && showStrip && (
-            <Text wrap="wrap">
-              {rest.map(a => (
-                <Text key={`r-${a.id}`} color={a.status === 'failed' ? 'red' : colorOf(roleOf(a))}>
-                  {STATUS_GLYPH[a.status]}{' '}
-                </Text>
-              ))}
-            </Text>
-          )}
-          {planned.length > 0 && <Text dimColor>{s.planned} · {planned.length}</Text>}
-          {planned.map(pl => {
-            const role = pl.role || 'other'
-            return (
-              <Box key={`plan-${pl.n}`} flexDirection="column" marginBottom={1}>
-                <Text dimColor wrap="truncate-end">
-                  <Text color={colorOf(role)}>▢</Text> {pl.n}. {pl.title} ◷
-                </Text>
-                <Text dimColor wrap="truncate-end">
-                  {'  '}
-                  {roleWord(role)}
-                  {pl.after.length ? ` · ${s.after} ${pl.after.join(', ')}` : ''}
-                </Text>
-              </Box>
-            )
-          })}
-        </Box>
       )}
+      {planned.length > 0 && <Text dimColor>{s.planned} · {planned.length}</Text>}
+      {planned.map(pl => terminalPlanned(c, pl))}
+    </Box>
+  )
+}
+
+/**
+ * The terminal pane, the same content as the desktop's in text rows: a title and controls, the header's figures,
+ * the breakdown by role, then the agents (or, collapsed, one glyph each).
+ *
+ * @param c - the pane's context
+ * @param bodyColumns - the pane's width in columns; 40 when the surface reports none
+ * @returns the pane's element tree
+ */
+export function drawTerminal(c: PaneCtx, bodyColumns: number) {
+  const { kit: { Box } } = c
+  const cols = Math.max(24, bodyColumns || 40)
+  const barW = Math.max(6, Math.min(20, cols - 34))
+  return (
+    <Box flexDirection="column">
+      {terminalTitle(c)}
+      {terminalFigures(c)}
+      {terminalCost(c)}
+      {c.st.p.isCompact ? terminalCompact(c) : terminalBody(c, cols, barW)}
     </Box>
   )
 }

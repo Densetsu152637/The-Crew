@@ -20,14 +20,20 @@ const root = atom({ plugin: 'the-crew', key: 'root' } as const, null)
 // goes to the plugin's store under the session's id, written a moment after the panel's state changes.
 // Conversations are not copied: the engine reads them from the transcript.
 const SAVE_MS = 2000
+/** The state keys whose change schedules a save. */
 export const SAVED_KEYS = new Set(['flow', 'agents', 'root', 'panel'])
 let saveTimer: Timer | undefined
 
-// One save runs at a time: a save asked for meanwhile (the timer, a turn's end) runs once more after it, from the
-// state as it is then, so an older state never queues its write last. The promise is the one in flight, so a
-// caller that must have its copy written (a turn's end, a session's) waits for that rerun too.
 let saving: Promise<void> | undefined
 let isSaveDue = false
+/**
+ * Saves the session's copy now. One save runs at a time: a save asked for meanwhile (the timer, a turn's end)
+ * runs once more after it, from the state as it is then, so an older state never queues its write last.
+ *
+ * @returns the save in flight, so a caller that must have its copy written (a turn's end, a session's) waits for
+ * that rerun too; it never rejects (a refused write leaves the previous copy)
+ * @remarks Side effects: the pending timer is let go; the session id follows the engine's (after a `/clear`).
+ */
 export function saveSnapshot($: EngineInterface): Promise<void> {
   saveTimer = undefined
   if (saving) {
@@ -88,21 +94,32 @@ async function saveSnapshotOnce($: EngineInterface): Promise<void> {
 // What the last write stored (its session id and text, `savedAt` left out); '' when unknown.
 let lastSaved = ''
 
+/** What the last write stored is unknown again, so the next save writes even an unchanged copy. */
 export const forgetLastSaved = (): void => {
   lastSaved = ''
 }
 
+/** The pending timed save, if any, is cancelled. */
 export const cancelSave = (): void => {
   saveTimer?.cancel()
   saveTimer = undefined
 }
 
+/**
+ * Saves the session's copy SAVE_MS from now, unless a save is already timed or the session has no id.
+ *
+ * @throws when the engine's clock refuses the timer
+ */
 export function scheduleSave($: EngineInterface): void {
   if (currentSessionId() && !saveTimer) saveTimer = $.clock.after(SAVE_MS, () => saveSnapshot($))
 }
 
-// The stored copy of this session, if any, loaded only into an empty panel (a hot reload keeps the live
-// state, which is newer than the copy).
+/**
+ * Loads the stored copy of this session, if any, only into an empty panel (a hot reload keeps the live state,
+ * which is newer than the copy).
+ *
+ * @throws when the panel's state cannot be read or written; an unreadable copy is no copy
+ */
 export async function loadSnapshot($: EngineInterface): Promise<void> {
   if (!currentSessionId()) return
   let snapshot: Snapshot | undefined

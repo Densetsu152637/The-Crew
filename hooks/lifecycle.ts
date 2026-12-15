@@ -23,9 +23,15 @@ const now = atom({ plugin: 'the-crew', key: 'now' } as const, 0)
 // The main session's own usage, drawn as the panel's pinned first row.
 const root = atom({ plugin: 'the-crew', key: 'root' } as const, null)
 
-// A session ending (an exit, a `/clear`, a resume of another) writes its copy now, under its own id.
 type SessionEndHook = HookOf<'session.end'>
 
+/**
+ * `session.end` (an exit, a `/clear`, a resume of another): the session's copy is written now, under its own id.
+ * @param $ - the engine
+ * @param e - the event
+ * @param next - the rest of the chain
+ * @returns the rest of the chain's result
+ */
 export async function onSessionEnd($: EngineInterface, e: Parameters<SessionEndHook>[1], next: Parameters<SessionEndHook>[2]): Promise<Awaited<ReturnType<SessionEndHook>>> {
   cancelSave()
   if (currentSessionId() && e.sessionId === currentSessionId()) await saveSnapshot($)
@@ -34,6 +40,17 @@ export async function onSessionEnd($: EngineInterface, e: Parameters<SessionEndH
 
 type StartArgs = Parameters<HookOf<'session.start'>>
 
+/**
+ * `session.start`: everything kept for the previous session is let go, the session's id and folder are read, the
+ * stored copy is loaded into an empty panel, the store is swept, the tools and `/crew` are registered, the main
+ * row is dated, and the engine's list and the ticker are read. Each step is guarded alone, so one that fails does
+ * not leave the ticker, the tools or the command unset.
+ * @param $ - the engine
+ * @param e - the event
+ * @param next - the rest of the chain
+ * @param options - the plugin's options (`startCollapsed`, `openAtStart`)
+ * @returns the session start's own result
+ */
 export async function onSessionStart($: EngineInterface, e: StartArgs[1], next: StartArgs[2], options: PluginOptions): Promise<Awaited<ReturnType<HookOf<'session.start'>>>> {
   const started = await next(e)
   // Scroll samples a development build kept; nothing reads them.
@@ -110,6 +127,14 @@ export async function onSessionStart($: EngineInterface, e: StartArgs[1], next: 
 
 type CommandHook = MatchedHook<'command.run', { command: typeof COMMAND }>
 
+/**
+ * `/crew`: shows or hides the panel; `/crew open` opens it, or brings it forward, without toggling.
+ *
+ * @param $ - the engine
+ * @param e - the command, with its arguments
+ * @returns the command's reply text
+ * @throws when the engine refuses to open or close the pane
+ */
 export async function onCommand($: EngineInterface, e: Parameters<CommandHook>[1]): Promise<Awaited<ReturnType<CommandHook>>> {
   // `/crew open` opens the panel, or brings it forward from behind another tab, without toggling it.
   if ((e.args ?? '').trim() === 'open') {
@@ -122,19 +147,32 @@ export async function onCommand($: EngineInterface, e: Parameters<CommandHook>[1
   return { text: isOpen ? tr().opened : tr().closed }
 }
 
-// Every change to the panel's state is copied to the store a moment later.
 type StateSetHook = MatchedHook<'state.set', { plugin: 'the-crew' }>
 
+/**
+ * `state.set` of the plugin's own state: a change to a saved key (SAVED_KEYS) is copied to the store a moment
+ * later.
+ * @param $ - the engine
+ * @param e - the event
+ * @param next - the rest of the chain
+ * @returns the write's own result
+ */
 export async function onStateSet($: EngineInterface, e: Parameters<StateSetHook>[1], next: Parameters<StateSetHook>[2]): Promise<Awaited<ReturnType<StateSetHook>>> {
   const set = await next(e)
   if (SAVED_KEYS.has(e.key)) await safely($, 'save timer', async () => scheduleSave($))
   return set
 }
 
-// The engine's own measure of the main session after each main-thread turn
-// (SessionMeasureInput): its live window's fill and size replace the step's estimate.
 type MeasureHook = HookOf<'session.measure'>
 
+/**
+ * `session.measure`, the engine's own measure of the main session after each main-thread turn
+ * (SessionMeasureInput): its live window's fill and size replace the step's estimate.
+ * @param $ - the engine
+ * @param e - the event
+ * @param next - the rest of the chain
+ * @returns the measure's own result
+ */
 export async function onMeasure($: EngineInterface, e: Parameters<MeasureHook>[1], next: Parameters<MeasureHook>[2]): Promise<Awaited<ReturnType<MeasureHook>>> {
   const measured = await next(e)
   await safely($, 'measure', async () => {

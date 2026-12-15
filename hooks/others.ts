@@ -37,7 +37,7 @@ async function readOtherSessions($: EngineInterface): Promise<OtherSessions & { 
   return out
 }
 
-// The other sessions are read again at their next drawing; a read under way is not kept.
+/** The other sessions are read again at their next drawing; a read under way when this is called is not kept. */
 export const dropOthers = (): void => {
   otherSessions = null
   otherGeneration++
@@ -45,7 +45,14 @@ export const dropOthers = (): void => {
 
 const NO_OTHERS: OtherSessions = { runs: [], sessions: 0, folded: 0 }
 
-// This project's other stored sessions, for All sessions: read once and kept until the scope is chosen again.
+/**
+ * This project's other stored sessions, for All sessions: read once and kept until the scope is chosen again.
+ *
+ * @param $ - the engine, for the store
+ * @param isAllSessions - whether the chart's scope is All sessions; otherwise nothing is read
+ * @returns their runs and counts; empty for this session's scope. Never throws: an unreadable store answers what
+ * was read, and the next drawing reads again.
+ */
 export async function readOthers($: EngineInterface, isAllSessions: boolean): Promise<OtherSessions> {
   if (!isAllSessions) return NO_OTHERS
   if (otherSessions) return otherSessions
