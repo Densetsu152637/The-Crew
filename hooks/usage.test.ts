@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { DAY_MS, axisValues, chartTop, fmtMetric, legendFigure, usageGutter, usageMarks, usageScale, usageSvg, usageText } from './usage.ts'
+import { DAY_MS, axisValues, createChartCache, chartTop, fmtMetric, legendFigure, usageGutter, usageMarks, usageScale, usageSvg, usageText } from './usage.ts'
 import type { UsageChart, UsageMetric } from './usage.ts'
 
 const chart = (counts: number[], metric: UsageMetric, max = Math.max(0, ...counts), start = 0, end = DAY_MS): UsageChart => ({
@@ -82,4 +82,15 @@ test('usage: cost and tokens draw one running-total line per type, agents stacke
   const bars = usageSvg(240, twoTypes('agents'), true)
   expect(bars).toMatch(/<path fill="#111"/)
   expect(bars).not.toMatch(/stroke="#111"/)
+})
+
+test('usage: the chart cache hands back a remembered chart and drops the oldest one past its limit', () => {
+  const cached = createChartCache(2)
+  const first = cached([], 1_000_000, 'day', 0)
+  const second = cached([], 2_000_000, 'day', 0)
+  expect(cached([], 1_000_000, 'day', 0)).toBe(first)
+  cached([], 3_000_000, 'day', 0)
+  // The first went in earliest: it is dropped, the second kept.
+  expect(cached([], 2_000_000, 'day', 0)).toBe(second)
+  expect(cached([], 1_000_000, 'day', 0)).not.toBe(first)
 })

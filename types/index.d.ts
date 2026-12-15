@@ -1,5 +1,12 @@
-// The usage chart's window and what it shows; hooks/usage.ts takes them from here.
+/**
+ * The usage chart's window: the last day (15-minute columns), the last week (2-hour columns), or the whole
+ * session from its first subagent to now. A day or week is paged back from now.
+ */
 export type UsageWindow = 'day' | 'week' | 'total'
+/**
+ * What a usage column stacks: the agents at work in it, or their estimated cost or tokens (input + output), each
+ * run's amount spread evenly over its active time.
+ */
 export type UsageMetric = 'agents' | 'cost' | 'tokens'
 
 export type Phase = 'plan' | 'design' | 'delegate' | 'review' | 'close'

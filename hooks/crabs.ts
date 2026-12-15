@@ -1,14 +1,18 @@
 // The crab drawings: pixel grids, costumes and their CSS motion. Pure and
 // dependency-free, so register.tsx draws with it and tools/render-costumes.mjs
 // renders the README gallery from the same source.
+//
+// Exempt from the function-size rule (a large data table, maintainability.md "Exempt kinds"): COSTUMES is a table
+// of one short drawing per costume, keyed by role. Each entry stands alone and reads straight down; the table has no
+// logic of its own to split, and cutting it up would scatter the costumes the gallery renders side by side.
 
-// The crab's drawing grid is 30 units wide, props included.
+/** The crab's drawing grid is 30 units wide, props included. */
 export const CRAB_BOX = 30
 
-// The plain crab's colour, for `other` and any role without its own.
+/** The plain crab's colour, for `other` and any role without its own. */
 export const OTHER_COLOR = '#888780'
 
-// Each workflow profile's accent; `root` is the main session's crown.
+/** Each workflow profile's accent; `root` is the main session's crown. */
 export const PROFILE_COLOR: Record<string, string> = {
   root: '#D4A017',
   manager: '#7C5CD6',
@@ -31,22 +35,36 @@ export const PROFILE_COLOR: Record<string, string> = {
   statusline: '#B0B34A',
 }
 
-// A tier's or a profile's accent; grey for anything else.
+/** A tier's or a profile's accent; grey for anything else. */
 export const colorOf = (role: string): string => (Object.hasOwn(PROFILE_COLOR, role) ? (PROFILE_COLOR[role] ?? OTHER_COLOR) : OTHER_COLOR)
 
-// Pixel Clawd from DockCrab (Clawdy): a 24×18 crab on a 30×28 grid, one costume per profile.
-// The body keeps the brand clay; the profile's color lives in the costume's accent.
+/**
+ * Pixel Clawd from DockCrab (Clawdy): a 24×18 crab on a 30×28 grid, one costume per profile.
+ * The body keeps the brand clay; the profile's color lives in the costume's accent.
+ */
 export const CLAY = '#D97757'
+/** The near-black of a crab's eyes and of the dark parts of its props. */
 export const INK = '#1F1E1D'
 
-// `cls` puts a pixel in a named group: `bd` (the default) is the body and its
-// costume, `la`/`lb` the leg pairs, anything else a prop with its own motion.
+/**
+ * `cls` puts a pixel in a named group: `bd` (the default) is the body and its
+ * costume, `la`/`lb` the leg pairs, anything else a prop with its own motion.
+ */
 export type Fill = (x: number, y: number, w: number, h: number, c: string, cls?: string) => void
 
+/**
+ * Paints a grid of characters as pixels.
+ * @param f The fill to paint with.
+ * @param x The grid's left edge.
+ * @param y The grid's top edge.
+ * @param rows The grid, a row per string.
+ * @param map The colour of each character; a character without one is left blank.
+ * @param cls The motion group the pixels belong to.
+ */
 export const stamp = (f: Fill, x: number, y: number, rows: string[], map: Record<string, string>, cls?: string): void =>
   rows.forEach((row, dy) => [...row].forEach((ch, dx) => map[ch] && f(x + dx, y + dy, 1, 1, map[ch] ?? '', cls)))
 
-// `armCls` lets a raised claw travel with the prop it holds.
+/** `armCls` lets a raised claw travel with the prop it holds. */
 export const crabBody = (f: Fill, armFront = 0, armCls?: string): void => {
   f(7, 10, 16, 12, CLAY)
   f(3, 14, 4, 4, CLAY)
@@ -59,9 +77,11 @@ export const crabBody = (f: Fill, armFront = 0, armCls?: string): void => {
   f(21, 22, 2, 4, CLAY, 'lb')
 }
 
-// Pure CSS, run by the compositor: no redraws. Periods divide one second, so the
-// once-a-second redraw of a running row restarts them in phase. Every crab walks;
-// each costume adds its prop's own motion on top.
+/**
+ * Pure CSS, run by the compositor: no redraws. Periods divide one second, so the
+ * once-a-second redraw of a running row restarts them in phase. Every crab walks;
+ * each costume adds its prop's own motion on top.
+ */
 export const CRAB_CSS = `<style>
 .run .la{animation:st .5s steps(1) infinite}.run .lb{animation:st .5s steps(1) infinite -.25s}
 .run .bd{animation:bob .5s steps(1) infinite -.125s}
@@ -107,6 +127,10 @@ export const CRAB_CSS = `<style>
 // CRAB_CSS less the props' rules of other costumes, and less the keyframes no kept rule animates: what a
 // drawing of `costumes` needs. Every costume's keyframes in every running row came to some 1k characters each.
 const KEYFRAMES = /@keyframes ([\w-]+)\{(?:[^{}]|\{[^{}]*\})*\}/g
+/**
+ * The motion CSS for the costumes a drawing uses, and no other's.
+ * @param costumes The costumes drawn.
+ */
 export const crabCss = (costumes: readonly string[]): string => {
   const lines = CRAB_CSS.replace(KEYFRAMES, '')
     .split('\n')
@@ -117,6 +141,7 @@ export const crabCss = (costumes: readonly string[]): string => {
   return [...lines.slice(0, -1), ...frames, ...lines.slice(-1)].join('\n')
 }
 
+/** Each role's costume: a drawing of the props and clothes over the crab's body, by role. */
 export const COSTUMES: Record<string, (f: Fill, t: string) => void> = {
   // Root: the main session, crowned. On the spikes' tips a blue gem (left), a ruby (centre) and a green gem
   // (right); set in the band, white jewels at the sides and a purple one at the centre. The sparkle twinkles.
@@ -264,12 +289,15 @@ export const COSTUMES: Record<string, (f: Fill, t: string) => void> = {
   other: f => crabBody(f),
 }
 
+/** The scale a panel crab is drawn at. */
 export const CRAB_SCALE = 1.1
 
-// Body and props nest inside `bd` so a prop rides the bob and adds its own motion;
-// legs stay outside it and step on their own.
-// A group's pixels are paths, one per run of a colour in paint order, so a crab is a
-// few KB rather than a rect per pixel: the pane's whole drawing has a size bound.
+/**
+ * Body and props nest inside `bd` so a prop rides the bob and adds its own motion;
+ * legs stay outside it and step on their own.
+ * A group's pixels are paths, one per run of a colour in paint order, so a crab is a
+ * few KB rather than a rect per pixel: the pane's whole drawing has a size bound.
+ */
 export const crab = (x: number, y: number, costume: string, dim = false, isWalking = false, scale = CRAB_SCALE): string => {
   // A run's boxes, kept apart until drawn: a box that continues the last one on its row (same top and
   // height, starting where it ends) widens it, so a crown of single pixels is a few strokes, not one per pixel.

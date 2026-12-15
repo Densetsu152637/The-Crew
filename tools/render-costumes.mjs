@@ -3,11 +3,11 @@
 //
 //   node tools/render-costumes.mjs          write the SVGs
 //   node tools/render-costumes.mjs --check  exit 1 when a file is missing, stale or extra
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { COSTUMES, CRAB_BOX, CRAB_CSS, crab } from '../hooks/crabs.ts'
+import { checkSvgs, writeSvgs } from './lib/svg-sync.mjs'
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'media', 'costumes')
 const SCALE = 4
@@ -27,33 +27,21 @@ ${crab(PAD_X * SCALE, PAD_TOP * SCALE, key, false, true, SCALE)}
 `
 
 const wanted = new Map(Object.keys(COSTUMES).map(key => [`${key}.svg`, render(key)]))
-const present = (() => {
-  try {
-    return readdirSync(OUT).filter(name => name.endsWith('.svg'))
-  } catch {
-    return []
-  }
-})()
 
-if (process.argv.includes('--check')) {
-  const problems = [
-    ...[...wanted].filter(([name, svg]) => {
-      try {
-        return readFileSync(join(OUT, name), 'utf8').replace(/\r\n/g, '\n') !== svg
-      } catch {
-        return true
-      }
-    }).map(([name]) => `missing or stale: media/costumes/${name}`),
-    ...present.filter(name => !wanted.has(name)).map(name => `no such costume: media/costumes/${name}`),
-  ]
-  for (const p of problems) console.error(p)
-  if (problems.length) {
-    console.error('Run `node tools/render-costumes.mjs` and commit the result.')
-    process.exit(1)
+/** Checks or writes the gallery; returns the exit status. */
+const main = () => {
+  if (process.argv.includes('--check')) {
+    return checkSvgs({
+      wanted,
+      dir: OUT,
+      show: path => `media/costumes/${basename(path)}`,
+      orphan: 'no such costume',
+      rerun: 'node tools/render-costumes.mjs',
+      okMessage: `ok: ${wanted.size} costume SVGs match hooks/crabs.ts`,
+    })
   }
-  console.log(`ok: ${wanted.size} costume SVGs match hooks/crabs.ts`)
-} else {
-  mkdirSync(OUT, { recursive: true })
-  for (const [name, svg] of wanted) writeFileSync(join(OUT, name), svg)
+  writeSvgs(wanted, OUT)
   console.log(`wrote ${wanted.size} SVGs to media/costumes/`)
+  return 0
 }
+process.exitCode = main()
