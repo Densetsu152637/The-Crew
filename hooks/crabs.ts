@@ -1,6 +1,10 @@
 // The crab drawings: pixel grids, costumes and their CSS motion. Pure and
 // dependency-free, so register.tsx draws with it and tools/render-costumes.mjs
 // renders the README gallery from the same source.
+//
+// Exempt from the function-size rule (a large data table, maintainability.md "Exempt kinds"): COSTUMES is a table
+// of one short drawing per costume, keyed by role. Each entry stands alone and reads straight down; the table has no
+// logic of its own to split, and cutting it up would scatter the costumes the gallery renders side by side.
 
 // The crab's drawing grid is 30 units wide, props included.
 export const CRAB_BOX = 30

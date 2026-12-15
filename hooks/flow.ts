@@ -2,7 +2,7 @@
 // Pure: imports nothing that runs the engine, so tools/ can import it under Node's type stripping.
 
 import type { AgentRun, Flow, Phase, PlannedTask } from '../types'
-import { COSTUMES, CRAB_BOX, crab, crabCss, colorOf } from './crabs.ts'
+import { COSTUMES, crab, crabCss, colorOf } from './crabs.ts'
 import { FONT, PROFILES, clip, fitText, norm, textWidth, roleWord, tr, xml } from './format.ts'
 import { rowCrab, startText, statusMark, svg } from './draw.ts'
 

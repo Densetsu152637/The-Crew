@@ -47,9 +47,6 @@ export const BASE_Y = USAGE_H + 2
 /** The plot's headroom for the tallest figure, in pixels. */
 export const HEADROOM = 4
 
-/** Where a window sits and how it is cut. */
-type Window = { start: number; end: number; cols: number }
-
 /** `c` limited to the columns 0 to cols - 1. */
 export const clampCol = (c: number, cols: number): number => Math.min(cols - 1, Math.max(0, c))
 
