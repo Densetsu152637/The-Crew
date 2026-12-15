@@ -9,8 +9,10 @@ export type UsageWindow = 'day' | 'week' | 'total'
  */
 export type UsageMetric = 'agents' | 'cost' | 'tokens'
 
+/** The stage an orchestrated flow is in, as the progress tool reports it; drawn as the band's phase marker. */
 export type Phase = 'plan' | 'design' | 'delegate' | 'review' | 'close'
 
+/** A task the progress tool says is planned but not yet started: its title, the role meant to run it ('' when none), and the indexes of the tasks it waits on. */
 export type PlannedTask = {
   title: string
   /** The profile the task will be delegated as, drawn in its costume; '' when none was given. */
@@ -18,6 +20,7 @@ export type PlannedTask = {
   after: number[]
 }
 
+/** The orchestrated flow the progress tool reports, saved in the `the-crew.flow` state: title, done and total counts, running count, phase, whether it finished, and its planned tasks. */
 export type Flow = {
   title: string
   total: number
@@ -31,6 +34,7 @@ export type Flow = {
 /** `idle` is the main session's row between turns. */
 export type AgentStatus = 'running' | 'done' | 'failed' | 'idle'
 
+/** One subagent run (or the main session's row, or a folded row standing for many runs) as the panel keeps it in `the-crew.agents`: identity, role, model, status and times, token and cost totals, steps, idle spans and failure reason. */
 export type AgentRun = {
   id: string
   agentId?: string
@@ -71,6 +75,7 @@ export type AgentRun = {
   foldedFailed?: number
 }
 
+/** The panel's own settings and view state, saved in `the-crew.panel`: which sections are open, the usage chart's window, metric, scope and paging, and the strip's paging. */
 export type Panel = {
   isCompact: boolean
   /** The reasons that already opened the pane this session ('session-start', 'any-agent', a flow's title): each opens it once. */
