@@ -13,15 +13,42 @@ export const FOLD_ID = 'crew:folded'
 /** Workflow profiles a dispatched agent can carry; `root` is the main session's row alone. */
 export const PROFILES: readonly string[] = [
   'explorer', 'implementer', 'validator', 'critic', 'documenter', 'tester', 'manager',
-  'researcher', 'debugger', 'analyst', 'architect', 'auditor', 'navigator', 'inspector',
+  'researcher', 'debugger', 'analyst', 'architect', 'auditor', 'navigator', 'inspector', 'innovator', 'model-scout',
 ]
 /**
- * Claude Code's built-in subagent types, drawn as the profile costume they overlap with,
- * or as a costume of their own (`generalist`, `guide`, `statusline`).
+ * Claude Code's built-in subagent types, and the agent types of plugins the panel knows, drawn as the profile
+ * costume they overlap with, or as a costume of their own (`generalist`, `guide`, `statusline`).
  */
 export const BUILTIN_ROLE: Readonly<Record<string, string>> = {
   Explore: 'explorer', explore: 'explorer', Plan: 'architect', plan: 'architect', 'web-fetch': 'researcher',
   'general-purpose': 'generalist', claude: 'generalist', 'claude-code-guide': 'guide', 'statusline-setup': 'statusline',
+  // plugin-dev
+  'agent-creator': 'implementer', 'plugin-validator': 'validator', 'skill-reviewer': 'critic',
+  // searchfit-seo
+  'competitor-analyzer': 'analyst', 'content-strategist': 'architect', 'seo-auditor': 'auditor',
+}
+/**
+ * For an agent type no table names (a profile added after this release, another plugin's agent), the costume a word
+ * in its name points to: a whole word of the type matching a pattern wears that costume (`code-reviewer` the critic's).
+ * Patterns are anchored to the word's start; those whose stem begins other words (`inventory`, `planetary`,
+ * `testimonial`) list their endings and match whole words only. The first pattern listed wins, so `security-tester`
+ * is the auditor's. Only words are matched, never the plugin prefix, so `doctrine:` or `searchfit-seo:` choose nothing.
+ */
+export const ROLE_STEMS: readonly (readonly [RegExp, string])[] = [
+  [/^review/, 'critic'], [/^critic/, 'critic'], [/^critique/, 'critic'], [/^valid/, 'validator'], [/^verif/, 'validator'],
+  [/^audit/, 'auditor'], [/^secur/, 'auditor'], [/^test(s|er|ers|ing)?$/, 'tester'], [/^document/, 'documenter'],
+  [/^docs$/, 'documenter'], [/^research/, 'researcher'], [/^debug/, 'debugger'], [/^analy/, 'analyst'], [/^explor/, 'explorer'],
+  [/^architect/, 'architect'], [/^plan(s|ner|ners|ning)?$/, 'architect'], [/^design/, 'architect'], [/^implement/, 'implementer'],
+  [/^build/, 'implementer'], [/^coder/, 'implementer'], [/^navigat/, 'navigator'], [/^browse/, 'navigator'], [/^inspect/, 'inspector'],
+  [/^invent(s|or|ors|ion|ions|ive|ing)?$/, 'innovator'], [/^innovat/, 'innovator'], [/^brainstorm/, 'innovator'],
+  [/^scout/, 'model-scout'], [/^benchmark/, 'model-scout'], [/^manag/, 'manager'], [/^orchestrat/, 'manager'],
+]
+/** An agent type without its plugin prefix or a trailing `:AGENT` marker: `searchfit-seo:seo-auditor:AGENT` is `seo-auditor`. */
+export const bareType = (type: string): string => type.trim().replace(/:agent$/i, '').replace(/^[^:]*:(?=.)/, '').trim()
+/** The costume the words of an unknown agent type point to, or `undefined`. */
+export const roleOfWords = (bare: string): string | undefined => {
+  const words = bare.toLowerCase().split(/[^a-z]+/).filter(Boolean)
+  return ROLE_STEMS.find(([pattern]) => words.some(w => pattern.test(w)))?.[1]
 }
 /** The brief's tag line, e.g. `Role: leaf; Profile: implementer`: the first match counts. */
 export const PROFILE_TAG = /\bProfile:\s*([a-z-]+)/i
@@ -32,15 +59,17 @@ export const runModel = (a: AgentRun): string => (a.effort ? `${modelName(a.mode
  * The role a dispatched agent is drawn as, first match wins: (a) its type names a
  * profile (`implementer`, or `plugin:implementer`); (b) its brief carries a tag line
  * such as `Role: leaf; Profile: implementer`, the first `Profile:` counting; (c) a
- * built-in type (`Explore`, `general-purpose`, ...); else `other`. A tag naming no known profile falls through to (c).
+ * built-in or known plugin type (`Explore`, `general-purpose`, `plugin-dev:skill-reviewer`, ...); (d) a word in its
+ * type that points to a costume (`doctrine:release-tester` the tester's); else `other`. A tag naming no known profile
+ * falls through to (c), and so does a profile with no costume yet: it is drawn, never dropped.
  */
 export const roleOfSpawn = (type: string, prompt: string): string => {
-  const bare = type.replace(/^[^:]*:/, '').trim().toLowerCase()
-  if (PROFILES.includes(bare)) return bare
+  const bare = bareType(type)
+  if (PROFILES.includes(bare.toLowerCase())) return bare.toLowerCase()
   const tag = PROFILE_TAG.exec(prompt)?.[1]?.toLowerCase() ?? ''
   if (PROFILES.includes(tag)) return tag
-  const builtin = Object.hasOwn(BUILTIN_ROLE, type.replace(/^[^:]*:/, '').trim()) ? BUILTIN_ROLE[type.replace(/^[^:]*:/, '').trim()] : undefined
-  return builtin ?? 'other'
+  const builtin = Object.hasOwn(BUILTIN_ROLE, bare) ? BUILTIN_ROLE[bare] : undefined
+  return builtin ?? roleOfWords(bare) ?? 'other'
 }
 
 /** A run's role: what the spawn detected, else (runs stored before roles were) the plain crab's. */
@@ -55,9 +84,10 @@ export const costumeOf = (a: AgentRun): string => {
 /** The word under a run's title: its role, or its type when it has none. */
 export const roleLabel = (a: AgentRun): string => {
   const role = roleOf(a)
-  const bare = a.type.replace(/^[^:]*:/, '').trim()
-  // A built-in type shows its own name, so it is not mistaken for the profile it borrows.
-  if (role === 'other' || (Object.hasOwn(BUILTIN_ROLE, bare) && BUILTIN_ROLE[bare] === role)) return a.type
+  const bare = bareType(a.type)
+  // A built-in type, or one drawn by a word in its name, shows its own name, so it is not mistaken for the profile it borrows.
+  const isBorrowed = (Object.hasOwn(BUILTIN_ROLE, bare) && BUILTIN_ROLE[bare] === role) || (bare.toLowerCase() !== role && roleOfWords(bare) === role)
+  if (role === 'other' || isBorrowed) return a.type
   return roleWord(role)
 }
 
