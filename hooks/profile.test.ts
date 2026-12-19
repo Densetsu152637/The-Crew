@@ -176,6 +176,21 @@ test('profile (d): an unknown type is drawn by a word in its name, else as the p
   expectRole(await rowOf($, 'Future tag'), 'generalist', 'general-purpose')
 })
 
+test('profile (d): decoy words are the plain crab; security-tester is the auditor, the first stem listed winning', async ($, on) => {
+  engine(on)
+  const decoys = ['doctrine:inventory-checker', 'x:planetary-survey', 'a:testimonial-writer']
+  for (const type of decoys) await spawn($, `Decoy ${type}`, type, 'Go.')
+  for (const type of decoys) {
+    const source = await rowOf($, `Decoy ${type}`)
+    expect(source).toContain('class="c-other run"')
+    expect(source).toContain(`>${type}</tspan>`)
+  }
+  await spawn($, 'Sec test', 'x:security-tester', 'Go.')
+  await spawn($, 'Inventor', 'x:inventor', 'Go.')
+  expectRole(await rowOf($, 'Sec test'), 'auditor', 'x:security-tester')
+  expectRole(await rowOf($, 'Inventor'), 'innovator', 'x:inventor')
+})
+
 test('every profile has its own costume', async ($, on) => {
   engine(on)
   const profiles = [

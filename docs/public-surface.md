@@ -56,7 +56,7 @@ A subagent is drawn as a role, chosen by the first rule that matches:
 1. Its agent type is a profile name, with or without a plugin prefix (`implementer`, `my-plugin:implementer`), case-insensitive.
 2. Its brief contains a tag line such as `Role: <leaf|manager>; Profile: <name>`. Only `Profile:` is read (`\bProfile:\s*([a-z-]+)`, case-insensitive, first match); the `Role:` part is convention for the brief and is not parsed. A name that is not a known profile falls through to the next rule.
 3. Its agent type is a Claude Code built-in or a known plugin agent (mapping below).
-4. A word of its agent type starts with a stem in `ROLE_STEMS` (`hooks/format-run.ts`), the first stem listed winning: `doctrine:release-tester` draws as `tester`. Labelled with its agent type. The plugin prefix and a trailing `:AGENT` are not read.
+4. A whole word of its agent type matches a pattern in `ROLE_STEMS` (`hooks/format-run.ts`), the first listed winning (`security-tester` is the auditor; `inventory`, `planetary` and `testimonial` match nothing): `doctrine:release-tester` draws as `tester`. Labelled with its agent type. The plugin prefix and a trailing `:AGENT` are not read.
 5. Otherwise the plain crab, `other`, labelled with its agent type (since 2.0.0 this includes `savvy-*` types).
 
 Known profiles, each with a costume of the same name: `explorer`, `implementer`, `validator`, `critic`, `documenter`, `tester`, `manager`, `researcher`, `debugger`, `analyst`, `architect`, `auditor`, `navigator`, `inspector`, `innovator`, `model-scout`. The main session's own row is drawn as `root`, which a brief cannot select.

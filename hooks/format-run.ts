@@ -29,23 +29,26 @@ export const BUILTIN_ROLE: Readonly<Record<string, string>> = {
 }
 /**
  * For an agent type no table names (a profile added after this release, another plugin's agent), the costume a word
- * in its name points to: a word of the type that starts with a stem wears that costume (`code-reviewer` the critic's).
- * Only words are matched, never the plugin prefix, so `doctrine:` or `searchfit-seo:` choose nothing.
+ * in its name points to: a whole word of the type matching a pattern wears that costume (`code-reviewer` the critic's).
+ * Patterns are anchored to the word's start; those whose stem begins other words (`inventory`, `planetary`,
+ * `testimonial`) list their endings and match whole words only. The first pattern listed wins, so `security-tester`
+ * is the auditor's. Only words are matched, never the plugin prefix, so `doctrine:` or `searchfit-seo:` choose nothing.
  */
-export const ROLE_STEMS: readonly (readonly [string, string])[] = [
-  ['review', 'critic'], ['critic', 'critic'], ['critique', 'critic'], ['valid', 'validator'], ['verif', 'validator'],
-  ['audit', 'auditor'], ['secur', 'auditor'], ['test', 'tester'], ['document', 'documenter'], ['docs', 'documenter'],
-  ['research', 'researcher'], ['debug', 'debugger'], ['analy', 'analyst'], ['explor', 'explorer'], ['architect', 'architect'],
-  ['plan', 'architect'], ['design', 'architect'], ['implement', 'implementer'], ['build', 'implementer'], ['coder', 'implementer'],
-  ['navigat', 'navigator'], ['browse', 'navigator'], ['inspect', 'inspector'], ['invent', 'innovator'], ['innovat', 'innovator'],
-  ['brainstorm', 'innovator'], ['scout', 'model-scout'], ['benchmark', 'model-scout'], ['manag', 'manager'], ['orchestrat', 'manager'],
+export const ROLE_STEMS: readonly (readonly [RegExp, string])[] = [
+  [/^review/, 'critic'], [/^critic/, 'critic'], [/^critique/, 'critic'], [/^valid/, 'validator'], [/^verif/, 'validator'],
+  [/^audit/, 'auditor'], [/^secur/, 'auditor'], [/^test(s|er|ers|ing)?$/, 'tester'], [/^document/, 'documenter'],
+  [/^docs$/, 'documenter'], [/^research/, 'researcher'], [/^debug/, 'debugger'], [/^analy/, 'analyst'], [/^explor/, 'explorer'],
+  [/^architect/, 'architect'], [/^plan(s|ner|ners|ning)?$/, 'architect'], [/^design/, 'architect'], [/^implement/, 'implementer'],
+  [/^build/, 'implementer'], [/^coder/, 'implementer'], [/^navigat/, 'navigator'], [/^browse/, 'navigator'], [/^inspect/, 'inspector'],
+  [/^invent(s|or|ors|ion|ions|ive|ing)?$/, 'innovator'], [/^innovat/, 'innovator'], [/^brainstorm/, 'innovator'],
+  [/^scout/, 'model-scout'], [/^benchmark/, 'model-scout'], [/^manag/, 'manager'], [/^orchestrat/, 'manager'],
 ]
 /** An agent type without its plugin prefix or a trailing `:AGENT` marker: `searchfit-seo:seo-auditor:AGENT` is `seo-auditor`. */
 export const bareType = (type: string): string => type.trim().replace(/:agent$/i, '').replace(/^[^:]*:(?=.)/, '').trim()
 /** The costume the words of an unknown agent type point to, or `undefined`. */
 export const roleOfWords = (bare: string): string | undefined => {
   const words = bare.toLowerCase().split(/[^a-z]+/).filter(Boolean)
-  return ROLE_STEMS.find(([stem]) => words.some(w => w.startsWith(stem)))?.[1]
+  return ROLE_STEMS.find(([pattern]) => words.some(w => pattern.test(w)))?.[1]
 }
 /** The brief's tag line, e.g. `Role: leaf; Profile: implementer`: the first match counts. */
 export const PROFILE_TAG = /\bProfile:\s*([a-z-]+)/i

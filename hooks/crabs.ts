@@ -278,9 +278,8 @@ export const COSTUMES: Record<string, (f: Fill, t: string) => void> = {
   'model-scout': (f, t) => {
     crabBody(f, -4)
     stamp(f, 7, 15, ['tttttttttttttttt', '.ttttttwwtttttt.', '...tttttttttt...', '.....tttttt.....', '.......tt.......'], { t, w: '#8B5A2B' })
-    stamp(f, 21, 1, ['..kkkkk..', '.kwwYwwk.', 'kwGwwwRwk', 'kwwwwwwwk', 'kwwwwwwwk', 'kkkkkkkkk'], { k: '#3A3A3C', w: '#F8F6F1', G: '#3BA55C', Y: '#F5C542', R: '#D64550' })
-    f(25, 7, 1, 3, '#6E7178')
-    f(25, 3, 1, 3, INK, 'needle')
+    stamp(f, 21, 3, ['..kkkkk..', '.kddYddk.', 'kdGdddRdk', 'kdddddddk', 'kdddddddk', 'kkkkkkkkk', '...kkk...'], { k: '#8E929A', d: '#2B2B2E', G: '#3BA55C', Y: '#F5C542', R: '#FF5F57' })
+    f(25, 5, 1, 3, '#FFFFFF', 'needle')
   },
   // Generalist: a plain beanie and a Swiss army knife; the main blade flicks.
   generalist: (f, t) => {
