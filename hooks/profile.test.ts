@@ -22,6 +22,8 @@ const PROP: Record<string, string> = {
   auditor: 'glint',
   navigator: 'cur',
   inspector: 'flash',
+  innovator: 'gear',
+  'model-scout': 'needle',
   generalist: 'blade',
   guide: 'flag',
   statusline: 'roller',
@@ -143,11 +145,42 @@ test('profile (b): the domain profiles, from the brief tag', async ($, on) => {
   expectRole(await rowOf($, 'Chase the crash'), 'debugger')
 })
 
+test('profile (a): the Doctrine 0.6 profiles by agent type, innovator and model-scout', async ($, on) => {
+  engine(on)
+  await spawn($, 'Invent a cache', 'doctrine:innovator', 'Think of new ways.')
+  await spawn($, 'Pick a model', 'doctrine:model-scout', 'Probe the GPU.')
+  expectRole(await rowOf($, 'Invent a cache'), 'innovator')
+  expectRole(await rowOf($, 'Pick a model'), 'model-scout')
+})
+
+test('profile (c): known plugin agent types borrow the costume they overlap with, labelled with their type', async ($, on) => {
+  engine(on)
+  const cases: [string, string][] = [
+    ['plugin-dev:agent-creator', 'implementer'], ['plugin-dev:plugin-validator', 'validator'], ['plugin-dev:skill-reviewer', 'critic'],
+    ['searchfit-seo:competitor-analyzer:AGENT', 'analyst'], ['searchfit-seo:content-strategist:AGENT', 'architect'],
+    ['searchfit-seo:seo-auditor:AGENT', 'auditor'],
+  ]
+  for (const [type] of cases) await spawn($, `Plugin ${type}`, type, 'Go.')
+  for (const [type, role] of cases) expectRole(await rowOf($, `Plugin ${type}`), role, type)
+})
+
+test('profile (d): an unknown type is drawn by a word in its name, else as the plain crab, and never breaks', async ($, on) => {
+  engine(on)
+  await spawn($, 'Future tester', 'doctrine:release-tester', 'Go.')
+  await spawn($, 'Future profile', 'doctrine:cartographer', 'Go.')
+  await spawn($, 'Future tag', 'general-purpose', 'Role: leaf; Profile: cartographer\nGo.')
+  expectRole(await rowOf($, 'Future tester'), 'tester', 'doctrine:release-tester')
+  const plain = await rowOf($, 'Future profile')
+  expect(plain).toContain('class="c-other run"')
+  expect(plain).toContain('>doctrine:cartographer</tspan>')
+  expectRole(await rowOf($, 'Future tag'), 'generalist', 'general-purpose')
+})
+
 test('every profile has its own costume', async ($, on) => {
   engine(on)
   const profiles = [
     'manager', 'explorer', 'implementer', 'validator', 'critic', 'documenter', 'tester',
-    'researcher', 'debugger', 'analyst', 'architect', 'auditor', 'navigator', 'inspector',
+    'researcher', 'debugger', 'analyst', 'architect', 'auditor', 'navigator', 'inspector', 'innovator', 'model-scout',
   ]
   // Each is checked as it starts: the newest running row, which is always drawn whole.
   for (const p of profiles) {

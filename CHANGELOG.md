@@ -6,6 +6,14 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-20
+
+### Added
+- **Innovator costume.** Doctrine 0.6's `innovator` profile wears a light bulb over its head that flickers on while it runs, and holds a gear that turns; its colour is violet (`#9D4EDD`).
+- **Model scout costume.** Doctrine 0.6's `model-scout` profile wears a scout's neckerchief and holds up a gauge whose needle revs as it benchmarks; its colour is mint (`#2DD4A3`).
+- **Known plugin agents.** `plugin-dev`'s `agent-creator`, `plugin-validator` and `skill-reviewer` draw as the implementer, validator and critic; `searchfit-seo`'s `competitor-analyzer`, `content-strategist` and `seo-auditor` (whose types end in `:AGENT`) as the analyst, architect and auditor. Each keeps its agent type as its label.
+- **A costume for agent types no table names.** A word in the type picks a costume (`doctrine:release-tester` draws as the tester, labelled with its type), so a profile added after this release gets a fitting crab; a type with no such word is still the plain crab.
+
 ## [2.1.14] - 2026-12-15
 
 ### Changed

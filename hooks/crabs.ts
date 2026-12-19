@@ -29,6 +29,8 @@ export const PROFILE_COLOR: Record<string, string> = {
   auditor: '#16806A',
   navigator: '#E0588F',
   inspector: '#8E2F45',
+  innovator: '#9D4EDD',
+  'model-scout': '#2DD4A3',
   // Claude Code's own agent types that have no workflow profile.
   generalist: '#F2B91F',
   guide: '#4DB6F0',
@@ -116,6 +118,12 @@ export const CRAB_CSS = `<style>
 @keyframes click{50%{transform:translate(1px,1px)}}
 .c-inspector.run .flash{animation:blink 1s steps(1) infinite}
 .c-inspector.run .note{animation:rise 1s steps(4) infinite}
+.c-innovator.run .lit{animation:flicker 1s steps(1) infinite}
+.c-innovator.run .ray{animation:blink .5s steps(1) infinite -.25s}
+.c-innovator.run .gear{transform-origin:50% 50%;animation:turn .5s steps(1) infinite}
+@keyframes flicker{30%{opacity:.25}40%{opacity:1}70%{opacity:.5}80%{opacity:1}}@keyframes turn{50%{transform:rotate(22.5deg)}}
+.c-model-scout.run .needle{transform-origin:50% 100%;animation:rev 1s steps(1) infinite}
+@keyframes rev{0%{transform:rotate(-60deg)}33%{transform:rotate(0)}66%{transform:rotate(55deg)}}
 .c-generalist.run .blade{transform-origin:50% 100%;animation:sweep .5s steps(1) infinite}
 .c-guide.run .flag{transform-origin:0 50%;animation:wave .5s steps(1) infinite}
 @keyframes wave{50%{transform:scaleX(.5)}}
@@ -257,6 +265,22 @@ export const COSTUMES: Record<string, (f: Fill, t: string) => void> = {
     stamp(f, 11, 16, ['kkkkkkkk', 'kkkggkkk', 'kkgllgkk', 'kkgllgkk', 'kkkggkkk'], { k: '#3A3A3C', g: t, l: 'rgba(169,214,245,.85)' })
     f(12, 15, 2, 1, '#FFF4C2', 'flash')
     stamp(f, 26, 3, ['..kk', '..k.', '..k.', 'kkk.', 'kk..'], { k: t }, 'note')
+  },
+  // Innovator: an idea's light bulb over its head that flickers on, and a gear in the raised claw that turns.
+  innovator: (f, t) => {
+    crabBody(f, -4)
+    stamp(f, 11, 0, ['..oooo..', '.oyyyyo.', 'oyyyyyyo', 'oyyyyyyo', '.oyyyyo.', '..oyyo..', '..ssss..', '..tttt..', '..ssss..'], { y: '#FFE27A', o: '#E0A800', s: '#A9ADB5', t })
+    stamp(f, 12, 1, ['.ww...', 'w.....', '.o..o.', '..oo..'], { w: '#FFFFFF', o: '#F08C2E' }, 'lit')
+    f(8, 3, 2, 1, '#FFD84D', 'ray'); f(20, 3, 2, 1, '#FFD84D', 'ray'); f(9, 0, 1, 1, '#FFD84D', 'ray'); f(20, 0, 1, 1, '#FFD84D', 'ray')
+    stamp(f, 21, 0, ['....t....', '.t.ttt.t.', '..ttttt..', '.ttkkktt.', 'tttkkkttt', '.ttkkktt.', '..ttttt..', '.t.ttt.t.', '....t....'], { t, k: '#3A3A3C' }, 'gear')
+  },
+  // Model scout: a scout's neckerchief with a woggle, and a gauge held up whose needle revs as it benchmarks.
+  'model-scout': (f, t) => {
+    crabBody(f, -4)
+    stamp(f, 7, 15, ['tttttttttttttttt', '.ttttttwwtttttt.', '...tttttttttt...', '.....tttttt.....', '.......tt.......'], { t, w: '#8B5A2B' })
+    stamp(f, 21, 1, ['..kkkkk..', '.kwwYwwk.', 'kwGwwwRwk', 'kwwwwwwwk', 'kwwwwwwwk', 'kkkkkkkkk'], { k: '#3A3A3C', w: '#F8F6F1', G: '#3BA55C', Y: '#F5C542', R: '#D64550' })
+    f(25, 7, 1, 3, '#6E7178')
+    f(25, 3, 1, 3, INK, 'needle')
   },
   // Generalist: a plain beanie and a Swiss army knife; the main blade flicks.
   generalist: (f, t) => {

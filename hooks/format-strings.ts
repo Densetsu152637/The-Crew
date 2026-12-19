@@ -101,6 +101,7 @@ export const STRINGS = {
       root: 'root', manager: 'manager', explorer: 'explorer', implementer: 'implementer', validator: 'validator',
       critic: 'critic', documenter: 'documenter', tester: 'tester', researcher: 'researcher', debugger: 'debugger',
       analyst: 'analyst', architect: 'architect', auditor: 'auditor', navigator: 'navigator', inspector: 'inspector',
+      innovator: 'innovator', 'model-scout': 'model-scout',
       generalist: 'generalist', guide: 'guide', statusline: 'statusline',
     },
     effort: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },

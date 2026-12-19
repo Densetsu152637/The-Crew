@@ -34,6 +34,12 @@
 @keyframes click{50%{transform:translate(1px,1px)}}
 .c-inspector.run .flash{animation:blink 1s steps(1) infinite}
 .c-inspector.run .note{animation:rise 1s steps(4) infinite}
+.c-innovator.run .lit{animation:flicker 1s steps(1) infinite}
+.c-innovator.run .ray{animation:blink .5s steps(1) infinite -.25s}
+.c-innovator.run .gear{transform-origin:50% 50%;animation:turn .5s steps(1) infinite}
+@keyframes flicker{30%{opacity:.25}40%{opacity:1}70%{opacity:.5}80%{opacity:1}}@keyframes turn{50%{transform:rotate(22.5deg)}}
+.c-model-scout.run .needle{transform-origin:50% 100%;animation:rev 1s steps(1) infinite}
+@keyframes rev{0%{transform:rotate(-60deg)}33%{transform:rotate(0)}66%{transform:rotate(55deg)}}
 .c-generalist.run .blade{transform-origin:50% 100%;animation:sweep .5s steps(1) infinite}
 .c-guide.run .flag{transform-origin:0 50%;animation:wave .5s steps(1) infinite}
 @keyframes wave{50%{transform:scaleX(.5)}}

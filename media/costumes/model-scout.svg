@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="136" height="136" viewBox="0 0 136 136" role="img" aria-label="model-scout crab">
+<title>model-scout crab</title>
+<style>
+.run .la{animation:st .5s steps(1) infinite}.run .lb{animation:st .5s steps(1) infinite -.25s}
+.run .bd{animation:bob .5s steps(1) infinite -.125s}
+.run g{transform-box:fill-box}
+@keyframes st{50%{transform:translateY(-1px)}}@keyframes bob{50%{transform:translateY(1px)}}
+@keyframes blink{50%{opacity:0}}
+.c-root.run .spark{animation:blink .5s steps(1) infinite}
+.c-manager.run .baton{transform-origin:50% 100%;animation:conduct .5s steps(1) infinite}
+@keyframes conduct{50%{transform:rotate(-30deg)}}
+.c-explorer.run .lan{transform-origin:50% 0;animation:swing 1s steps(1) infinite}
+@keyframes swing{0%{transform:rotate(10deg)}50%{transform:rotate(-10deg)}}
+.c-implementer.run .ham{transform-origin:50% 100%;animation:hammer .5s steps(1) infinite}
+@keyframes hammer{50%{transform:rotate(-40deg)}}
+.c-validator.run .ck{animation:blink .5s steps(1) infinite}
+.c-critic.run .mono{animation:blink 1s steps(1) infinite -.5s}
+.c-documenter.run .quill{transform-origin:0 100%;animation:write .5s steps(1) infinite}
+@keyframes write{50%{transform:rotate(15deg)}}
+.c-tester.run .bub{animation:rise .5s steps(2) infinite}
+@keyframes rise{100%{transform:translateY(-2px);opacity:0}}
+.c-researcher.run .pg{transform-origin:0 50%;animation:leaf 1s steps(1) infinite}
+@keyframes leaf{50%{transform:scaleX(-1)}}
+.c-debugger.run .net{transform-origin:50% 100%;animation:sweep .5s steps(1) infinite}
+.c-debugger.run .bug{animation:buzz .25s steps(1) infinite}
+@keyframes sweep{50%{transform:rotate(-25deg)}}@keyframes buzz{50%{transform:translate(1px,-1px)}}
+.c-analyst.run .bars{transform-origin:50% 100%;animation:grow 1s steps(1) infinite}
+@keyframes grow{0%,100%{transform:scaleY(.4)}50%{transform:scaleY(1)}}
+.c-architect.run .sq{transform-origin:0 100%;animation:measure 1s steps(1) infinite}
+@keyframes measure{50%{transform:rotate(-15deg)}}
+.c-auditor.run .glint{animation:blink .5s steps(1) infinite}
+.c-navigator.run .cur{animation:click .5s steps(1) infinite}
+.c-navigator.run .link{animation:blink .5s steps(1) infinite -.25s}
+@keyframes click{50%{transform:translate(1px,1px)}}
+.c-inspector.run .flash{animation:blink 1s steps(1) infinite}
+.c-inspector.run .note{animation:rise 1s steps(4) infinite}
+.c-innovator.run .lit{animation:flicker 1s steps(1) infinite}
+.c-innovator.run .ray{animation:blink .5s steps(1) infinite -.25s}
+.c-innovator.run .gear{transform-origin:50% 50%;animation:turn .5s steps(1) infinite}
+@keyframes flicker{30%{opacity:.25}40%{opacity:1}70%{opacity:.5}80%{opacity:1}}@keyframes turn{50%{transform:rotate(22.5deg)}}
+.c-model-scout.run .needle{transform-origin:50% 100%;animation:rev 1s steps(1) infinite}
+@keyframes rev{0%{transform:rotate(-60deg)}33%{transform:rotate(0)}66%{transform:rotate(55deg)}}
+.c-generalist.run .blade{transform-origin:50% 100%;animation:sweep .5s steps(1) infinite}
+.c-guide.run .flag{transform-origin:0 50%;animation:wave .5s steps(1) infinite}
+@keyframes wave{50%{transform:scaleX(.5)}}
+.c-statusline.run .roller{animation:roll 1s steps(2) infinite}
+@keyframes roll{50%{transform:translateX(-4px)}}
+@media (prefers-reduced-motion: reduce){.run,.run g{animation:none!important}}
+</style>
+<g transform="translate(8,16) scale(4)" opacity="1" shape-rendering="crispEdges"><g class="c-model-scout run"><g class="bd"><path fill="#D97757" d="M7 10h16v12h-16zM3 14h4v4h-4zM23 10h4v4h-4z"/><path fill="#1F1E1D" d="M9 12h2v2h-2zM19 12h2v2h-2z"/><path fill="#2DD4A3" d="M7 15h16v1h-16zM8 16h6v1h-6z"/><path fill="#8B5A2B" d="M14 16h2v1h-2z"/><path fill="#2DD4A3" d="M16 16h6v1h-6zM10 17h10v1h-10zM12 18h6v1h-6zM14 19h2v1h-2z"/><path fill="#3A3A3C" d="M23 1h5v1h-5zM22 2h1v1h-1z"/><path fill="#F8F6F1" d="M23 2h2v1h-2z"/><path fill="#F5C542" d="M25 2h1v1h-1z"/><path fill="#F8F6F1" d="M26 2h2v1h-2z"/><path fill="#3A3A3C" d="M28 2h1v1h-1zM21 3h1v1h-1z"/><path fill="#F8F6F1" d="M22 3h1v1h-1z"/><path fill="#3BA55C" d="M23 3h1v1h-1z"/><path fill="#F8F6F1" d="M24 3h3v1h-3z"/><path fill="#D64550" d="M27 3h1v1h-1z"/><path fill="#F8F6F1" d="M28 3h1v1h-1z"/><path fill="#3A3A3C" d="M29 3h1v1h-1zM21 4h1v1h-1z"/><path fill="#F8F6F1" d="M22 4h7v1h-7z"/><path fill="#3A3A3C" d="M29 4h1v1h-1zM21 5h1v1h-1z"/><path fill="#F8F6F1" d="M22 5h7v1h-7z"/><path fill="#3A3A3C" d="M29 5h1v1h-1zM21 6h9v1h-9z"/><path fill="#6E7178" d="M25 7h1v3h-1z"/><g class="needle"><path fill="#1F1E1D" d="M25 3h1v3h-1z"/></g></g><g class="la"><path fill="#D97757" d="M7 22h2v4h-2zM17 22h2v4h-2z"/></g><g class="lb"><path fill="#D97757" d="M11 22h2v4h-2zM21 22h2v4h-2z"/></g></g></g>
+</svg>
