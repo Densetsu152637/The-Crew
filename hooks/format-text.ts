@@ -104,3 +104,9 @@ export const fmtTime = (ms: number): string => {
   if (h >= 24) return `${Math.floor(h / 24)}d ${String(h % 24).padStart(2, '0')}:${String(m).padStart(2, '0')}`
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
+
+/** A time in ms as whole minutes, `12m`, or from an hour on `1h05m`; for the quiet flag. */
+export const fmtMinutes = (ms: number): string => {
+  const m = Math.floor(Math.max(0, ms) / 60_000)
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`
+}

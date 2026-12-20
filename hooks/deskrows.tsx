@@ -6,6 +6,7 @@ import { plannedSvg } from './flow.ts'
 import type { Planned } from './flow.ts'
 import { costumeOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, jsonChars, modelName, rateOf, roleLabel, runModel, runTitle, statusWord } from './format.ts'
 import { memo } from './memo.ts'
+import { nudgeChars, nudgeControls } from './nudge.tsx'
 import type { Drawings, PaneCtx, TitleShape } from './panectx.ts'
 
 /** Whether a row's title is a button that opens its transcript (laid over the drawing, which then draws none). */
@@ -82,12 +83,23 @@ export function deskRows(c: PaneCtx, d: Frame, dr: Drawings) {
   const rowCost = (a: AgentRun, { hasViewButton }: ViewShape): number =>
     a !== main && isCompactRow(a)
       ? jsonChars(compactDrawing(a, { isTitled: !hasViewButton })) + COMPACT_ALT_PER_CHAR * a.description.length + COMPACT_ROW_CHARS
-      : jsonChars(dr.crab(a)) + jsonChars(dr.agent(W, a, { isTitled: !hasViewButton })) + jsonChars(dr.mark(a)) + CARD_ALT_PER_CHAR * a.description.length + CARD_ROW_CHARS
+      : jsonChars(dr.crab(a)) + jsonChars(dr.agent(W, a, { isTitled: !hasViewButton })) + jsonChars(dr.mark(a)) + CARD_ALT_PER_CHAR * a.description.length + CARD_ROW_CHARS + (a === main ? 0 : nudgeChars(c, a, dr.quietMs(a)))
   // A subagent's row: pressing its title opens its transcript in the app's main view.
   // Neither an Svg nor a Box takes a press, so the title is a Button laid over the row.
   const agentRow = (a: AgentRun, state: string) => {
     const alt = `${runTitle(a)}: ${modelName(a.model)}${a.status === 'failed' && a.failReason ? `, ${a.failReason}` : ''}, ${state}`
-    return isCompactRow(a) ? compactRow(a, alt) : drawn(a, alt, { hasViewButton: Boolean(a.agentId) })
+    if (isCompactRow(a)) return compactRow(a, alt)
+    const card = drawn(a, alt, { hasViewButton: Boolean(a.agentId) })
+    // A quiet agent's card carries the nudge under it, when the setting is on.
+    const nudge = nudgeControls(c, a, dr.quietMs(a))
+    return nudge ? (
+      <Box key={`nrow-${a.id}`} flexDirection="column">
+        {card}
+        {nudge}
+      </Box>
+    ) : (
+      card
+    )
   }
   // One line per agent past the budget: its title (opening its transcript) and its state in words.
   const liteRow = (a: AgentRun) => (

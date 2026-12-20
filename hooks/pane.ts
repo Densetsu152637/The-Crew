@@ -1,6 +1,8 @@
 import type { PluginOptions } from 'claude-code'
 
 import type { AgentRun, ChildSession, Flow, Panel } from '../types'
+import { chainsOf } from './chains.ts'
+import type { Chain } from './chains.ts'
 import { TREE_CHARS, LITE_COST, LITE_KEPT, PANE_GUTTER, costByRole, crewStats, headerLines, headerRows, overviewOf } from './draw.ts'
 import { plannedOf } from './flow.ts'
 import { expandFold } from './fold.ts'
@@ -90,6 +92,10 @@ export type PaneView = {
   usageBack: number
   usageRuns: AgentRun[]
   hasEarlier: boolean
+  // Task chains (see chains.ts): their finished runs are drawn in their chain, not among the finished rows.
+  chains: Chain[]
+  // Whether a quiet agent's row carries the nudge button (the `nudgeButton` setting).
+  isNudgeOn: boolean
 }
 
 /**
@@ -108,6 +114,21 @@ export function childLine(c: ChildSession, words: { isRunning: string; isIdle: s
   return `${'  '.repeat(Math.max(0, c.depth - 1))}${c.title || c.id.slice(0, 8)} · ${state} · ${runs} · ≈${fmt(c.costUsd)}`
 }
 
+/** The pane lists at most this many spawned sessions, then one "+N more" line. */
+export const CHILD_LINES = 12
+
+/** The spawned sessions listed (the first CHILD_LINES), and how many more a "+N more" line counts. */
+export function childrenShown<C>(kids: readonly C[]): { shown: readonly C[]; more: number } {
+  return { shown: kids.slice(0, CHILD_LINES), more: Math.max(0, kids.length - CHILD_LINES) }
+}
+
+/** The text rows a chain list takes: a heading, then a line per chain and a line per run of each open chain. */
+export function chainLineCount(chains: readonly Chain[], open: readonly string[] | undefined): number {
+  if (chains.length === 0) return 0
+  const opened = new Set(open ?? [])
+  return 1 + chains.reduce((n, c) => n + 1 + (opened.has(c.key) ? c.runs.length : 0), 0)
+}
+
 /** The spawned sessions' heading: how many, their subagents and their estimated cost together. */
 export function childrenHeading(kids: readonly ChildSession[], words: { spawned: string; agentsCount: string }, fmt: (usd: number) => string): string {
   const agents = kids.reduce((n, c) => n + c.agents, 0)
@@ -124,7 +145,11 @@ export function deriveView(st: PaneState, options: PluginOptions): PaneView {
   const everyone = main ? [main, ...list] : list
   const t = totals(everyone, at)
   const crew = crewStats(list, at)
-  const found = finished.length > 0 ? overviewOf(finished, at) : null
+  const chains = chainsOf(list)
+  // A finished run in a chain is drawn there; the standouts and the strip are drawn from the rest.
+  const chained = new Set(chains.flatMap(c => c.runs))
+  const loose = chained.size ? finished.filter(a => !chained.has(a)) : finished
+  const found = loose.length > 0 ? overviewOf(loose, at) : null
   const overview = found && options.showHighlights === 'off' ? { ...found, highlights: [] } : found
   const standouts = overview ? [...overview.rows, ...overview.highlights.map(hl => hl.a)] : []
   const usageMode: UsageWindow = p.usage ?? (options.defaultWindow === 'week' || options.defaultWindow === 'total' ? options.defaultWindow : 'day')
@@ -148,12 +173,14 @@ export function deriveView(st: PaneState, options: PluginOptions): PaneView {
     showStrip: options.showStrip !== 'off',
     overview,
     standouts,
-    rest: restOf(finished.filter(a => !standouts.includes(a)), p.isStripList && options.showStrip !== 'off' ? archived : []),
+    rest: restOf(loose.filter(a => !standouts.includes(a)), p.isStripList && options.showStrip !== 'off' ? archived : []),
     usageMode,
     usageMetric: p.usageMetric ?? 'agents',
     usageBack,
     usageRuns,
     hasEarlier: usageMode !== 'total' && usageAt - (usageBack + 1) * USAGE_COLS[usageMode][0] > firstStart,
+    chains,
+    isNudgeOn: options.nudgeButton === 'on',
   }
 }
 
@@ -213,6 +240,8 @@ export type Budget<R extends object, P extends { title: string }> = {
   plannedChars: (task: P) => number
   // The page of running cards asked for, when they take more than one (0, the first, by default).
   runningPage?: number
+  // The task chains' text rows (see chainLineCount), placed after the running cards, before the finished section.
+  chainLines?: number
 }
 
 /**
@@ -236,6 +265,8 @@ export type Layout<R extends object, P> = {
   // What the finished strip's page may take, and how many one-line rows a listed page holds.
   pageRoom: number
   perList: number
+  // How many of the task chains' text rows fit, first first.
+  shownChainLines: number
 }
 
 /**
@@ -333,6 +364,11 @@ export function layoutDesktop<R extends object, P extends { title: string }>(b: 
   }
   // The running cards' own pager, drawn when they page.
   if (!isRunningFirst) l.room -= PAGER_COST
+  // The task chains next, a text row each, as many as leave the finished strip its floor.
+  const chainLines = b.chainLines ?? 0
+  const chainRoom = coarse(l.room) - Math.min(Math.max(0, l.room), b.floorWanted) - 2 * PAGER_COST
+  const shownChainLines = Math.max(0, Math.min(chainLines, Math.floor(chainRoom / LITE_COST)))
+  l.room -= shownChainLines * LITE_COST
   // The breakdown by role: first among the rest, where what is left holds it.
   const hasTable = b.tableChars > 0 && b.tableChars <= (isRunningFirst ? coarse(l.room) : coarse(l.room) / CHART_SHARE)
   if (hasTable) l.room -= b.tableChars
@@ -359,9 +395,10 @@ export function layoutDesktop<R extends object, P extends { title: string }>(b: 
     hasGraph,
     shownPlanned,
     // Running cards on other pages are a page away, not left out.
-    hidden: listed.length - (b.running.length - shownRunning.length) - l.full.size - l.lite.size + b.planned.length - shownPlanned.length + (b.isStripShown ? 0 : b.restCount),
+    hidden: listed.length - (b.running.length - shownRunning.length) - l.full.size - l.lite.size + b.planned.length - shownPlanned.length + (b.isStripShown ? 0 : b.restCount) + (chainLines > shownChainLines ? chainLines - Math.max(1, shownChainLines) : 0),
     pageRoom,
     perList: Math.max(1, Math.floor(pageRoom / LITE_COST)),
+    shownChainLines,
   }
 }
 

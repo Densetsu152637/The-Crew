@@ -3,7 +3,7 @@ import type { Register } from 'claude-code'
 import type { COMMAND as COMMAND_NAME, PANE as PANE_ID, STEP_TOOL as STEP_TOOL_NAME, TOOL as TOOL_NAME } from './atoms.ts'
 import { onCostMeasure, onRateMeasure, onSubagentComplete, onSubagentStep } from './alerts.ts'
 import { onAbovePrompt } from './band.tsx'
-import { onCommand, onMeasure, onSessionEnd, onSessionStart, onStateSet } from './lifecycle.ts'
+import { onCommand, onCompact, onMeasure, onSessionEnd, onSessionStart, onStateSet } from './lifecycle.ts'
 import { drawPane } from './panerender.ts'
 import { onProgress, onStep } from './report-tools.ts'
 import { onAppend, onSendMessage, onToolCall, onTurnStart } from './reuse.ts'
@@ -51,4 +51,6 @@ export const register: Register = (on, options) => {
     return yield* onSubagentStep($, e, next, options)
   })
   on('turn.complete', { agentId: SUBAGENT }, ($, e, next) => onSubagentComplete($, e, next, options))
+  // Crew insights (wt-b): a compaction of the main conversation marks the main row and restarts its runway.
+  on('session.compact', onCompact)
 }

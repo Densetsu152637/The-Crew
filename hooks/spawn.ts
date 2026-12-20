@@ -3,12 +3,14 @@ import type { EngineInterface, HookOf, PluginOptions } from 'claude-code'
 
 import type { AgentRun } from '../types'
 
+import { chainKey } from './chains.ts'
 import { capLive, confirmRevived, isArchived, reviveArchived } from './fold.ts'
 import { norm, roleOfSpawn, windowOf } from './format.ts'
 import { safely } from './guard.ts'
 import { syncTicker } from './liveness.ts'
 import { autoOpen } from './panectl.ts'
 import { adoptAgent, markReused } from './reuse.ts'
+import { noteStep } from './quiet.ts'
 import { blankRun } from './runs.ts'
 import { heard, noteFinished, noteRowed, noteRunning } from './track.ts'
 
@@ -92,6 +94,7 @@ async function spawnFresh($: EngineInterface, e: SpawnEvent, next: SpawnNext, op
     await update($, agents, list => {
       const id = started.agentId ?? e.tool_use_id
       const round = 1 + list.filter(a => a.id !== id && norm(a.description) === norm(e.description) && e.description).length
+      const chain = chainKey(e.prompt)
       const run: AgentRun = {
         ...blankRun({
           id,
@@ -105,13 +108,15 @@ async function spawnFresh($: EngineInterface, e: SpawnEvent, next: SpawnNext, op
         }),
         contextMax: windowOf(started.model),
         round,
+        // The task chain is read once, from the brief's `Task ID:`, and kept on the run through reuse.
+        ...(chain ? { chain } : {}),
       }
       // The run may have been adopted already (its first step, its brief stored, heard before the spawn
       // answered): that row keeps what it counted and its state, and takes the spawn's name, role and type.
       const prior = list.find(a => a.id === run.id)
       isPriorDone = prior !== undefined && prior.status !== 'running'
       const row: AgentRun = prior
-        ? { ...prior, type: run.type, role: run.role, description: run.description, round, model: prior.model || run.model, contextMax: prior.contextMax || run.contextMax, startedAt: Math.min(prior.startedAt, run.startedAt) }
+        ? { ...prior, type: run.type, role: run.role, description: run.description, round, model: prior.model || run.model, contextMax: prior.contextMax || run.contextMax, startedAt: Math.min(prior.startedAt, run.startedAt), ...(run.chain ? { chain: prior.chain ?? run.chain } : {}) }
         : run
       // No row is dropped: past the live cap the oldest finished ones fold into one row that keeps their totals.
       return capLive([...list.filter(a => a.id !== run.id), row])
@@ -121,6 +126,7 @@ async function spawnFresh($: EngineInterface, e: SpawnEvent, next: SpawnNext, op
       if (isPriorDone) noteFinished(started.agentId)
       else noteRunning(started.agentId)
       heard(started.agentId, at)
+      if (!isPriorDone) noteStep(started.agentId, at)
     }
     await update($, now, () => at)
     await syncTicker($)

@@ -113,6 +113,16 @@
       "description": "A toast when this many subagents run at once (advisory only; nothing is denied). 0: off.",
       "default": 0,
       "min": 0
+    },
+    "nudgeButton": {
+      "type": "string",
+      "title": "Nudge button on quiet agents",
+      "description": "on: a running agent flagged quiet (no step for 10 minutes, not waiting) gets a Nudge button that shows a status-check message and sends it only when you press Send. off: the flag alone.",
+      "default": "off",
+      "options": [
+        "off",
+        "on"
+      ]
     }
   },
   "homepage": "https://github.com/Densetsu152637/The-Crew",

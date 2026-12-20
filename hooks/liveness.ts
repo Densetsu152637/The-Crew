@@ -5,7 +5,9 @@ import type { AgentRun } from '../types'
 
 import { DESKTOP_MS } from './draw.ts'
 import { capLive, confirmRevived, isArchived, reviveArchived } from './fold.ts'
+import { dropStep, setWaiting } from './quiet.ts'
 import { HOST_GRACE_MS, HOST_MS, isHostWorking, newRun, settle, trusted } from './runs.ts'
+import { dropMix } from './toolmix.ts'
 import { isAborted, isHeldAt, noteFinished, noteRunning } from './track.ts'
 
 const agents = atom({ plugin: 'the-crew', key: 'agents' } as const, [])
@@ -143,6 +145,8 @@ export async function reconcileHost($: EngineInterface): Promise<void> {
 async function reconcilePass($: EngineInterface): Promise<void> {
   const host = await hostAgents($)
   if (!host) return
+  // Who the list holds as `waiting` is no quiet agent (see quiet.ts); read on every pass, changed or not.
+  setWaiting(trusted(host).filter(h => h.status === 'waiting').map(h => h.id))
   const at = await $.clock.now()
   const isHeld = isHeldAt(at)
   const isWakeable = (agentId: string) => !isAborted(agentId)
@@ -163,7 +167,11 @@ async function reconcilePass($: EngineInterface): Promise<void> {
   for (const a of next) {
     if (!a.agentId) continue
     if (a.status === 'running') noteRunning(a.agentId)
-    else noteFinished(a.agentId)
+    else {
+      noteFinished(a.agentId)
+      dropStep(a.agentId)
+      dropMix(a.agentId)
+    }
   }
   await update($, now, () => at)
   await syncTicker($)

@@ -1,5 +1,7 @@
 import type { AgentRun, AgentStatus, ChildSession, Flow, Panel, Phase, PlannedTask } from '../types'
+import { FILLS_KEPT } from './ctxfill.ts'
 import { FOLD_ID, IDLE_SPANS } from './format.ts'
+import { TOOLS_KEPT } from './toolmix.ts'
 
 // What the panel keeps between runs of one session. The engine holds a plugin's state only for the
 // process, so a session resumed later would start with an empty panel; this is the copy that outlives
@@ -208,6 +210,31 @@ function reviveRow(v: unknown, savedAt: number): AgentRun | undefined {
     failReason: optStr(v.failReason),
     folded: optCount(v.folded),
     foldedFailed: optCount(v.foldedFailed),
+    ...insightsOf(v),
+  }
+}
+
+// A stored chain key is clipped to this many characters.
+const CHAIN_CHARS = 60
+/**
+ * The crew-insight fields a stored row carries (chain key, top tools, the main row's fills and compactions),
+ * each read only when well formed and kept as small as a live row keeps it; absent before 2.4.
+ */
+function insightsOf(v: Record<string, unknown>): Pick<AgentRun, 'chain' | 'tools' | 'fills' | 'compacts'> {
+  const chain = typeof v.chain === 'string' && v.chain ? v.chain.slice(0, CHAIN_CHARS) : undefined
+  const tools = Array.isArray(v.tools)
+    ? v.tools
+        .filter((t): t is [string, number] => Array.isArray(t) && t.length === 2 && typeof t[0] === 'string' && typeof t[1] === 'number' && Number.isFinite(t[1]) && t[1] > 0)
+        .slice(0, TOOLS_KEPT)
+        .map(([name, n]): [string, number] => [name.slice(0, CHAIN_CHARS), Math.floor(n)])
+    : []
+  const fills = Array.isArray(v.fills) ? v.fills.filter((n): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0).slice(-FILLS_KEPT) : []
+  const compacts = optCount(v.compacts)
+  return {
+    ...(chain ? { chain } : {}),
+    ...(tools.length ? { tools } : {}),
+    ...(fills.length ? { fills } : {}),
+    ...(compacts ? { compacts } : {}),
   }
 }
 

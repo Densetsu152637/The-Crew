@@ -73,6 +73,15 @@ export type AgentRun = {
   /** On the one row that stands for subagents folded out of a large stored copy: how many, and how many failed. */
   folded?: number
   foldedFailed?: number
+  // --- crew insights (wt-b): task chains, tool mix, context runway.
+  /** The task chain the run belongs to: its brief's `Task ID:` before the first `/` (else less a trailing `-r<N>`); set once, kept on reuse. */
+  chain?: string
+  /** The run's three most used tools as [name, calls], most first. */
+  tools?: [string, number][]
+  /** The main session's context fill after each of its last five turns, oldest first (tokens). */
+  fills?: number[]
+  /** How many times the main session's conversation was compacted. */
+  compacts?: number
 }
 
 /**
@@ -125,6 +134,11 @@ export type Panel = {
   stripPage?: number
   /** Which page of running cards is drawn, when they take more than one. */
   runningPage?: number
+  // --- crew insights (wt-b).
+  /** The task chains opened to their runs, by chain key. */
+  openChains?: string[]
+  /** The quiet agent whose nudge message is shown, ready to send (by agent id). */
+  nudgeShown?: string
 }
 
 /**

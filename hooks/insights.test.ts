@@ -1,0 +1,360 @@
+import type { On } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+
+import type { AgentRun } from '../types'
+import { chainKey, chainSummary, chainsOf } from './chains.ts'
+import { FILLS_KEPT, fmtRunway, runwayTurns, withFill } from './ctxfill.ts'
+import { TREE_CHARS, agentSvg } from './draw.ts'
+import { CHILD_LINES, chainLineCount, childrenShown, layoutDesktop } from './pane.ts'
+import type { Budget } from './pane.ts'
+import { QUIET_MS, dropStep, noteStep, quietFor, resetQuiet, setWaiting } from './quiet.ts'
+import { blankRun, reused } from './runs.ts'
+import { TOOLS_KEPT, dropMix, fmtTools, mixOf, noteTool, resetMix, toolName } from './toolmix.ts'
+import { enterCall, leaveCall } from './track.ts'
+
+// Crew insights: task chains (A3), the main row's context runway (A4), the quiet flag and its nudge (A5) and
+// each run's tool mix (A7), as pure rules first, then through the engine and the pane.
+
+const PLUGIN = 'the-crew'
+const NOW = Date.parse('2026-12-01T12:00:00Z')
+const MODEL = 'claude-opus-5-5'
+const USAGE = { model: MODEL, input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+const terminalPane = { title: '', isFocused: false, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } as const
+const desktopPane = { ...terminalPane, bodyColumns: 60 } as const
+
+const run = (over: Partial<AgentRun> = {}): AgentRun => ({
+  ...blankRun({ id: 'r', agentId: 'r', type: 'general-purpose', role: 'implementer', description: 'Work', model: MODEL, status: 'done', startedAt: NOW }),
+  ...over,
+})
+
+// --- A3: the chain key.
+
+test('chains: the key is the task ID before the first slash, else less a trailing -r<N>; no ID, no chain', () => {
+  expect(chainKey('Task ID: crew-innov/innov-r2. Role: leaf.')).toBe('crew-innov')
+  expect(chainKey('Role: leaf\nTask ID: crew-innov/critic-r1\nProfile: critic')).toBe('crew-innov')
+  expect(chainKey('Task ID: foo-r3')).toBe('foo')
+  expect(chainKey('Task ID: foo')).toBe('foo')
+  expect(chainKey('Task ID: crew-insights/wt-b. Role: leaf. Profile: implementer.')).toBe('crew-insights')
+  expect(chainKey('Profile: implementer; no task named')).toBeUndefined()
+  expect(chainKey(undefined)).toBeUndefined()
+  expect(chainKey('Task ID: ' + 'x'.repeat(200))?.length).toBe(60)
+})
+
+test('chains: runs that share a key group, newest chain first; a lone key or no key stays ungrouped', () => {
+  const list = [
+    run({ id: '1', chain: 'crew-innov', startedAt: NOW, role: 'innovator' }),
+    run({ id: '2', chain: 'crew-innov', startedAt: NOW + 10, role: 'critic', costUsd: 0.5, endedAt: NOW + 70 }),
+    run({ id: '3', chain: 'solo', startedAt: NOW + 20 }),
+    run({ id: '4', startedAt: NOW + 30 }),
+    run({ id: '5', chain: 'later', startedAt: NOW + 40 }),
+    run({ id: '6', chain: 'later', startedAt: NOW + 50, status: 'running' }),
+  ]
+  const chains = chainsOf(list)
+  expect(chains.map(c => c.key)).toEqual(['later', 'crew-innov'])
+  expect(chains[1]?.runs.map(a => a.id)).toEqual(['1', '2'])
+  const sum = chainSummary(chains[1]!, NOW + 1000)
+  expect(sum.rounds).toBe(2)
+  expect(sum.costUsd).toBe(0.5)
+  expect(sum.status).toBe('done')
+  expect(chainSummary(chains[0]!, NOW + 1000).status).toBe('running')
+  // A heading, a line per chain, and a line per run of an open chain.
+  expect(chainLineCount(chains, [])).toBe(3)
+  expect(chainLineCount(chains, ['crew-innov'])).toBe(5)
+  expect(chainLineCount([], ['crew-innov'])).toBe(0)
+})
+
+test('chains: a reused run keeps its chain whatever its new task says; one with none takes the new brief\'s', () => {
+  const kept = reused(run({ chain: 'crew-innov', endedAt: NOW + 10 }), NOW + 20, { summary: 'Fix the findings', prompt: 'Task ID: other/fix-r1' })
+  expect(kept.description).toBe('Fix the findings')
+  expect(kept.chain).toBe('crew-innov')
+  const taken = reused(run({ endedAt: NOW + 10 }), NOW + 20, { summary: 'Next', prompt: 'Task ID: newer/x' })
+  expect(taken.chain).toBe('newer')
+})
+
+// --- A4: the runway.
+
+test('runway: hidden before three turns, then the turns left at the average growth; a fall starts over', () => {
+  expect(runwayTurns({ fills: [10_000, 20_000], contextMax: 100_000 })).toBeNull()
+  expect(runwayTurns({ fills: [10_000, 20_000, 30_000], contextMax: 100_000 })).toBe(7)
+  expect(fmtRunway({ fills: [10_000, 20_000, 30_000], contextMax: 100_000 }, 'turns')).toBe('≈7 turns')
+  // No growth, no runway; a slow one caps at 99+.
+  expect(runwayTurns({ fills: [5, 5, 5], contextMax: 100 })).toBeNull()
+  expect(fmtRunway({ fills: [0, 1, 2], contextMax: 1_000_000 }, 'turns')).toBe('≈99+ turns')
+  // The record keeps the last FILLS_KEPT turns, and a fill below the last (a compaction) starts it over.
+  let fills: number[] = []
+  for (let i = 1; i <= 8; i++) fills = withFill(fills, i * 1000)
+  expect(fills).toHaveLength(FILLS_KEPT)
+  expect(withFill(fills, 500)).toEqual([500])
+})
+
+// --- A5: the quiet rule.
+
+test('quiet: flagged after ten minutes with no step; never while waiting or with a call of its own in flight', () => {
+  resetQuiet()
+  const a = run({ agentId: 'q1', status: 'running' })
+  noteStep('q1', NOW)
+  expect(quietFor(a, NOW + QUIET_MS - 1)).toBe(0)
+  expect(quietFor(a, NOW + QUIET_MS + 60_000)).toBe(QUIET_MS + 60_000)
+  // A Bash command (or a permission prompt) in flight holds it.
+  const call = enterCall('q1')
+  expect(quietFor(a, NOW + QUIET_MS + 60_000)).toBe(0)
+  leaveCall('q1', call)
+  // The engine's list calls it waiting.
+  setWaiting(['q1'])
+  expect(quietFor(a, NOW + QUIET_MS + 60_000)).toBe(0)
+  setWaiting([])
+  // Finished, or never heard to step: not quiet.
+  expect(quietFor({ ...a, status: 'done' }, NOW + QUIET_MS * 2)).toBe(0)
+  dropStep('q1')
+  expect(quietFor(a, NOW + QUIET_MS * 2)).toBe(0)
+})
+
+// --- A7: the tool mix.
+
+test('tools: a run keeps its top three tools, the calls before a reuse folded in once', () => {
+  resetMix()
+  const calls = { Bash: 5, Read: 4, Edit: 3, Grep: 2, Write: 1, mcp__the_crew__x: 0 }
+  for (const [tool, n] of Object.entries(calls)) for (let i = 0; i < n; i++) noteTool('t1', tool)
+  // The panel's own tools are not counted; an MCP tool reads by its own name.
+  noteTool('t1', 'mcp__the-crew__step')
+  noteTool('t1', 'mcp__github__create_issue')
+  const top = mixOf('t1', undefined)
+  expect(top).toEqual([['Bash', 5], ['Read', 4], ['Edit', 3]])
+  expect(top).toHaveLength(TOOLS_KEPT)
+  expect(toolName('mcp__github__create_issue')).toBe('create_issue')
+  expect(fmtTools(top)).toBe('Bash 5 · Read 4 · Edit 3')
+  // Reused: its stored pairs seed the new run's counts once.
+  dropMix('t1')
+  noteTool('t1', 'Grep')
+  expect(mixOf('t1', [['Bash', 5], ['Read', 4], ['Edit', 3]])).toEqual([['Bash', 5], ['Read', 4], ['Edit', 3]])
+  for (let i = 0; i < 6; i++) noteTool('t1', 'Grep')
+  expect(mixOf('t1', [['Bash', 5], ['Read', 4], ['Edit', 3]])).toEqual([['Grep', 7], ['Bash', 5], ['Read', 4]])
+  // No call heard: the row keeps what it had.
+  expect(mixOf('none', [['Bash', 1]])).toEqual([['Bash', 1]])
+  expect(mixOf('none', undefined)).toBeUndefined()
+})
+
+test('cards: a desktop card draws the quiet flag, its tool chip and, on the main row, the runway', () => {
+  const card = agentSvg(600, run({ status: 'running', tools: [['Bash', 4], ['Read', 2]] }), NOW, true, false, { quietMs: 12 * 60_000 })
+  expect(card).toContain('quiet 12m')
+  expect(card).toContain('Bash 4 · Read 2')
+  expect(agentSvg(600, run({ status: 'running' }), NOW)).not.toContain('quiet')
+  const main = agentSvg(600, run({ role: 'root', contextTokens: 30_000, contextMax: 100_000, fills: [10_000, 20_000, 30_000], compacts: 1 }), NOW)
+  expect(main).toContain('ctx 30% ↺1 ≈7 turns')
+})
+
+// --- the layout: chains after the running cards, within the tree.
+
+type Row = { id: number }
+const budget = (over: Partial<Budget<Row, { title: string }>> = {}): Budget<Row, { title: string }> => ({
+  header: 1000,
+  details: 0,
+  main: 0,
+  running: [],
+  standouts: [],
+  planned: [],
+  restCount: 0,
+  isStripShown: true,
+  floorWanted: 0,
+  tableChars: 0,
+  chart: null,
+  rowChars: () => 2000,
+  plannedChars: () => 2000,
+  ...over,
+})
+
+test('layout: chains take a row each after the running cards; past the room they are counted, never over the tree', () => {
+  const few = layoutDesktop(budget({ running: Array.from({ length: 3 }, (_, id) => ({ id })), chainLines: 6 }))
+  expect(few.shownChainLines).toBe(6)
+  expect(few.hidden).toBe(0)
+  // Dozens of running cards page; the chains still get rows from what the page leaves, the rest counted.
+  const many = layoutDesktop(budget({ running: Array.from({ length: 80 }, (_, id) => ({ id })), chainLines: 400, floorWanted: 5000 }))
+  expect(many.runningPages.pages).toBeGreaterThan(1)
+  expect(many.shownChainLines).toBeLessThan(400)
+  expect(many.hidden).toBe(400 - Math.max(1, many.shownChainLines))
+  const used = 1000 + 3000 + many.runningPages.shown * 2000 + many.shownChainLines * 500
+  expect(used).toBeLessThan(TREE_CHARS)
+  // The spawned sessions list at most CHILD_LINES, the rest counted.
+  expect(childrenShown(Array.from({ length: 30 }, (_, i) => i))).toEqual({ shown: Array.from({ length: CHILD_LINES }, (_, i) => i), more: 30 - CHILD_LINES })
+})
+
+// --- through the engine.
+
+type Setup = { list?: unknown[]; gate?: Promise<void>; store?: Record<string, unknown>; sent?: unknown[] }
+// A session with the engine beneath it: spawns are `a-<tool_use_id>`, the agent list answers `list`, a Bash call
+// waits on `gate`, a message sent is pushed to `sent`, and the store holds `store`.
+const session = async ($: Engine, on: On, setup: Setup = {}) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.env(on, { LANG: 'en_US.UTF-8' })
+  on('settings.read', async () => ({ value: {} }) as never)
+  on('tool.register', (_$, e) => ({ value: { tool: `mcp__the-crew__${e.name}` } }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', async () => ({ cwd: '/repo' }) as never)
+  on('session.id', () => ({ value: 'live' }) as never)
+  on('session.measure', (_$, e) => ({ changed: e.changed }))
+  on('session.compact', (_$, e) => ({ messages: e.messages.slice(0, 1) }) as never)
+  on('session.send', (_$, e) => {
+    setup.sent?.push(e)
+    return { isDelivered: true } as never
+  })
+  on('agent.spawn', (_$, e) => ({ model: MODEL, agentId: `a-${e.tool_use_id}` }))
+  on('agent.list', () => ({ value: setup.list ?? [] }) as never)
+  on('tool.call', async (_$, e) => {
+    if ((e as { tool?: string }).tool === 'Bash' && setup.gate) await setup.gate
+    return { result: 'ok' } as never
+  })
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }) as never)
+  on('turn.step', async function* (_$, e) {
+    return { turnId: e.turnId, index: 0, answer: '', toolUses: [], stopReason: 'end_turn', usage: USAGE } as never
+  })
+  const held = new Map<string, unknown>(Object.entries(setup.store ?? {}))
+  on('store.get', (_$, e) => ({ value: held.get(e.key) }) as never)
+  on('store.set', (_$, e) => {
+    held.set(e.key, JSON.parse(JSON.stringify(e.value)))
+    return { value: undefined } as never
+  })
+  on('store.delete', (_$, e) => {
+    held.delete(e.key)
+    return { value: undefined } as never
+  })
+  on('store.keys', () => ({ value: [...held.keys()] }) as never)
+  await $.session.start({ source: 'startup', cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+  return clock
+}
+
+const spawn = (id: string, prompt: string, description = `Work ${id}`) =>
+  ({ tool_use_id: id, prompt, description, subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, parentModel: MODEL, background: true, fork: false }) as never
+const finish = ($: Engine, id: string) => $.turn.complete({ turnId: `s-${id}`, agentId: `a-${id}`, reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+const step = async ($: Engine, agentId?: string) => {
+  const stream = ($.turn.step as (e: unknown) => AsyncIterable<unknown>)({ index: 0, messageCount: 1, turnId: 'x', model: MODEL, ...(agentId ? { agentId } : {}) })
+  for await (const _ of stream) void _
+}
+const texts = async ($: Engine, props: object = terminalPane, surface = 'terminal'): Promise<string[]> => {
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'crew-agents', props } as never)
+  const all = (await ui.findAll({ type: 'Text' })).map(el => String(el.text))
+  await ui.unmount()
+  return all
+}
+
+test('chains: a chain keeps its key through a SendMessage re-title, and lists its rounds in the pane', { timeoutMs: 30_000 } as never, async ($, on) => {
+  await session($, on)
+  await $.agent.spawn(spawn('t1', 'Task ID: crew-innov/innov-r1\nProfile: innovator'))
+  await finish($, 't1')
+  await $.agent.spawn(spawn('t2', 'Task ID: crew-innov/critic-r1\nProfile: critic'))
+  await finish($, 't2')
+  await $.agent.spawn(spawn('t3', 'No task ID here'))
+  await finish($, 't3')
+  // The innovator is sent round 2 under a new title, with no task ID in the message.
+  await $.tool.call({ tool: 'SendMessage', to: 'a-t1', summary: 'Round 2 of the ideas', message: 'Revise per the critic.' } as never)
+  const shown = await texts($)
+  expect(shown).toContain('Task chains · 1')
+  const line = shown.find(t => t.includes('2 rounds'))
+  expect(line).toBeDefined()
+  expect(line).toContain('innovator')
+  expect(line).toContain('critic')
+})
+
+test('runway: the main row shows no runway before three turns, then "≈N turns"; a compaction is marked', { timeoutMs: 30_000 } as never, async ($, on) => {
+  await session($, on)
+  const measure = (tokens: number) => $.session.measure({ context: { window: 100_000, tokens }, rateLimits: [], changed: ['context'] } as never)
+  await measure(10_000)
+  await measure(20_000)
+  expect((await texts($)).some(t => t.includes('turns'))).toBe(false)
+  await measure(30_000)
+  expect((await texts($)).some(t => t.includes('ctx 30% ≈7 turns'))).toBe(true)
+  await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'the plan', toolUses: [] }] } as never)
+  await measure(12_000)
+  const after = await texts($)
+  expect(after.some(t => t.includes('ctx 12% ↺1'))).toBe(true)
+  expect(after.some(t => t.includes('turns'))).toBe(false)
+})
+
+test('quiet: an agent with no step for ten minutes is flagged, with no nudge button by default', { timeoutMs: 60_000 } as never, async ($, on) => {
+  const clock = await session($, on)
+  await $.agent.spawn(spawn('t1', 'Profile: implementer'))
+  await clock.advance(QUIET_MS + 60_000)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'crew-agents', props: terminalPane })
+  expect(await ui.find({ type: 'Text', text: /quiet 11m/ })).toBeDefined()
+  expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key).startsWith('nudge-'))).toBe(false)
+  await ui.unmount()
+})
+
+test('quiet: a waiting agent is not flagged', { timeoutMs: 60_000 } as never, async ($, on) => {
+  const list = [{ id: 'a-t1', description: 'Work t1', type: 'general-purpose', status: 'waiting' }]
+  const clock = await session($, on, { list })
+  await $.agent.spawn(spawn('t1', 'Profile: implementer'))
+  await clock.advance(QUIET_MS + 60_000)
+  expect((await texts($)).some(t => t.includes('quiet'))).toBe(false)
+})
+
+test('quiet: an agent with a Bash call in flight is not flagged', { timeoutMs: 60_000 } as never, async ($, on) => {
+  let release = (): void => undefined
+  const gate = new Promise<void>(resolve => {
+    release = resolve
+  })
+  const clock = await session($, on, { gate })
+  await $.agent.spawn(spawn('t1', 'Profile: implementer'))
+  const pending = $.tool.call({ tool: 'Bash', agentId: 'a-t1', command: 'make test' } as never)
+  await clock.advance(QUIET_MS + 60_000)
+  expect((await texts($)).some(t => t.includes('quiet'))).toBe(false)
+  release()
+  await pending
+})
+
+test('quiet: with nudgeButton on, the nudge shows its message first and sends only on Send', { options: { nudgeButton: 'on' }, timeoutMs: 60_000 } as never, async ($, on) => {
+  const sent: unknown[] = []
+  const clock = await session($, on, { sent })
+  await $.agent.spawn(spawn('t1', 'Profile: implementer'))
+  await clock.advance(QUIET_MS + 60_000)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'crew-agents', props: terminalPane })
+  await ui.press({ key: 'nudge-open-a-t1' })
+  expect(await ui.find({ type: 'Text', text: /delivered when it next reads messages/ })).toBeDefined()
+  expect(sent).toHaveLength(0)
+  await ui.press({ key: 'nudge-send-a-t1' })
+  expect(sent).toHaveLength(1)
+  expect(JSON.stringify(sent[0])).toContain('a-t1')
+  await ui.unmount()
+})
+
+test('tools: a run\'s card names its top three tools after its next step', { timeoutMs: 30_000 } as never, async ($, on) => {
+  await session($, on)
+  await $.agent.spawn(spawn('t1', 'Profile: implementer'))
+  for (const tool of ['Read', 'Read', 'Bash', 'Edit', 'Grep', 'Read', 'Bash']) await $.tool.call({ tool, agentId: 'a-t1' } as never)
+  await step($, 'a-t1')
+  expect((await texts($)).some(t => t.includes('Read 3 · Bash 2 · Edit 1'))).toBe(true)
+})
+
+test('pane: chains, a dozen-plus spawned sessions and paged running cards stay within the tree', { timeoutMs: 120_000 } as never, async ($, on) => {
+  const kids = Array.from({ length: 30 }, (_, i) => ({ id: `local_kid${i}`, title: `Side quest ${i} with a title as long as they get`, depth: 1 + (i % 3), status: 'idle', model: MODEL, agents: 4, running: 0, failed: 1, costUsd: 1.25, inputTokens: 1000, outputTokens: 100, savedAt: NOW }))
+  const copy = { shape: 2, savedAt: NOW, flow: null, agents: [], root: { id: 'crew-root', type: 'root', role: 'root', description: '', model: MODEL, status: 'idle', startedAt: NOW, contextTokens: 0, contextMax: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, steps: 0, round: 1 }, panel: { isCompact: false }, children: kids }
+  await session($, on, { store: { sessions: ['live'], 'session:live': copy } })
+  // Twelve chains of five rounds each, finished, then sixty running agents in chains of their own.
+  for (let c = 0; c < 12; c++) {
+    for (let r = 0; r < 5; r++) {
+      const id = `c${c}r${r}`
+      await $.agent.spawn(spawn(id, `Task ID: chain-${c}/round-r${r}\nProfile: ${r % 2 ? 'critic' : 'innovator'}`, `Chain ${c} round ${r}: a description as long as the workflow writes`))
+      await finish($, id)
+    }
+  }
+  for (let i = 0; i < 60; i++) await $.agent.spawn(spawn(`run${i}`, `Task ID: live-${i % 6}/w-r${i}\nProfile: implementer`, `Running ${i}: a description as long as the workflow writes them`))
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: desktopPane })
+  expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_CHARS)
+  // Open every chain: still within the tree, the rows past it counted.
+  // Each press redraws, and an opened chain may push the ones after it past the room: press those still drawn.
+  const keys = (await ui.findAll({ type: 'Button' })).map(b => String(b.key)).filter(k => k.startsWith('chain-toggle-'))
+  expect(keys.length).toBeGreaterThan(0)
+  for (const key of keys) if (await ui.find({ type: 'Button', key })) await ui.press({ key })
+  const drawn = JSON.stringify(await ui.drawn())
+  expect(drawn.length).toBeLessThan(TREE_CHARS)
+  expect(drawn).toContain(`+${30 - CHILD_LINES} more`)
+  expect(drawn).toContain('Task chains · 18')
+  // Every page of running cards too.
+  while (await ui.find({ type: 'Button', key: 'running-pages-next' })) {
+    await ui.press({ key: 'running-pages-next' })
+    expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_CHARS)
+  }
+  await ui.unmount()
+})
