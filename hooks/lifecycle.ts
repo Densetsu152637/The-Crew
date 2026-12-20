@@ -93,7 +93,7 @@ export async function onSessionStart($: EngineInterface, e: StartArgs[1], next: 
       await update($, panel, prev => ({ ...prev, isCompact: true }))
     }
     // A new session's strips open on their first page.
-    await update($, panel, prev => (prev.stripPage ? { ...prev, stripPage: 0 } : prev))
+    await update($, panel, prev => (prev.stripPage || prev.runningPage ? { ...prev, stripPage: 0, runningPage: 0 } : prev))
   })
   await safely($, 'stored copy', () => loadSnapshot($))
   try {

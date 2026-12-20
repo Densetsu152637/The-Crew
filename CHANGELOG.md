@@ -6,6 +6,12 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [2.2.2] - 2026-12-20
+
+### Fixed
+- **Reused folded runs.** Bringing a folded run back is now safe when the engine retries a state write: the run leaves the archive only once its row is stored, so it is never lost and its later cost is always counted. An agent the engine lists at work again, or resumes through a spawn, gets its folded run back instead of a second row, so the opened list shows each run once.
+- **Running pages.** When the running cards page, their pager's room is kept, so the panel stays within the tree budget. A new session opens on the first page of running cards.
+
 ## [2.2.1] - 2026-12-20
 
 ### Changed

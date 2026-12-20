@@ -3,7 +3,7 @@ import type { EngineInterface, HookOf, MatchedHook } from 'claude-code'
 
 import type { AgentRun } from '../types'
 
-import { isArchived, reviveArchived } from './fold.ts'
+import { confirmRevived, isArchived, reviveArchived } from './fold.ts'
 import { safely } from './guard.ts'
 import { hostAgents, syncTicker } from './liveness.ts'
 import { newRoot, newRun, renew } from './runs.ts'
@@ -72,7 +72,7 @@ export async function adoptAgent($: EngineInterface, agentId: string, at: number
   }
   // A run folded out of the live list comes back as its own row, finished, for the caller to mark reused.
   if (isArchived(agentId)) {
-    await update($, agents, list => reviveArchived(list, agentId))
+    confirmRevived(agentId, await update($, agents, list => reviveArchived(list, agentId)))
     noteRowed(agentId)
     return false
   }
@@ -144,6 +144,7 @@ export async function onSendMessage($: EngineInterface, e: Parameters<SendMessag
     // A run folded out of the live list comes back as its own row before it is renewed.
     if (id && isArchived(id) && !list.some(a => a.agentId === id)) {
       list = await update($, agents, rows => reviveArchived(rows, id))
+      confirmRevived(id, list)
       noteRowed(id)
     }
     const found = id ? list.find(a => a.agentId === id) : undefined

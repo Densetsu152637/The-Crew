@@ -312,6 +312,8 @@ export function layoutDesktop<R extends object, P extends { title: string }>(b: 
     l.room -= b.rowChars(a)
     l.full.add(a)
   }
+  // The running cards' own pager, drawn when they page.
+  if (!isRunningFirst) l.room -= PAGER_COST
   // The breakdown by role: first among the rest, where what is left holds it.
   const hasTable = b.tableChars > 0 && b.tableChars <= (isRunningFirst ? coarse(l.room) : coarse(l.room) / CHART_SHARE)
   if (hasTable) l.room -= b.tableChars

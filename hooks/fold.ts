@@ -95,22 +95,37 @@ export function expandFold(live: readonly AgentRun[], runs: readonly AgentRun[] 
   })
 }
 
+// The index of the latest archived run of `agentId`, or -1.
+const latestOf = (agentId: string): number => {
+  for (let i = archived.length - 1; i >= 0; i--) if (archived[i]?.agentId === agentId) return i
+  return -1
+}
+
 /**
- * The list with the latest archived run of `agentId` back as a row of its own (taken out of the archive and out of
- * the folded row's totals), so a reused agent continues the run it had; the same list when none is archived.
+ * The list with the latest archived run of `agentId` back as a row of its own, out of the folded row's totals, so a
+ * reused agent continues the run it had; the same list when none is archived or it already has a row. Pure: the
+ * engine may run an updater again on a missed write, so the archive changes only in `confirmRevived`, after it.
  */
 export function reviveArchived(list: AgentRun[], agentId: string): AgentRun[] {
-  let at = -1
-  for (let i = archived.length - 1; i >= 0; i--) if (archived[i]?.agentId === agentId) { at = i; break }
-  const row = archived[at]
+  const row = archived[latestOf(agentId)]
   if (!row || list.some(a => a.agentId === agentId)) return list
-  archived = archived.filter((_, i) => i !== at)
-  archivedIds.delete(`${row.id}@${row.endedAt ?? row.startedAt}`)
-  archiveVersion++
   const kept = list.flatMap(a => {
     if (!isFolded(a)) return [a]
     const rest = foldLess(a, [row])
     return rest ? [rest] : []
   })
   return [...kept, row]
+}
+
+/**
+ * After a write that revived `agentId` (see `reviveArchived`): when the stored list now holds its row, the run
+ * leaves the archive, so the opened list shows it once.
+ */
+export function confirmRevived(agentId: string, stored: readonly AgentRun[]): void {
+  const at = latestOf(agentId)
+  const row = archived[at]
+  if (!row || !stored.some(a => a.id === row.id && a.agentId === agentId)) return
+  archived = archived.filter((_, i) => i !== at)
+  archivedIds.delete(`${row.id}@${row.endedAt ?? row.startedAt}`)
+  archiveVersion++
 }

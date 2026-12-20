@@ -3,7 +3,7 @@ import type { EngineInterface, HookOf, PluginOptions } from 'claude-code'
 
 import type { AgentRun } from '../types'
 
-import { capLive } from './fold.ts'
+import { capLive, confirmRevived, isArchived, reviveArchived } from './fold.ts'
 import { norm, roleOfSpawn, windowOf } from './format.ts'
 import { safely } from './guard.ts'
 import { syncTicker } from './liveness.ts'
@@ -38,6 +38,8 @@ export async function onSpawn($: EngineInterface, e: SpawnEvent, next: SpawnNext
   const resumed = e.resume?.agentId
   const before = resumed
     ? await safely($, 'resume', async () => {
+        // A resumed agent whose run was folded out of the live list: its run comes back as its row first.
+        if (isArchived(resumed)) confirmRevived(resumed, await update($, agents, list => reviveArchived(list, resumed)))
         const row = (await read($, agents)).find(a => a.agentId === resumed)
         if (row) await markReused($, resumed, await $.clock.now(), { prompt: e.prompt })
         return row

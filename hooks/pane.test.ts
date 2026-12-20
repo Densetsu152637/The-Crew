@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { TREE_CHARS } from './draw.ts'
-import { COLUMN_GAP, WIDE_COLUMNS, coarse, compactRoom, layoutDesktop, listStarts, paneWidths, spacerHeight } from './pane.ts'
+import { COLUMN_GAP, PAGER_COST, WIDE_COLUMNS, coarse, compactRoom, layoutDesktop, listStarts, paneWidths, spacerHeight } from './pane.ts'
 import type { Budget } from './pane.ts'
 import type { UsageChart } from './usage.ts'
 
@@ -138,4 +138,12 @@ test('pane: a listed strip pages in whole rows, and the spacer counts the text r
   expect(spacerHeight({ ...none, hasGraph: true, hasNote: true, stripList: 3, lite: 2 })).toBe(Math.ceil(((1 + 2 + 1 + 3 + 2) * 8 + 48) / 4) * 4)
   // A note counts only under a drawn chart.
   expect(spacerHeight({ ...none, hasNote: true })).toBe(56)
+})
+
+test('pane: running cards that page leave room for their own pager and the strip\'s, within the tree', () => {
+  const running = rows(100)
+  const l = layoutDesktop(budget({ running, rowChars: () => 5000 }))
+  expect(l.runningPages.pages).toBeGreaterThan(1)
+  // The header, the fixed part, the page of cards, both pagers and the strip's page all fit the tree.
+  expect(1000 + 3000 + l.runningPages.shown * 5000 + PAGER_COST + l.pageRoom + PAGER_COST).toBeLessThanOrEqual(TREE_CHARS)
 })

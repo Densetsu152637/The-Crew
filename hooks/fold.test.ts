@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { AgentRun } from '../types'
 
-import { LIVE_KEEP, LIVE_SLACK, archivedRuns, capLive, expandFold, isArchived, resetArchive, reviveArchived } from './fold.ts'
+import { LIVE_KEEP, LIVE_SLACK, archivedRuns, capLive, confirmRevived, expandFold, isArchived, resetArchive, reviveArchived } from './fold.ts'
 import { FOLD_ID, isFolded } from './format.ts'
 
 const run = (i: number, over: Partial<AgentRun> = {}): AgentRun => ({
@@ -61,6 +61,12 @@ test('fold: the archive opens the folded row up, and a reused run comes back out
   expect(expanded.some(isFolded)).toBe(false)
   expect(isArchived('a0')).toBe(true)
   const revived = reviveArchived(out, 'a0')
+  // Pure: an updater run again on a missed write revives the same way, and the archive is unchanged until confirmed.
+  expect(reviveArchived(out, 'a0')).toEqual(revived)
+  expect(isArchived('a0')).toBe(true)
+  confirmRevived('a0', out)
+  expect(isArchived('a0')).toBe(true)
+  confirmRevived('a0', revived)
   expect(isArchived('a0')).toBe(false)
   expect(revived.some(a => a.agentId === 'a0')).toBe(true)
   expect(revived.find(isFolded)?.folded).toBe(LIVE_SLACK)

@@ -4,7 +4,7 @@ import type { AgentInfo, EngineInterface, Timer } from 'claude-code'
 import type { AgentRun } from '../types'
 
 import { DESKTOP_MS } from './draw.ts'
-import { capLive } from './fold.ts'
+import { capLive, confirmRevived, isArchived, reviveArchived } from './fold.ts'
 import { HOST_GRACE_MS, HOST_MS, isHostWorking, newRun, settle, trusted } from './runs.ts'
 import { isAborted, isHeldAt, noteFinished, noteRunning } from './track.ts'
 
@@ -146,7 +146,10 @@ async function reconcilePass($: EngineInterface): Promise<void> {
   const at = await $.clock.now()
   const isHeld = isHeldAt(at)
   const isWakeable = (agentId: string) => !isAborted(agentId)
-  const apply = (list: AgentRun[]): AgentRun[] => {
+  // An agent at work whose run was folded comes back as its row, which `settle` then wakes; never a second row.
+  const revive = trusted(host).filter(h => isHostWorking(h.status) && isArchived(h.id)).map(h => h.id)
+  const apply = (rows: AgentRun[]): AgentRun[] => {
+    const list = revive.reduce((l, id) => reviveArchived(l, id), rows)
     const settled = settle(list, host, at, { isHeld, isWakeable })
     const rowed = new Set(list.map(a => a.agentId))
     const missing = trusted(host).filter(h => isHostWorking(h.status) && !rowed.has(h.id))
@@ -156,6 +159,7 @@ async function reconcilePass($: EngineInterface): Promise<void> {
   const list = await read($, agents)
   if (apply(list) === list) return
   const next = await update($, agents, apply)
+  for (const id of revive) confirmRevived(id, next)
   for (const a of next) {
     if (!a.agentId) continue
     if (a.status === 'running') noteRunning(a.agentId)
