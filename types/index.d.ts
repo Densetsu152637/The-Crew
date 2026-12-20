@@ -98,6 +98,8 @@ export type Panel = {
   isStripList?: boolean
   /** Which page of the finished strip (or its list, or the collapsed strip) is shown; 0 is the first. */
   stripPage?: number
+  /** Which page of running cards is drawn, when they take more than one. */
+  runningPage?: number
 }
 
 declare module 'claude-code' {

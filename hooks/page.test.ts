@@ -2,6 +2,7 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import { TREE_CHARS } from './draw.ts'
+import { LIVE_KEEP, LIVE_SLACK } from './fold.ts'
 
 // A long session's finished runs page instead of being cut: the strip, its list and the collapsed strip
 // each hold what fits the tree, with Previous and Next to reach the rest.
@@ -27,6 +28,8 @@ const session = async ($: Engine, on: On) => {
   await $.turn.start({ turnId: 'm1', text: 'go' } as never)
 }
 
+// How many finished runs stay live after `n` finish: past LIVE_KEEP + LIVE_SLACK the oldest fold, LIVE_KEEP kept.
+const liveAfter = (n: number): number => (n <= LIVE_KEEP + LIVE_SLACK ? n : LIVE_KEEP + ((n - LIVE_KEEP - LIVE_SLACK - 1) % (LIVE_SLACK + 1)))
 const PROFILES = ['implementer', 'explorer', 'tester', 'critic', 'researcher', 'debugger', 'auditor', 'navigator']
 // `count` subagents of mixed profiles, the first `done` of them finished and the rest still running.
 const finished = async ($: Engine, count: number, done = count) => {
@@ -54,7 +57,6 @@ const DONE = /^\d+ agents: Task /
 const ALL = /^\d+ agents: /
 // The runs a strip draws, each crab titled with its run's name and state ("Task 3: …: finished").
 const named = (source: string): string[] => [...source.matchAll(/<title>([^<]*)<\/title>/g)].map(m => String(m[1]).slice(0, String(m[1]).lastIndexOf(': ')))
-const pageLabel = async (ui: Ui) => (await ui.find({ type: 'Text', text: /^\d+–\d+ of \d+$/ })) !== undefined
 
 // Calls `each` on every page from the one shown, pressing Next until there is none; returns how many pages.
 const eachPage = async (ui: Ui, each: () => Promise<void>): Promise<number> => {
@@ -68,7 +70,7 @@ const eachPage = async (ui: Ui, each: () => Promise<void>): Promise<number> => {
   }
 }
 
-test('page: 400 finished runs page through the strip and its list, with no "+N" and every run reached', { timeoutMs: 120_000 } as never, async ($, on) => {
+test('page: 400 finished runs: the strip holds the live runs and one folded crab, the list reaches every run', { timeoutMs: 120_000 } as never, async ($, on) => {
   await session($, on)
   await finished($, 400)
   const ui = await mount($)
@@ -79,13 +81,10 @@ test('page: 400 finished runs page through the strip and its list, with no "+N" 
     const el = await strip(ui, DONE)
     expect(String(el?.props.source)).not.toMatch(/>\+\d+<\/text>/)
     for (const name of named(String(el?.props.source))) runs.add(name)
-    expect(await pageLabel(ui)).toBe(true)
   })
-  expect(pages).toBeGreaterThan(1)
-  expect(seen.size + runs.size).toBe(400)
-  // The last page ends the count, has no Next and goes back with Previous.
-  expect(await ui.find({ type: 'Text', text: /^\d+–(\d+) of \1$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: 'strip-pages-prev' })).toBeDefined()
+  // The live runs, each a row or a crab of its own, and one crab for the runs folded out of the live list.
+  expect(pages).toBeGreaterThanOrEqual(1)
+  expect(seen.size + runs.size).toBe(liveAfter(400) + 1)
   expect(await ui.find({ type: 'Text', text: /more not shown/ })).toBeUndefined()
 
   // List on opens on its first page, its rows in place of the strip, and pages through every run.
@@ -98,20 +97,20 @@ test('page: 400 finished runs page through the strip and its list, with no "+N" 
     expect(lite.length).toBeGreaterThan(0)
     for (const b of lite) listed.add(String(b.key).slice(5))
   })
+  // Opened, the list reads the archived runs too: every run, the folded crab opened up.
   expect(listPages).toBeGreaterThan(1)
-  expect(listed.size).toBe(runs.size)
+  expect(listed.has('crew:folded')).toBe(false)
   expect(seen.size + listed.size).toBe(400)
-  // List off returns to the strip's first page.
+  // List off returns to the strip, the archived runs left unread again.
   await ui.press({ key: 'strip-list' })
-  expect(await ui.find({ type: 'Text', text: /^1–\d+ of \d+$/ })).toBeDefined()
+  expect(await strip(ui, DONE)).toBeDefined()
   await ui.unmount()
 })
 
-test('page: the collapsed strip pages too, the main session on its first page', { timeoutMs: 120_000 } as never, async ($, on) => {
+test('page: the collapsed strip opens on the main session, with the live runs and the folded crab', { timeoutMs: 120_000 } as never, async ($, on) => {
   await session($, on)
   await finished($, 400)
   const ui = await mount($)
-  await ui.press({ key: 'strip-pages-next' })
   await ui.press({ key: 'compact' })
   // Collapsing opens on the first page, whatever page the finished strip was on.
   expect(named(String((await strip(ui, ALL))?.props.source))[0]).toBe('Main session')
@@ -121,8 +120,9 @@ test('page: the collapsed strip pages too, the main session on its first page', 
     expect(String(el?.props.source)).not.toMatch(/>\+\d+<\/text>/)
     for (const name of named(String(el?.props.source))) runs.add(name)
   })
-  expect(pages).toBeGreaterThan(1)
-  expect(runs.size).toBe(401)
+  expect(pages).toBeGreaterThanOrEqual(1)
+  // The main session, the live finished runs and one crab for the runs folded out of the live list.
+  expect(runs.size).toBe(1 + liveAfter(400) + 1)
   await ui.unmount()
 })
 
@@ -145,7 +145,8 @@ test('page: the usage chart\'s controls are three rows: window and paging, metri
 const treeOf = async (ui: Ui) => JSON.stringify(await ui.drawn()).length
 // How many runs the strip's page shows, from its label "1–24 of 160".
 const onPage = async (ui: Ui) => {
-  const label = await ui.find({ type: 'Text', text: /^\d+–\d+ of \d+$/ })
+  // The strip's own pager: running cards that page have one of their own.
+  const label = await ui.find({ type: 'Box', key: 'strip-pages' })
   const [, from, to] = JSON.stringify(label).match(/(\d+)–(\d+) of \d+/) ?? []
   return Number(to) - Number(from) + 1
 }
@@ -159,7 +160,8 @@ test('page: with a few running, every page of the strip and of its list stays in
   await eachPage(ui, async () => {
     const el = await strip(ui, DONE)
     const names = named(String(el?.props.source))
-    expect(String(el?.props.alt)).toMatch(new RegExp(`^${names.length} agents: ${names[0]}: finished`))
+    // The folded crab counts the runs it stands for.
+    expect(Number(/^(\d+) agents: /.exec(String(el?.props.alt))?.[1])).toBeGreaterThanOrEqual(names.length)
     for (const name of names) runs.add(name)
   })
   expect(runs.size).toBeGreaterThan(100)
@@ -168,7 +170,7 @@ test('page: with a few running, every page of the strip and of its list stays in
   await ui.unmount()
 })
 
-test('page: many running agents leave the finished strip a page of crabs, not one or two', { timeoutMs: 120_000 } as never, async ($, on) => {
+test('page: many running agents are whole cards, and the finished strip still keeps a page of crabs', { timeoutMs: 120_000 } as never, async ($, on) => {
   await session($, on)
   await finished($, 200, 160)
   const ui = await mount($)
@@ -184,6 +186,7 @@ test('page: many running agents leave the finished strip a page of crabs, not on
 })
 
 const collapsedPages = async ($: Engine, on: On, done: number) => {
+  const running = 300 - done
   await session($, on)
   await finished($, 300, done)
   const ui = await mount($)
@@ -193,7 +196,8 @@ const collapsedPages = async ($: Engine, on: On, done: number) => {
   await eachPage(ui, async () => {
     for (const name of named(String((await strip(ui, ALL))?.props.source))) runs.add(name)
   })
-  expect(runs.size).toBe(301)
+  // The main session, the running, the live finished runs and the one folded crab.
+  expect(runs.size).toBe(1 + running + liveAfter(done) + 1)
   await ui.unmount()
 }
 test('page: every page of the collapsed strip of 300 runs stays in the tree budget', { timeoutMs: 120_000 } as never, async ($, on) => {

@@ -77,13 +77,13 @@ export type PageInfo = { page: number; pages: number; from: number; shown: numbe
  * @param key - the pager's element key, a prefix of its buttons'
  * @returns the pager, or null with one page
  */
-export const pager = ({ act, kit: { Box, Text, Button }, s }: PaneCtx, key: string, { page, pages, from, shown, total }: PageInfo) =>
+export const pager = ({ act, kit: { Box, Text, Button }, s }: PaneCtx, key: string, { page, pages, from, shown, total }: PageInfo, field: 'stripPage' | 'runningPage' = 'stripPage') =>
   pages > 1 ? (
     <Box key={key} flexDirection="row" gap={2}>
-      {page > 0 && <Button key={`${key}-prev`} label={s.previous} plain onPress={() => act.patch(prev => ({ ...prev, stripPage: page - 1 }))} />}
+      {page > 0 && <Button key={`${key}-prev`} label={s.previous} plain onPress={() => act.patch(prev => ({ ...prev, [field]: page - 1 }))} />}
       <Text key={`${key}-at`} dimColor wrap="truncate-end">
         {`${from + 1}–${from + shown} ${s.ofWord} ${total}`}
       </Text>
-      {page < pages - 1 && <Button key={`${key}-next`} label={s.next} plain onPress={() => act.patch(prev => ({ ...prev, stripPage: page + 1 }))} />}
+      {page < pages - 1 && <Button key={`${key}-next`} label={s.next} plain onPress={() => act.patch(prev => ({ ...prev, [field]: page + 1 }))} />}
     </Box>
   ) : null

@@ -518,7 +518,7 @@ test('settings: startCollapsed off leaves a collapsed panel with nothing on it c
   await again.unmount()
 })
 
-test('extras: List on does not count runs the strip draws as hidden', async ($, on) => {
+test('extras: List on does not count runs the strip draws as hidden', { timeoutMs: 30_000 } as never, async ($, on) => {
   mock.clock(on, { now: NOW })
   mock.env(on, { LANG: 'en_US.UTF-8' })
   on('settings.read', async () => ({ value: {} }) as never)

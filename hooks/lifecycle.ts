@@ -3,6 +3,7 @@ import type { EngineInterface, HookOf, MatchedHook, PluginOptions, SessionUsage 
 
 import { COMMAND, PANE, PANEL_INITIAL } from './atoms.ts'
 import { resetBand } from './band.tsx'
+import { resetArchive } from './fold.ts'
 import { tr } from './format.ts'
 import { safely } from './guard.ts'
 import { projectKey } from './keep.ts'
@@ -70,6 +71,7 @@ export async function onSessionStart($: EngineInterface, e: StartArgs[1], next: 
   // A reload starts from nothing: no timer of the old module, no drawing kept.
   resetLiveness()
   resetTracking()
+  resetArchive()
   forgetLastSaved()
   memo.reset()
   resetBand()

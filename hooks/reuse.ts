@@ -3,6 +3,7 @@ import type { EngineInterface, HookOf, MatchedHook } from 'claude-code'
 
 import type { AgentRun } from '../types'
 
+import { isArchived, reviveArchived } from './fold.ts'
 import { safely } from './guard.ts'
 import { hostAgents, syncTicker } from './liveness.ts'
 import { newRoot, newRun, renew } from './runs.ts'
@@ -69,6 +70,12 @@ export async function adoptAgent($: EngineInterface, agentId: string, at: number
     noteRowed(agentId)
     return false
   }
+  // A run folded out of the live list comes back as its own row, finished, for the caller to mark reused.
+  if (isArchived(agentId)) {
+    await update($, agents, list => reviveArchived(list, agentId))
+    noteRowed(agentId)
+    return false
+  }
   const host = await hostAgents($)
   const info = host?.find(l => l.id === agentId)
   if (host && !info) return false
@@ -131,9 +138,14 @@ export async function onSendMessage($: EngineInterface, e: Parameters<SendMessag
   const to = typeof input.to === 'string' ? input.to.replace(/\s*\[[^\]]*\]$/, '').trim() : ''
   // The row this message resumes, renewed before the send (null when it resumes none).
   const row = await safely($, 'message', async (): Promise<AgentRun | null> => {
-    const list = await read($, agents)
-    if (!to || !list.some(a => a.agentId && a.status !== 'running')) return null
-    const id = list.some(a => a.agentId === to) ? to : await listedId($, to)
+    let list = await read($, agents)
+    if (!to || (!list.some(a => a.agentId && a.status !== 'running') && !isArchived(to))) return null
+    const id = list.some(a => a.agentId === to) || isArchived(to) ? to : await listedId($, to)
+    // A run folded out of the live list comes back as its own row before it is renewed.
+    if (id && isArchived(id) && !list.some(a => a.agentId === id)) {
+      list = await update($, agents, rows => reviveArchived(rows, id))
+      noteRowed(id)
+    }
     const found = id ? list.find(a => a.agentId === id) : undefined
     if (!found?.agentId || found.status === 'running') return null
     await markReused($, found.agentId, await $.clock.now(), { summary: text(input.summary), prompt: text(input.message) })

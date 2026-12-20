@@ -4,6 +4,7 @@ import type { EngineInterface, Timer } from 'claude-code'
 import type { Panel } from '../types'
 
 import { PANEL_INITIAL } from './atoms.ts'
+import { capLive } from './fold.ts'
 import { fitSnapshot, hasTelemetry, reviveSnapshot, snapshotKey, textBytes } from './keep.ts'
 import type { Snapshot } from './keep.ts'
 import { currentSessionId, projectRoot, setSessionId } from './session.ts'
@@ -136,7 +137,7 @@ export async function loadSnapshot($: EngineInterface): Promise<void> {
   const isEmpty = (await read($, agents)).length === 0 && (await read($, flow)) === null && (await read($, root)) === null
   if (!isEmpty) return
   await update($, flow, () => snapshot.flow)
-  await update($, agents, () => snapshot.agents)
+  await update($, agents, () => capLive(snapshot.agents))
   await update($, root, () => snapshot.root)
   await update($, panel, prev => ({ ...prev, ...snapshot.panel }))
 }

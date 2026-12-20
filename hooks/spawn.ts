@@ -3,6 +3,7 @@ import type { EngineInterface, HookOf, PluginOptions } from 'claude-code'
 
 import type { AgentRun } from '../types'
 
+import { capLive } from './fold.ts'
 import { norm, roleOfSpawn, windowOf } from './format.ts'
 import { safely } from './guard.ts'
 import { syncTicker } from './liveness.ts'
@@ -110,8 +111,8 @@ async function spawnFresh($: EngineInterface, e: SpawnEvent, next: SpawnNext, op
       const row: AgentRun = prior
         ? { ...prior, type: run.type, role: run.role, description: run.description, round, model: prior.model || run.model, contextMax: prior.contextMax || run.contextMax, startedAt: Math.min(prior.startedAt, run.startedAt) }
         : run
-      // Every row is kept: a cap dropped the oldest ones, their totals with them, and a reused one never showed running.
-      return [...list.filter(a => a.id !== run.id), row]
+      // No row is dropped: past the live cap the oldest finished ones fold into one row that keeps their totals.
+      return capLive([...list.filter(a => a.id !== run.id), row])
     })
     if (started.agentId) {
       noteRowed(started.agentId)

@@ -48,6 +48,11 @@ export const noteRowed = (agentId: string): void => {
   rowedAgents.add(agentId)
 }
 
+/** The agent's row was folded out of the live list: it stays finished, and a reuse gives it a new row. */
+export const noteUnrowed = (agentId: string): void => {
+  rowedAgents.delete(agentId)
+}
+
 /** Whether the agent is finished: a new input stored in its conversation then means it was reused. */
 export const isFinished = (agentId: string): boolean => finishedAgents.has(agentId)
 /** The agent finished. */

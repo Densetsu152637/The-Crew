@@ -3,6 +3,7 @@ import type { EngineInterface, HookOf } from 'claude-code'
 
 import type { AgentRun } from '../types'
 
+import { capLive } from './fold.ts'
 import { costOf, sampled, windowOf } from './format.ts'
 import { safely } from './guard.ts'
 import { hostAgents, recheck, syncTicker, touchNow } from './liveness.ts'
@@ -146,7 +147,8 @@ export async function onTurnComplete($: EngineInterface, e: Parameters<TurnCompl
       // An interrupted run is woken by an event of its own, not by a list that may not have caught up.
       if (e.reason === 'aborted') noteAborted(agentId)
       // A row follows its events alone; its conversation is not read.
-      await update($, agents, list => list.map(a => (a.agentId === agentId ? finishRow(a, e, at, isHeld) : a)))
+      // Past the live cap, the oldest finished rows fold into one (see `capLive`).
+      await update($, agents, list => capLive(list.map(a => (a.agentId === agentId ? finishRow(a, e, at, isHeld) : a))))
       await update($, now, () => at)
       await syncTicker($)
       recheck($, at)

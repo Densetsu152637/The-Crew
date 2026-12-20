@@ -60,17 +60,20 @@ test('pane: a few running agents all fit and nothing is left out', () => {
   expect(l.perList).toBe(Math.floor(l.pageRoom / 500))
 })
 
-test('pane: dozens running at once keep their first cards whole and the rest as one-line rows, all counted', () => {
+test('pane: dozens running at once are whole cards a page at a time, never one-line rows, none left out', () => {
   const running = rows(100)
   const l = layoutDesktop(budget({ running, rowChars: () => 5000 }))
   expect(l.isRunningFirst).toBe(false)
-  expect(l.full.size).toBeGreaterThan(0)
-  expect(l.lite.size).toBeGreaterThan(0)
-  // Once one row is a one-line row, every later one is too.
-  const lastFull = Math.max(...[...l.full].map(a => a.id))
-  const firstLite = Math.min(...[...l.lite].map(a => a.id))
-  expect(lastFull).toBeLessThan(firstLite)
-  expect(l.hidden).toBe(100 - l.full.size - l.lite.size)
+  expect(l.lite.size).toBe(0)
+  expect(l.full.size).toBe(l.runningPages.shown)
+  expect(l.runningPages.pages).toBeGreaterThan(1)
+  expect(l.hidden).toBe(0)
+  // A later page starts where the one before it ended, and the last is clamped to the pages there are.
+  const second = layoutDesktop(budget({ running, rowChars: () => 5000, runningPage: 1 }))
+  expect(second.runningPages.from).toBe(l.runningPages.shown)
+  expect([...second.full][0]).toBe(running[l.runningPages.shown])
+  const past = layoutDesktop(budget({ running, rowChars: () => 5000, runningPage: 999 }))
+  expect(past.runningPages.page).toBe(past.runningPages.pages - 1)
 })
 
 test('pane: the role table takes what is left only when it fits, and a third of it when cards compete', () => {

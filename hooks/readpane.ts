@@ -5,6 +5,7 @@ import type { Panel } from '../types'
 
 import { PANEL_INITIAL } from './atoms.ts'
 import { DESKTOP_MS } from './draw.ts'
+import { archivedRuns } from './fold.ts'
 import { addSurface, syncTicker } from './liveness.ts'
 import { NO_OTHERS, readOthers } from './others.ts'
 import type { PaneState } from './pane.ts'
@@ -48,5 +49,5 @@ export async function readPane($: EngineInterface, options: PluginOptions, targe
   // Up to the next whole minute, so the drawing is reused within a minute and a run started now stays in it.
   const usageAt = hasFinished ? Math.ceil(Math.max(at, await $.clock.now()) / MINUTE_MS) * MINUTE_MS : at
   const isAllSessions = options.showChart !== 'off' && hasFinished && p.usageScope === 'all'
-  return { list, f, p, main, isDesktop, at, clockAt, minute: Math.floor(clockAt / DESKTOP_MS), isBusyNow, usageAt, isAllSessions, others: isAllSessions ? await readOthers($) : NO_OTHERS }
+  return { list, f, p, main, isDesktop, at, clockAt, minute: Math.floor(clockAt / DESKTOP_MS), isBusyNow, usageAt, isAllSessions, others: isAllSessions ? await readOthers($) : NO_OTHERS, archived: archivedRuns() }
 }

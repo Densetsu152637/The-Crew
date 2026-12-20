@@ -3,6 +3,7 @@ import type { PluginOptions } from 'claude-code'
 import type { AgentRun, Flow, Panel } from '../types'
 import { TREE_CHARS, LITE_COST, LITE_KEPT, PANE_GUTTER, costByRole, crewStats, headerLines, headerRows, overviewOf } from './draw.ts'
 import { plannedOf } from './flow.ts'
+import { expandFold } from './fold.ts'
 import type { Planned } from './flow.ts'
 import { averageRate, byStart, isFolded, jsonChars, sessionRate, totals } from './format.ts'
 import { USAGE_COLS } from './usage.ts'
@@ -57,6 +58,9 @@ export type PaneState = {
   usageAt: number
   isAllSessions: boolean
   others: OtherSessions
+  // The finished rows folded out of the live list this process (see fold.ts), oldest first; listed only when the
+  // finished list is open, and charted.
+  archived?: readonly AgentRun[]
 }
 
 /** What the state shows, as the sections and figures both surfaces draw from. */
@@ -86,6 +90,12 @@ export type PaneView = {
   hasEarlier: boolean
 }
 
+/**
+ * The finished runs past the rows drawn, by start. The archived runs are added only while the list is open: then the
+ * folded row stands only for what the archive does not hold (runs folded out of a stored copy), or goes.
+ */
+const restOf = (live: AgentRun[], archived: readonly AgentRun[]): AgentRun[] => byStart(expandFold(live, archived))
+
 /** What the pane shows of a state. Settings: each section can be left out (`showChart`, `showHighlights`, `showStrip`). */
 export function deriveView(st: PaneState, options: PluginOptions): PaneView {
   const { list, f, p, main, at, usageAt, others } = st
@@ -99,7 +109,8 @@ export function deriveView(st: PaneState, options: PluginOptions): PaneView {
   const overview = found && options.showHighlights === 'off' ? { ...found, highlights: [] } : found
   const standouts = overview ? [...overview.rows, ...overview.highlights.map(hl => hl.a)] : []
   const usageMode: UsageWindow = p.usage ?? (options.defaultWindow === 'week' || options.defaultWindow === 'total' ? options.defaultWindow : 'day')
-  const usageRuns = others.runs.length ? [...list, ...others.runs] : list
+  const archived = st.archived ?? []
+  const usageRuns = others.runs.length || archived.length ? [...archived, ...list, ...others.runs] : list
   // Earlier pages back only while a subagent started before the window shown.
   const firstStart = usageRuns.reduce((m, a) => (isFolded(a) ? m : Math.min(m, a.startedAt)), Infinity)
   const usageBack = usageMode === 'total' ? 0 : (p.usageBack ?? 0)
@@ -113,12 +124,12 @@ export function deriveView(st: PaneState, options: PluginOptions): PaneView {
     title: f && !f.isFinished ? f.title : '',
     isEmpty: list.length === 0 && planned.length === 0,
     summary: headerLines(headerRows(t, sessionRate(everyone, at), averageRate(t), false, crew)).join('; '),
-    breakdown: p.isCostOpen ? costByRole(everyone) : [],
+    breakdown: p.isCostOpen ? costByRole(expandFold(everyone, archived)) : [],
     showChart: options.showChart !== 'off',
     showStrip: options.showStrip !== 'off',
     overview,
     standouts,
-    rest: byStart(finished.filter(a => !standouts.includes(a))),
+    rest: restOf(finished.filter(a => !standouts.includes(a)), p.isStripList && options.showStrip !== 'off' ? archived : []),
     usageMode,
     usageMetric: p.usageMetric ?? 'agents',
     usageBack,
@@ -181,6 +192,8 @@ export type Budget<R extends object, P extends { title: string }> = {
   // A row drawn whole; a planned task's drawing, in characters.
   rowChars: (row: R) => number
   plannedChars: (task: P) => number
+  // The page of running cards asked for, when they take more than one (0, the first, by default).
+  runningPage?: number
 }
 
 /**
@@ -190,8 +203,10 @@ export type Budget<R extends object, P extends { title: string }> = {
 export type Layout<R extends object, P> = {
   full: ReadonlySet<R>
   lite: ReadonlySet<R>
-  // Whether every running agent's card fit before anything else took room.
+  // Whether every running agent's card fit on one page.
   isRunningFirst: boolean
+  // The running cards' pages: which one is drawn, how many there are, and where it starts and how many it holds.
+  runningPages: { page: number; pages: number; from: number; shown: number }
   hasTable: boolean
   usage: UsageChart | null
   graph: string
@@ -228,15 +243,20 @@ function place<R extends object>(l: Ledger<R>, rows: readonly R[], reserve: numb
   })
 }
 
-// Whether every running card fits beside a one-line row per standout and the strip's page controls; the sum
-// stops as soon as it passes the room, so dozens running build no drawings to find out.
-function runningFit<R extends object>(l: Ledger<R>, running: readonly R[], reserve: number, rowChars: (row: R) => number): boolean {
-  let cost = reserve
-  for (const a of running) {
-    if (cost > coarse(l.room)) break
-    cost += rowChars(a)
-  }
-  return cost <= coarse(l.room)
+// The running cards split into pages, each as many whole cards as fit the room less `reserve` (at least one): a
+// running agent is always a card, never a one-line row, and the cards past the room are a page away.
+function runningChunks<R extends object>(room: number, running: readonly R[], reserve: number, rowChars: (row: R) => number): number[] {
+  const starts: number[] = []
+  let used = Infinity
+  running.forEach((a, i) => {
+    const cost = rowChars(a)
+    if (used + cost + reserve > coarse(room)) {
+      starts.push(i)
+      used = 0
+    }
+    used += cost
+  })
+  return starts.length ? starts : [0]
 }
 
 /** The chart (and the breakdown table, when the finished section comes first) takes at most this share of what is left: a third. */
@@ -279,8 +299,19 @@ export function layoutDesktop<R extends object, P extends { title: string }>(b: 
   const l: Ledger<R> = { room: TREE_CHARS - b.header - b.details - FIXED_FULL - b.main, full: new Set(), lite: new Set() }
   const listed = [...b.running, ...b.standouts]
   const standoutReserve = Math.min(b.standouts.length, LITE_KEPT) * LITE_COST
-  const isRunningFirst = runningFit(l, b.running, standoutReserve + PAGER_COST, b.rowChars)
-  if (isRunningFirst) place(l, b.running, standoutReserve + PAGER_COST, b.rowChars)
+  // Running agents first, always as whole cards; when they take more than the room, a page of them at a time.
+  // Cards that need more than one page page within two thirds of the room, so the finished section keeps its share.
+  const reserve = standoutReserve + 2 * PAGER_COST
+  const whole = runningChunks(l.room, b.running, reserve, b.rowChars)
+  const starts = whole.length === 1 ? whole : runningChunks(l.room - coarse(l.room) / CHART_SHARE, b.running, reserve, b.rowChars)
+  const page = Math.max(0, Math.min(b.runningPage ?? 0, starts.length - 1))
+  const from = starts[page] ?? 0
+  const shownRunning = b.running.slice(from, starts[page + 1] ?? b.running.length)
+  const isRunningFirst = starts.length === 1
+  for (const a of shownRunning) {
+    l.room -= b.rowChars(a)
+    l.full.add(a)
+  }
   // The breakdown by role: first among the rest, where what is left holds it.
   const hasTable = b.tableChars > 0 && b.tableChars <= (isRunningFirst ? coarse(l.room) : coarse(l.room) / CHART_SHARE)
   if (hasTable) l.room -= b.tableChars
@@ -291,7 +322,7 @@ export function layoutDesktop<R extends object, P extends { title: string }>(b: 
   // The runs not drawn as rows keep a floor of what is left, whatever the rows after it take.
   const floor = Math.max(0, Math.min(l.room, b.floorWanted))
   l.room -= floor
-  place(l, isRunningFirst ? b.standouts : listed, 0, b.rowChars)
+  place(l, b.standouts, 0, b.rowChars)
   const shownPlanned = fitPlanned(l, b.planned, b.plannedChars)
   l.room += floor
   // Rounded down, so rows whose drawings change length by a little leave the strip's pages as they were.
@@ -300,12 +331,14 @@ export function layoutDesktop<R extends object, P extends { title: string }>(b: 
     full: l.full,
     lite: l.lite,
     isRunningFirst,
+    runningPages: { page, pages: starts.length, from, shown: shownRunning.length },
     hasTable,
     usage,
     graph,
     hasGraph,
     shownPlanned,
-    hidden: listed.length - l.full.size - l.lite.size + b.planned.length - shownPlanned.length + (b.isStripShown ? 0 : b.restCount),
+    // Running cards on other pages are a page away, not left out.
+    hidden: listed.length - (b.running.length - shownRunning.length) - l.full.size - l.lite.size + b.planned.length - shownPlanned.length + (b.isStripShown ? 0 : b.restCount),
     pageRoom,
     perList: Math.max(1, Math.floor(pageRoom / LITE_COST)),
   }

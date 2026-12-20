@@ -4,6 +4,7 @@ import type { AgentInfo, EngineInterface, Timer } from 'claude-code'
 import type { AgentRun } from '../types'
 
 import { DESKTOP_MS } from './draw.ts'
+import { capLive } from './fold.ts'
 import { HOST_GRACE_MS, HOST_MS, isHostWorking, newRun, settle, trusted } from './runs.ts'
 import { isAborted, isHeldAt, noteFinished, noteRunning } from './track.ts'
 
@@ -149,7 +150,7 @@ async function reconcilePass($: EngineInterface): Promise<void> {
     const settled = settle(list, host, at, { isHeld, isWakeable })
     const rowed = new Set(list.map(a => a.agentId))
     const missing = trusted(host).filter(h => isHostWorking(h.status) && !rowed.has(h.id))
-    return missing.length ? [...settled, ...missing.map(h => newRun(h.id, at, h))] : settled
+    return capLive(missing.length ? [...settled, ...missing.map(h => newRun(h.id, at, h))] : settled)
   }
   // `update` always writes (and redraws): only a pass that changes something calls it.
   const list = await read($, agents)

@@ -1,4 +1,5 @@
 import { toggleCompact } from './controls.tsx'
+import { expandFold } from './fold.ts'
 import { SECTION_H, costByRole, costLine, costTableHeight, costTableSvg, crewStats, detailRows, detailsHeight, detailsSvg, headerLines, headerStripHeight, headerStripSvg, sectionSvg } from './draw.ts'
 import { averageRate, fmtCost, fmtRate, jsonChars, sessionRate, totals } from './format.ts'
 import { memo } from './memo.ts'
@@ -56,7 +57,7 @@ export function deskFrame(c: PaneCtx, Svg: SvgTag, bodyColumns: number) {
   )
   // The breakdown by role, always shown above the main session's row once a subagent ran: a table in a
   // tile, each role's colour, runs, share bar, estimated cost and per cent, and a total row.
-  const deskBreakdown = list.length && !p.isRolesClosed ? costByRole(everyone) : []
+  const deskBreakdown = list.length && !p.isRolesClosed ? costByRole(expandFold(everyone, st.archived)) : []
   // Its button folds and unfolds it, and carries the session's estimated cost either way.
   const rolesToggle = list.length ? (
     <Button

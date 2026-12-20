@@ -6,6 +6,12 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-20
+
+### Changed
+- **Long sessions stay fast.** The live list keeps every running agent and the newest 100 finished runs; past 125, the oldest finished runs fold into the one row that carries their totals (cost, tokens, steps, time and failures stay exact). Their full rows stay in memory and are read only when **▸ List** is open, which then reaches every run of the session; the usage chart and the breakdown by role still count them all. Before this, every event and redraw walked the whole list: at 2,000 subagents each spawn and finish cost about 143 ms in the plugin; it now costs about 14 ms at any size. A reused agent whose run was folded comes back as its own row. After a restart, folded runs are counted, not listed, as before.
+- **Running agents are always whole cards.** They are never cut to one-line rows: when more run than the panel can draw at once, the cards page with **‹ Previous** and **Next ›** within two thirds of the panel, and the finished section keeps the rest.
+
 ## [2.2.0] - 2026-12-20
 
 ### Added

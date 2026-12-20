@@ -108,8 +108,9 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     chart,
     rowChars: a => rows.rowCost(a, { hasViewButton: Boolean(a.agentId) }),
     plannedChars: pl => rows.plannedDrawing(pl).length,
+    runningPage: p.runningPage,
   })
-  const { full, lite, hasTable, usage, graph, hasGraph, shownPlanned, hidden } = layout
+  const { full, lite, runningPages, hasTable, usage, graph, hasGraph, shownPlanned, hidden } = layout
   const rested = restPaging(c, d, layout, { restIcons, isListed })
   const stripList = isListed ? rested.runs : []
   const note = usageNote(c)
@@ -139,6 +140,7 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     ),
     running.length > 0 && d.section('h-run', `${s.running} · ${running.length}`, runningColors),
     ...running.map(a => row(a, s.isRunning)),
+    pager(c, 'running-pages', { ...runningPages, total: running.length }, 'runningPage'),
   ]
   const plannedPart = [
     planned.length > 0 && d.section('h-plan', `${s.planned} · ${planned.length}`),
@@ -164,7 +166,7 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     hasGraph && note,
     ...(overview?.rows.map(a => row(a, s.isFinished)) ?? []),
     ...shownHighlights.map(hl => row(hl.a, s.isFinished)),
-    rested.strip && <Svg key="strip-done" source={rested.strip.source} alt={`${rested.runs.length} ${s.agentsCount}: ${stripAlt(rested.runs)}`} width={W} height={rested.strip.height} />,
+    rested.strip && <Svg key="strip-done" source={rested.strip.source} alt={`${rested.runs.reduce((n, a) => n + runCount(a), 0)} ${s.agentsCount}: ${stripAlt(rested.runs)}`} width={W} height={rested.strip.height} />,
     rest.length > 0 && showStrip && (
       <Button
         key="strip-list"
