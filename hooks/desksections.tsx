@@ -10,7 +10,7 @@ import type { Planned } from './flow.ts'
 import { fmtCost, jsonChars, modelName, roleOf, runCount } from './format.ts'
 import { memo } from './memo.ts'
 import { FIT_HEADING, fitChars, fitLine, fitRowsOf, fitTop } from './modelfit.ts'
-import { LIST_FLOOR, PAGER_COST, STRIP_FLOOR, chainLineCount, kidRowsOf, layoutDesktop, listStarts, spacerHeight } from './pane.ts'
+import { LIST_FLOOR, PAGER_COST, STRIP_FLOOR, chainGroupOf, chainLineCount, kidRowsOf, layoutDesktop, listStarts, spacerHeight } from './pane.ts'
 import type { ChartSource, Layout } from './pane.ts'
 import type { PaneCtx } from './panectx.ts'
 import { stripAlt, stripIcon, stripPages, stripRoom, stripSvg } from './strip.ts'
@@ -131,11 +131,12 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
   const restIcons = showStrip && !isListed ? v.stripRest.map(stripIcon) : []
   const floorWanted = restFloor(c, W, { restIcons, isListed })
   const chart = chartSource(c, W)
+  const group = chainGroupOf(v.chains, p)
   const layout = layoutDesktop({
     header: jsonChars(d.headStrip),
     details: p.isHeaderOpen ? jsonChars(d.headGrid) : 0,
     // The main session's row, and the spawned sessions' lines under it.
-    main: (main ? rows.rowCost(main, { hasViewButton: false }) : 0) + childChars(c),
+    main: (main ? rows.rowCost(main, { hasViewButton: false }) : 0) + childChars(c) + (!p.isChainsClosed && group.pages > 1 ? PAGER_COST : 0),
     running,
     standouts,
     planned,
@@ -147,11 +148,16 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     rowChars: a => rows.rowCost(a, { hasViewButton: Boolean(a.agentId) }),
     plannedChars: pl => rows.plannedDrawing(pl).length,
     runningPage: p.runningPage,
-    chainLines: chainLineCount(v.chains, p.openChains),
+    // The task chains: their heading alone while folded, else the group of CHAIN_GROUP shown.
+    chainLines: v.chains.length === 0 ? 0 : p.isChainsClosed ? 1 : chainLineCount(group.shown, p.openChains),
     chainPage: p.chainPage,
   })
   const { full, lite, runningPages, hasTable, usage, graph, hasGraph, shownPlanned, hidden, shownChainLines, chainPages } = layout
-  const chainRowCount = Math.max(0, chainLineCount(v.chains, p.openChains) - 1)
+  const chainRowCount = Math.max(0, chainLineCount(group.shown, p.openChains) - 1)
+  // Folded, the chains are their heading alone, drawn whatever room is left.
+  const isChainsFolded = Boolean(p.isChainsClosed) && v.chains.length > 0
+  // The groups of chains page past one group, apart from the page of rows the budget gives one group.
+  const groupPager = !p.isChainsClosed && group.pages > 1 ? pager(c, 'chain-groups', { page: group.page, pages: group.pages, from: group.from, shown: group.shown.length, total: v.chains.length }, 'chainGroup') : null
   const chainPager = shownChainLines > 0 ? pager(c, 'chain-pages', { ...chainPages, total: chainRowCount }, 'chainPage') : null
   // The model-fit table, only in the opened list: its top rows by runs, out of the list page's room, leaving it LIST_FLOOR rows.
   const fit = isListed ? fitTop(fitRowsOf(st), Math.min(layout.pageRoom / 2, layout.pageRoom - LIST_FLOOR * LITE_COST)) : []
@@ -171,7 +177,7 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     hasRestPager: rested.pager !== null,
     stripList: stripList.length,
     // The spawned sessions' heading and lines are text rows too.
-    lite: lite.size + childRowCount(c) + shownChainLines + (chainPager ? 1 : 0) + (fit.length ? fit.length + 1 : 0),
+    lite: lite.size + childRowCount(c) + (isChainsFolded ? 1 : shownChainLines) + (chainPager ? 1 : 0) + (groupPager ? 1 : 0) + (fit.length ? fit.length + 1 : 0),
   })
   const runningColors = running.map(a => colorOf(roleOf(a)))
   const finishedCount = finished.reduce((n, a) => n + runCount(a), 0)
@@ -189,9 +195,17 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     ...running.map(a => row(a, s.isRunning)),
     pager(c, 'running-pages', { ...runningPages, total: running.length }, 'runningPage'),
     // The task chains, the page of rows the budget gave them after their heading, and their pager past one page.
-    shownChainLines > 0 && d.section('h-chain', `${s.chains} · ${v.chains.length}`),
-    ...(shownChainLines > 0 ? chainRows(c).slice(chainPages.from, chainPages.from + chainPages.shown) : []),
+    (shownChainLines > 0 || isChainsFolded) && (
+      <Button
+        key="h-chain"
+        label={`${p.isChainsClosed ? '▸' : '▾'} ${s.chains} · ${v.chains.length}`}
+        plain
+        onPress={() => act.patch(prev => ({ ...prev, isChainsClosed: !prev.isChainsClosed, chainPage: 0 }))}
+      />
+    ),
+    ...(shownChainLines > 0 ? chainRows(c, group.shown).slice(chainPages.from, chainPages.from + chainPages.shown) : []),
     chainPager,
+    groupPager,
   ]
   const plannedPart = [
     planned.length > 0 && d.section('h-plan', `${s.planned} · ${planned.length}`),

@@ -6,6 +6,11 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-21
+
+### Changed
+- **Task chains fold and page by ten.** The heading (`▾ Task chains · N`) folds the section to itself. The chains are shown ten at a time, with **‹ Previous** and **Next ›** (`11–20 of 34`); a group whose open chains list more runs than the room still pages its rows as before. The terminal does the same.
+
 ## [2.4.1] - 2026-12-21
 
 ### Changed

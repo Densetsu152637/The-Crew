@@ -77,7 +77,7 @@ export type PageInfo = { page: number; pages: number; from: number; shown: numbe
  * @param key - the pager's element key, a prefix of its buttons'
  * @returns the pager, or null with one page
  */
-export const pager = ({ act, kit: { Box, Text, Button }, s }: PaneCtx, key: string, { page, pages, from, shown, total }: PageInfo, field: 'stripPage' | 'runningPage' | 'chainPage' = 'stripPage') =>
+export const pager = ({ act, kit: { Box, Text, Button }, s }: PaneCtx, key: string, { page, pages, from, shown, total }: PageInfo, field: 'stripPage' | 'runningPage' | 'chainPage' | 'chainGroup' = 'stripPage') =>
   pages > 1 ? (
     <Box key={key} flexDirection="row" gap={2}>
       {page > 0 && <Button key={`${key}-prev`} label={s.previous} plain onPress={() => act.patch(prev => ({ ...prev, [field]: page - 1 }))} />}

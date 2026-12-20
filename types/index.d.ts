@@ -149,6 +149,10 @@ export type Panel = {
   // --- crew insights (wt-b).
   /** The task chains opened to their runs, by chain key. */
   openChains?: string[]
+  /** The task chains section is folded to its heading. */
+  isChainsClosed?: boolean
+  /** Which group of CHAIN_GROUP task chains is shown (0, the first, by default). */
+  chainGroup?: number
   /** The spawned sessions section is folded to its heading. */
   isKidsClosed?: boolean
   /** The spawned sessions (by record id) whose lines are open, listing their runs. */

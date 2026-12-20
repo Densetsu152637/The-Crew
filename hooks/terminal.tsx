@@ -1,6 +1,6 @@
 import type { AgentRun } from '../types'
 
-import { toggleCompact, usageControls, usageNote } from './controls.tsx'
+import { pager, toggleCompact, usageControls, usageNote } from './controls.tsx'
 import { colorOf } from './crabs.ts'
 import { fmtRunway } from './ctxfill.ts'
 import { chainRunText, chainText } from './deskchains.tsx'
@@ -10,7 +10,7 @@ import type { Planned } from './flow.ts'
 import { averageRate, byStart, ctxOf, elapsed, fmtCost, fmtMinutes, fmtRate, fmtTime, fmtTokens, progressOf, rateOf, roleLabel, roleOf, roleWord, runModel, runTitle, sessionRate } from './format.ts'
 import { FIT_HEADING, fitLine, fitRowsOf } from './modelfit.ts'
 import { nudgeControls } from './nudge.tsx'
-import { chainLinesShown, kidRowsOf } from './pane.ts'
+import { chainGroupOf, chainLinesShown, kidRowsOf } from './pane.ts'
 import type { PaneCtx } from './panectx.ts'
 import { quietFor } from './quiet.ts'
 import { fmtTools } from './toolmix.ts'
@@ -216,13 +216,12 @@ function terminalChains(c: PaneCtx, cols: number) {
   const open = new Set(st.p.openChains ?? [])
   const toggle = (key: string) => () =>
     act.patch(prev => ({ ...prev, openChains: (prev.openChains ?? []).includes(key) ? (prev.openChains ?? []).filter(k => k !== key) : [...(prev.openChains ?? []), key] }))
-  const { shown, more } = chainLinesShown(v.chains, st.p.openChains)
+  const group = chainGroupOf(v.chains, st.p)
+  const { shown, more } = chainLinesShown(group.shown, st.p.openChains)
   return (
     <Box key="chains" flexDirection="column">
       <Text dimColor>{'─'.repeat(Math.min(cols, RULE_MAX))}</Text>
-      <Text dimColor>
-        {s.chains} · {v.chains.length}
-      </Text>
+      <Button key="h-chain" label={`${st.p.isChainsClosed ? '▸' : '▾'} ${s.chains} · ${v.chains.length}`} plain onPress={() => act.patch(prev => ({ ...prev, isChainsClosed: !prev.isChainsClosed }))} />
       {shown.map(({ chain: ch, run: a }) =>
         a ? (
           <Text key={`chain-${ch.key}-${a.id}`} wrap="truncate-end">
@@ -239,6 +238,7 @@ function terminalChains(c: PaneCtx, cols: number) {
         ),
       )}
       {more > 0 && <Text dimColor>{`+${more} ${s.moreWord}`}</Text>}
+      {!st.p.isChainsClosed && group.pages > 1 && pager(c, 'chain-groups', { page: group.page, pages: group.pages, from: group.from, shown: group.shown.length, total: v.chains.length }, 'chainGroup')}
     </Box>
   )
 }
@@ -246,7 +246,7 @@ function terminalChains(c: PaneCtx, cols: number) {
 // The finished runs past the rows drawn, as glyphs: those of no task chain, and those of a chain the list above
 // cut short (see chainLinesShown), so every finished run shows somewhere.
 function restGlyphs({ st, v }: PaneCtx): AgentRun[] {
-  const cut = new Set(chainLinesShown(v.chains, st.p.openChains).cut.flatMap(ch => ch.runs))
+  const cut = new Set(chainLinesShown(chainGroupOf(v.chains, st.p).shown, st.p.openChains).cut.flatMap(ch => ch.runs))
   if (cut.size === 0) return v.stripRest
   const loose = new Set(v.stripRest)
   return v.rest.filter(a => cut.has(a) || loose.has(a))

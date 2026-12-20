@@ -37,10 +37,10 @@ const toggle = (c: PaneCtx, key: string) => () =>
  * @param c - the pane's context
  * @returns the rows, each an element
  */
-export function chainRows(c: PaneCtx) {
-  const { act, kit: { Box, Text, Button }, st, v } = c
+export function chainRows(c: PaneCtx, chains: readonly Chain[] = c.v.chains) {
+  const { act, kit: { Box, Text, Button }, st } = c
   const open = new Set(st.p.openChains ?? [])
-  return v.chains.flatMap(ch => {
+  return chains.flatMap(ch => {
     const isOpen = open.has(ch.key)
     const head = (
       <Box key={`chain-${ch.key}`} flexDirection="row" gap={1}>

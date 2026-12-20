@@ -280,7 +280,10 @@ test('chains: a chain keeps its key through a SendMessage re-title, and lists it
   // The innovator is sent round 2 under a new title, with no task ID in the message.
   await $.tool.call({ tool: 'SendMessage', to: 'a-t1', summary: 'Round 2 of the ideas', message: 'Revise per the critic.' } as never)
   const shown = await texts($)
-  expect(shown).toContain('Task chains · 1')
+  // The heading is the section's fold toggle.
+  const ui0 = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'crew-agents', props: terminalPane } as never)
+  expect(String((await ui0.find({ type: 'Button', key: 'h-chain' }))?.props.label)).toBe('▾ Task chains · 1')
+  await ui0.unmount()
   const line = shown.find(t => t.includes('2 rounds'))
   expect(line).toBeDefined()
   expect(line).toContain('innovator')
@@ -437,19 +440,57 @@ test('pane: thirty chained finished runs beside six running cards are each reach
   expect([...listed].sort()).toEqual([...ids].sort())
   await ui.press({ key: 'strip-list' })
   // Through the chains: open every chain, page by page, then read every page of their rows from the first.
-  for (let guard = 0; guard < 200; guard++) {
-    const closed = (await ui.findAll({ type: 'Button' })).find(b => String(b.key).startsWith('chain-toggle-') && b.text.startsWith('▸'))
-    if (closed) await ui.press({ key: String(closed.key) })
-    else if (await ui.find({ type: 'Button', key: 'chain-pages-next' })) await ui.press({ key: 'chain-pages-next' })
-    else break
-  }
-  while (await ui.find({ type: 'Button', key: 'chain-pages-prev' })) await ui.press({ key: 'chain-pages-prev' })
   const chained = new Set<string>()
-  await reached(chained, 'chain-view-')
-  while (await ui.find({ type: 'Button', key: 'chain-pages-next' })) {
-    await ui.press({ key: 'chain-pages-next' })
+  // Every group of chains (CHAIN_GROUP at a time): open each chain in it, then read every page of its rows.
+  for (let group = 0; group < 50; group++) {
+    for (let guard = 0; guard < 200; guard++) {
+      const closed = (await ui.findAll({ type: 'Button' })).find(b => String(b.key).startsWith('chain-toggle-') && b.text.startsWith('▸'))
+      if (closed) await ui.press({ key: String(closed.key) })
+      else if (await ui.find({ type: 'Button', key: 'chain-pages-next' })) await ui.press({ key: 'chain-pages-next' })
+      else break
+    }
+    while (await ui.find({ type: 'Button', key: 'chain-pages-prev' })) await ui.press({ key: 'chain-pages-prev' })
     await reached(chained, 'chain-view-')
+    while (await ui.find({ type: 'Button', key: 'chain-pages-next' })) {
+      await ui.press({ key: 'chain-pages-next' })
+      await reached(chained, 'chain-view-')
+    }
+    if (!(await ui.find({ type: 'Button', key: 'chain-groups-next' }))) break
+    await ui.press({ key: 'chain-groups-next' })
   }
   expect([...chained].sort()).toEqual([...ids].sort())
+  await ui.unmount()
+})
+
+test('chains: the section folds to its heading, and its chains page ten at a time', { timeoutMs: 60_000 } as never, async ($, on) => {
+  await session($, on)
+  for (let i = 0; i < 25; i++) {
+    await $.agent.spawn(spawn(`c${i}`, `Task ID: chain-${String(i).padStart(2, '0')}/impl-r1\nProfile: implementer`))
+    await finish($, `c${i}`)
+    // A chain is two or more runs sharing a key: an implementer and its critic.
+    await $.agent.spawn(spawn(`k${i}`, `Task ID: chain-${String(i).padStart(2, '0')}/critic-r1
+Profile: critic`))
+    await finish($, `k${i}`)
+  }
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: desktopPane })
+  const toggles = async () => (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('chain-toggle-')).length
+  const heading = async () => String((await ui.find({ type: 'Button', key: 'h-chain' }))?.props.label)
+  expect(await heading()).toBe('▾ Task chains · 25')
+  expect(await toggles()).toBe(10)
+  expect(await ui.find({ type: 'Text', text: '1–10 of 25' })).toBeDefined()
+  await ui.press({ key: 'chain-groups-next' })
+  expect(await toggles()).toBe(10)
+  expect(await ui.find({ type: 'Text', text: '11–20 of 25' })).toBeDefined()
+  await ui.press({ key: 'chain-groups-next' })
+  expect(await toggles()).toBe(5)
+  expect(await ui.find({ type: 'Button', key: 'chain-groups-next' })).toBeUndefined()
+  // Folded: the heading alone, no chains and no pager; unfolded again on the group it was on.
+  await ui.press({ key: 'h-chain' })
+  expect(await heading()).toBe('▸ Task chains · 25')
+  expect(await toggles()).toBe(0)
+  expect(await ui.find({ type: 'Button', key: 'chain-groups-prev' })).toBeUndefined()
+  await ui.press({ key: 'h-chain' })
+  expect(await toggles()).toBe(5)
+  expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_CHARS)
   await ui.unmount()
 })

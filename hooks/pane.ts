@@ -128,6 +128,20 @@ export function childrenShown<C>(kids: readonly C[]): { shown: readonly C[]; mor
   return { shown: kids.slice(0, CHILD_LINES), more: Math.max(0, kids.length - CHILD_LINES) }
 }
 
+/** The task chains are shown this many at a time, with a pager past one group. */
+export const CHAIN_GROUP = 10
+
+/**
+ * The group of task chains shown: none while the section is folded, else CHAIN_GROUP of them from the group asked
+ * for (clamped to the groups there are), with the pager's figures.
+ */
+export function chainGroupOf<C>(chains: readonly C[], p: { isChainsClosed?: boolean; chainGroup?: number }): { shown: readonly C[]; page: number; pages: number; from: number } {
+  const pages = Math.max(1, Math.ceil(chains.length / CHAIN_GROUP))
+  const page = Math.max(0, Math.min(p.chainGroup ?? 0, pages - 1))
+  const from = page * CHAIN_GROUP
+  return { shown: p.isChainsClosed ? [] : chains.slice(from, from + CHAIN_GROUP), page, pages, from }
+}
+
 /** The text rows a chain list takes: a heading, then a line per chain and a line per run of each open chain. */
 export function chainLineCount(chains: readonly Chain[], open: readonly string[] | undefined): number {
   if (chains.length === 0) return 0
