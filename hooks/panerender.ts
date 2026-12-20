@@ -5,6 +5,7 @@ import { PANEL_INITIAL } from './atoms.ts'
 import type { PANE } from './atoms.ts'
 import { drawDesktop } from './desktop.tsx'
 import { tr } from './format.ts'
+import { safely } from './guard.ts'
 import { memo } from './memo.ts'
 import { dropOthers } from './others.ts'
 import { deriveView } from './pane.ts'
@@ -39,6 +40,12 @@ export async function drawPane($: EngineInterface, e: Parameters<PaneHook>[1], o
       dropOthers()
       return update($, panel, prev => ({ ...prev, usageScope: scope, usageBack: 0 }))
     },
+    // Resolves once the message is queued: the agent reads it when it next reads its messages.
+    nudge: agentId =>
+      safely($, 'nudge', async () => {
+        await $.session.send({ to: { agentId }, text: tr().nudgeText })
+        await update($, panel, prev => ({ ...prev, nudgeShown: undefined }))
+      }),
   }
   const c: PaneCtx = { act, kit: ui, s: tr(), st, v: deriveView(st, options) }
   memo.begin()

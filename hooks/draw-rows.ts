@@ -4,7 +4,9 @@
 
 import type { AgentRun, AgentStatus } from '../types'
 import { CRAB_BOX, colorOf, crab } from './crabs.ts'
-import { FONT, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtRate, fmtTime, fmtTokens, progressOf, rateOf, roleLabel, roleOf, runModel, runTitle, textWidth, tr, xml } from './format.ts'
+import { fmtRunway } from './ctxfill.ts'
+import { fmtTools } from './toolmix.ts'
+import { FONT, costumeOf, ctxOf, elapsed, fitText, fmtCost, fmtMinutes, fmtRate, fmtTime, fmtTokens, progressOf, rateOf, roleLabel, roleOf, runModel, runTitle, textWidth, tr, xml } from './format.ts'
 import { endText, fraction, rowCrab, sinceZero, startText, statusMark, svg } from './draw-core.ts'
 import { CLOCK_MAX, clock, clockWidth } from './draw-clock.ts'
 
@@ -27,8 +29,9 @@ export const rowTextW = (W: number): number => sinceZero(W - CRAB_COL - MARK_COL
  * @param at Now, in ms.
  * @param titled False leaves the title out, for a row whose title is drawn as a pressable over it.
  * @param isTicking Whether the run's time counts by itself.
+ * @param notes What the row says beside its own fields: how long it has been quiet (see quiet.ts).
  */
-export const agentSvg = (W: number, a: AgentRun, at: number, titled = true, isTicking = false): string => {
+export const agentSvg = (W: number, a: AgentRun, at: number, titled = true, isTicking = false, notes: RowNotes = {}): string => {
   const TW = rowTextW(W)
   const s = tr()
   const color = colorOf(roleOf(a))
@@ -37,19 +40,28 @@ export const agentSvg = (W: number, a: AgentRun, at: number, titled = true, isTi
   const meta = [runModel(a)]
   if (a.round > 1) meta.push(`${s.round} ${a.round}`)
   if (a.status === 'failed') meta.push(s.failed)
+  // The tool mix closes the line, so it is the first to give way.
+  if (a.tools?.length) meta.push(fmtTools(a.tools))
   const barW = textW
   // The role and model line keeps to the column too: the model gives way, then the role.
   const role = fitText(roleLabel(a), 11, textW)
-  const metaRoom = textW - textWidth(`${role}  `, 11)
+  // A quiet agent says so right after its role, before the model.
+  const quiet = notes.quietMs ? `${s.quiet} ${fmtMinutes(notes.quietMs)}` : ''
+  const quietFit = quiet ? fitText(quiet, 11, Math.max(0, textW - textWidth(`${role}  `, 11))) : ''
+  const metaRoom = textW - textWidth(`${role}  ${quietFit ? `${quietFit}  ` : ''}`, 11)
   const metaFit = metaRoom > 12 ? fitText(meta.join('  ·  '), 11, metaRoom) : ''
   const progress = progressOf(a)
   const time = elapsed(a, at)
   const cost = `≈${fmtCost(a.costUsd)}`
   const tokens = fmtTokens(a.contextTokens)
+  // The main row's context figure carries its compactions and its runway ("ctx 45% ↺1 ≈9 turns").
+  const runway = fmtRunway(a, s.turnsWord)
+  const ctxText = `${s.ctx} ${ctx}%${a.compacts ? ` ${s.compactedMark}${a.compacts}` : ''}${runway ? ` ${runway}` : ''}`
   // The stats keep to the text column: when they are too wide, the rate goes first, then the tokens, then the context.
   const usages = [
-    `${s.ctx} ${ctx}% · ${tokens}  ${cost} · ${fmtRate(rateOf(a, at))}`,
-    `${s.ctx} ${ctx}% · ${tokens}  ${cost}`,
+    `${ctxText} · ${tokens}  ${cost} · ${fmtRate(rateOf(a, at))}`,
+    `${ctxText} · ${tokens}  ${cost}`,
+    `${ctxText}  ${cost}`,
     `${s.ctx} ${ctx}%  ${cost}`,
     cost,
   ]
@@ -73,13 +85,18 @@ export const agentSvg = (W: number, a: AgentRun, at: number, titled = true, isTi
     TW,
     66,
     `${titled ? `<text class="t" ${startText(2, 18)} font-family="${FONT}" font-size="13" font-weight="600">${xml(fitText(runTitle(a), 13, textW))}</text>` : ''}
-<text ${startText(2, 34)} font-family="${FONT}" font-size="11"><tspan fill="${color}">${xml(role)}</tspan><tspan class="s">${metaFit ? `  ${xml(metaFit)}` : ""}</tspan></text>
+<text ${startText(2, 34)} font-family="${FONT}" font-size="11"><tspan fill="${color}">${xml(role)}</tspan>${quietFit ? `<tspan fill="${QUIET_COLOR}" font-weight="600">  ${xml(quietFit)}</tspan>` : ''}<tspan class="s">${metaFit ? `  ${xml(metaFit)}` : ""}</tspan></text>
 ${steps && stepsW > 30 ? `<text ${reason ? 'fill="#D0453F"' : 'class="t"'} ${startText(2, 49)} font-family="${FONT}" font-size="11" font-variant-numeric="tabular-nums">${xml(fitText(steps, 11, stepsW))}</text>` : ''}
 ${statsSvg}
 <rect class="k" x="2" y="55" width="${barW}" height="4" rx="2"/><rect${progress === null ? ' class="m"' : ''} x="2" y="55" width="${fillW}" height="4" rx="2"${progress === null ? '' : ` fill="${color}"`}/>
 <line class="ln" x1="0" y1="65.5" x2="${TW}" y2="65.5"/>`,
   )
 }
+
+/** What an agent row says beside its own fields: how long it has been quiet (ms; absent or 0 when it is not). */
+export type RowNotes = { quietMs?: number }
+/** The quiet flag's colour: amber, a note rather than an error. */
+export const QUIET_COLOR = '#C98A12'
 
 /** The rule under an agent row, `w` wide. */
 export const rowLine = (w: number): string => `<line class="ln" x1="0" y1="65.5" x2="${w}" y2="65.5"/>`

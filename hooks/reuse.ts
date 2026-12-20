@@ -7,6 +7,7 @@ import { confirmRevived, isArchived, reviveArchived } from './fold.ts'
 import { safely } from './guard.ts'
 import { hostAgents, syncTicker } from './liveness.ts'
 import { newRoot, newRun, renew } from './runs.ts'
+import { noteTool } from './toolmix.ts'
 import type { Task } from './runs.ts'
 import { REUSE_DOORS, enterCall, heard, isFinished, isRowed, leaveCall, noteFinished, noteRowed, noteRunning } from './track.ts'
 
@@ -102,6 +103,8 @@ type ToolCallHook = HookOf<'tool.call'>
 export async function onToolCall($: EngineInterface, e: Parameters<ToolCallHook>[1], next: Parameters<ToolCallHook>[2]): Promise<Awaited<ReturnType<ToolCallHook>>> {
   const agentId = e.agentId
   if (!agentId) return next(e)
+  // Counted in memory only; the row takes its top tools at its next write (see toolmix.ts).
+  noteTool(agentId, e.tool)
   const call = enterCall(agentId)
   try {
     if (isFinished(agentId)) {

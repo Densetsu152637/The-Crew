@@ -98,6 +98,18 @@ export const STRINGS = {
     latestFailure: 'Latest failure',
     earlierOne: 'earlier subagent',
     earlierMany: 'earlier subagents',
+    // Crew insights: chains, runway, quiet flag and its nudge.
+    chains: 'Task chains',
+    roundsWord: 'rounds',
+    turnsWord: 'turns',
+    compactedMark: '↺',
+    quiet: 'quiet',
+    moreWord: 'more',
+    nudge: 'Nudge…',
+    nudgeSend: 'Send',
+    nudgeCancel: 'Cancel',
+    nudgeText: 'Status check from the user: you have taken no step for a while. Reply with one line on where you stand, then carry on.',
+    nudgeDelivery: 'delivered when it next reads messages',
     role: {
       other: 'other',
       root: 'root', manager: 'manager', explorer: 'explorer', implementer: 'implementer', validator: 'validator',

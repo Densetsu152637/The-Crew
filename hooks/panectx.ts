@@ -5,6 +5,7 @@ import type { AgentRun, Panel } from '../types'
 import { agentCrabSvg, agentMarkSvg, agentSvg } from './draw.ts'
 import { costumeOf, roleOf, tr } from './format.ts'
 import { memo } from './memo.ts'
+import { quietFor } from './quiet.ts'
 import type { PaneState, PaneView } from './pane.ts'
 
 // --- the Pane: its state is read (readPane), what it shows is derived and weighed in pane.ts, and one
@@ -24,6 +25,8 @@ export type PaneActions = {
   patch: (change: (prev: Panel) => Panel) => unknown
   open: (agentId: string) => unknown
   chooseScope: (scope: 'session' | 'all') => unknown
+  /** Sends a quiet agent the nudge message (see nudge.tsx); only a press of its Send calls it. */
+  nudge: (agentId: string) => unknown
 }
 /** What both renderers draw from: the actions, the elements, the strings, the state read and the view derived. */
 export type PaneCtx = { act: PaneActions; kit: Kit; s: Strings; st: PaneState; v: PaneView }
@@ -50,9 +53,15 @@ export function drawingsOf(st: PaneState) {
     runJson.set(a, json)
     return json
   }
-  const rowKey = (W: number, a: AgentRun, isTitled: boolean) => `${W}|${isTitled}|${isTicking(a) ? `m${minute}` : a.endedAt === undefined ? at : 0}|${jsonOf(a)}`
+  // How long a running agent has been quiet, in whole minutes as drawn (see quiet.ts); read once per row per redraw.
+  const quietMs = (a: AgentRun): number => Math.floor(quietFor(a, clockAt) / 60_000) * 60_000
+  const rowKey = (W: number, a: AgentRun, isTitled: boolean, quiet: number) => `${W}|${isTitled}|${isTicking(a) ? `m${minute}` : a.endedAt === undefined ? at : 0}|q${quiet}|${jsonOf(a)}`
   return {
-    agent: (W: number, a: AgentRun, { isTitled }: TitleShape) => memo.get(`a${rowKey(W, a, isTitled)}`, () => agentSvg(W, a, isTicking(a) ? clockAt : at, isTitled, isTicking(a))),
+    agent: (W: number, a: AgentRun, { isTitled }: TitleShape) => {
+      const quiet = quietMs(a)
+      return memo.get(`a${rowKey(W, a, isTitled, quiet)}`, () => agentSvg(W, a, isTicking(a) ? clockAt : at, isTitled, isTicking(a), { quietMs: quiet }))
+    },
+    quietMs,
     crab: (a: AgentRun) => memo.get(`c${JSON.stringify([costumeOf(a), a.status])}`, () => agentCrabSvg(a)),
     mark: (a: AgentRun) => memo.get(`k${JSON.stringify([roleOf(a), a.status])}`, () => agentMarkSvg(a)),
   }

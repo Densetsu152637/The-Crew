@@ -5,6 +5,7 @@ import { COMMAND, PANE, PANEL_INITIAL } from './atoms.ts'
 import { resetBand } from './band.tsx'
 import { resetChildScan, startChildScan } from './children.ts'
 import { resetArchive } from './fold.ts'
+import { withFill } from './ctxfill.ts'
 import { tr } from './format.ts'
 import { safely } from './guard.ts'
 import { projectKey } from './keep.ts'
@@ -16,7 +17,9 @@ import { crewCommand, progressTool, stepTool } from './report-tools.ts'
 import { newRoot, withContext } from './runs.ts'
 import { SAVED_KEYS, cancelSave, forgetLastSaved, loadSnapshot, saveSnapshot, scheduleSave } from './save.ts'
 import { currentSessionId, setSessionId, setStartFolder } from './session.ts'
+import { resetQuiet } from './quiet.ts'
 import { promoteSession, startArchiveScan, sweepStore } from './store.ts'
+import { resetMix } from './toolmix.ts'
 import { resetTracking, setFinished } from './track.ts'
 
 const agents = atom({ plugin: 'the-crew', key: 'agents' } as const, [])
@@ -73,6 +76,8 @@ export async function onSessionStart($: EngineInterface, e: StartArgs[1], next: 
   // A reload starts from nothing: no timer of the old module, no drawing kept.
   resetLiveness()
   resetTracking()
+  resetQuiet()
+  resetMix()
   resetArchive()
   resetChildScan()
   forgetLastSaved()
@@ -196,7 +201,37 @@ export async function onMeasure($: EngineInterface, e: Parameters<MeasureHook>[1
   const measured = await next(e)
   await safely($, 'measure', async () => {
     const at = await $.clock.now()
-    await update($, root, prev => withContext(prev ?? newRoot(at), e.context))
+    // After a main-thread turn the fill moved: its record of the last few turns feeds the main row's runway.
+    const tokens = e.context.tokens
+    const isTurnFill = e.changed.includes('context') && typeof tokens === 'number'
+    await update($, root, prev => {
+      const r = withContext(prev ?? newRoot(at), e.context)
+      return isTurnFill ? { ...r, fills: withFill(r.fills, tokens) } : r
+    })
   })
   return measured
+}
+
+type CompactHook = HookOf<'session.compact'>
+
+/**
+ * `session.compact` of the main conversation, once it was compacted (not vetoed, not a precompute): the main row
+ * counts it, and its fill record starts over, as the pace before it no longer says how fast the window fills.
+ *
+ * @param $ - the engine
+ * @param e - the event
+ * @param next - the rest of the chain
+ * @returns the compaction's own result
+ */
+export async function onCompact($: EngineInterface, e: Parameters<CompactHook>[1], next: Parameters<CompactHook>[2]): Promise<Awaited<ReturnType<CompactHook>>> {
+  const compacted = await next(e)
+  if (e.agentId !== undefined || e.trigger === 'precompute' || typeof (compacted as { skip?: unknown }).skip === 'string') return compacted
+  await safely($, 'compact', async () => {
+    const at = await $.clock.now()
+    await update($, root, prev => {
+      const r = prev ?? newRoot(at)
+      return { ...r, fills: [], compacts: (r.compacts ?? 0) + 1 }
+    })
+  })
+  return compacted
 }

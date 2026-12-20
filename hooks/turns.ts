@@ -8,8 +8,10 @@ import { costOf, sampled, windowOf } from './format.ts'
 import { safely } from './guard.ts'
 import { hostAgents, recheck, syncTicker, touchNow } from './liveness.ts'
 import { adoptAgent } from './reuse.ts'
+import { dropStep, noteStep, noteWaiting } from './quiet.ts'
 import { failReasonOf, inputOf, isTeammate, newRoot, renew } from './runs.ts'
 import { saveSnapshot, cancelSave } from './save.ts'
+import { dropMix, mixOf } from './toolmix.ts'
 import { dropCalls, heard, isFinished, noteAborted, noteFinished, noteRunning } from './track.ts'
 
 const agents = atom({ plugin: 'the-crew', key: 'agents' } as const, [])
@@ -60,6 +62,7 @@ export async function* onTurnStep($: EngineInterface, e: Parameters<TurnStepHook
     const model = usage.model || e.model
     const at = await $.clock.now()
     heard(agentId, at)
+    noteStep(agentId, at)
     await adoptAgent($, agentId, at)
     // A step of a finished agent whose turn's start went unheard: running again, first under Running, as a
     // turn's start would have put it.
@@ -84,6 +87,7 @@ export async function* onTurnStep($: EngineInterface, e: Parameters<TurnStepHook
               rate: sampled(a, at, usage.output_tokens || 0),
               costUsd: a.costUsd + costOf(model, usage, true),
               steps: a.steps + 1,
+              ...withTools(a, agentId),
             },
       ),
     )
@@ -94,6 +98,12 @@ export async function* onTurnStep($: EngineInterface, e: Parameters<TurnStepHook
 }
 
 type TurnCompleteHook = HookOf<'turn.complete'>
+
+// The row's tool mix as the calls since its last write leave it (see toolmix.ts); nothing when it has none.
+const withTools = (a: AgentRun, agentId: string): Pick<AgentRun, 'tools'> => {
+  const tools = mixOf(agentId, a.tools)
+  return tools?.length ? { tools } : {}
+}
 
 // How a turn's end leaves a row: unchanged while the engine holds its loop, else done or failed with the reason.
 function endOf(e: Parameters<TurnCompleteHook>[1], at: number, isHeld: boolean): Partial<AgentRun> {
@@ -109,6 +119,7 @@ function finishRow(a: AgentRun, e: Parameters<TurnCompleteHook>[1], at: number, 
   return {
     ...a,
     ...endOf(e, at, isHeld),
+    ...(a.agentId ? withTools(a, a.agentId) : {}),
     ...(usage
       ? {
           model: usage.model || a.model,
@@ -142,13 +153,20 @@ export async function onTurnComplete($: EngineInterface, e: Parameters<TurnCompl
       const isHeld = host !== undefined && !isTeammate(host) && host.status === 'waiting'
       // The turn is over: a tool call it left unanswered (a permission prompt cancelled) no longer holds the row.
       dropCalls(agentId)
-      if (isHeld) heard(agentId, at)
-      else noteFinished(agentId)
+      if (isHeld) {
+        heard(agentId, at)
+        noteWaiting(agentId)
+      } else noteFinished(agentId)
       // An interrupted run is woken by an event of its own, not by a list that may not have caught up.
       if (e.reason === 'aborted') noteAborted(agentId)
       // A row follows its events alone; its conversation is not read.
       // Past the live cap, the oldest finished rows fold into one (see `capLive`).
       await update($, agents, list => capLive(list.map(a => (a.agentId === agentId ? finishRow(a, e, at, isHeld) : a))))
+      // The run is over: what was kept for it while it ran goes (its row keeps its top tools).
+      if (!isHeld) {
+        dropMix(agentId)
+        dropStep(agentId)
+      }
       await update($, now, () => at)
       await syncTicker($)
       recheck($, at)

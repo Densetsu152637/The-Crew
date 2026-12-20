@@ -2,6 +2,7 @@ import type { AgentInfo, AgentStatus as HostStatus, SessionContextUsage, TurnCom
 
 import type { AgentRun } from '../types'
 
+import { chainKey } from './chains.ts'
 import { PROFILES, PROFILE_TAG, ROOT_ID, clip, roleOfSpawn, tr, withIdle } from './format.ts'
 import type { Usage } from './format.ts'
 
@@ -61,8 +62,11 @@ export const reused = (a: AgentRun, at: number, task: Task = {}): AgentRun => {
   const title = taskTitle(task)
   if (!title) return reactivated(a, at)
   const tag = PROFILE_TAG.exec(task.prompt ?? '')?.[1]?.toLowerCase() ?? ''
+  // A run keeps the chain it was spawned in, whatever the new task's title; one with none takes the new brief's.
+  const chain = a.chain ?? chainKey(task.prompt)
   return {
     ...reactivated(a, at),
+    ...(chain ? { chain } : {}),
     description: title,
     role: PROFILES.includes(tag) ? roleOfSpawn(a.type, task.prompt ?? '') : a.role,
     stepDone: undefined,
@@ -225,7 +229,8 @@ export const rootRow = (r: AgentRun | null): AgentRun | null => (r ? { ...r, des
  */
 export const newRun = (agentId: string, at: number, info?: { description?: string; type?: string; name?: string }, prompt?: string): AgentRun => {
   const type = info?.type || 'general-purpose'
-  return blankRun({
+  const chain = chainKey(prompt)
+  const run = blankRun({
     id: agentId,
     agentId,
     type,
@@ -235,4 +240,5 @@ export const newRun = (agentId: string, at: number, info?: { description?: strin
     status: 'running',
     startedAt: at,
   })
+  return chain ? { ...run, chain } : run
 }

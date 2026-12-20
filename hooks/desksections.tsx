@@ -2,13 +2,14 @@ import type { AgentRun } from '../types'
 
 import { pager, usageControls, usageNote } from './controls.tsx'
 import { colorOf } from './crabs.ts'
+import { chainRows } from './deskchains.tsx'
 import type { Frame } from './deskframe.tsx'
 import type { Rows } from './deskrows.tsx'
 import { LITE_COST, svg } from './draw.ts'
 import type { Planned } from './flow.ts'
 import { fmtCost, jsonChars, modelName, roleOf, runCount } from './format.ts'
 import { memo } from './memo.ts'
-import { LIST_FLOOR, PAGER_COST, STRIP_FLOOR, layoutDesktop, listStarts, spacerHeight, childLine, childrenHeading } from './pane.ts'
+import { LIST_FLOOR, PAGER_COST, STRIP_FLOOR, chainLineCount, childLine, childrenHeading, childrenShown, layoutDesktop, listStarts, spacerHeight } from './pane.ts'
 import type { ChartSource, Layout } from './pane.ts'
 import type { PaneCtx } from './panectx.ts'
 import { stripAlt, stripIcon, stripPages, stripRoom, stripSvg } from './strip.ts'
@@ -76,27 +77,42 @@ function usageAlt({ s, st, v }: PaneCtx, usage: UsageChart): string {
   return `${s.usage}, ${s[usage.mode]}${metricWord}${usageScopeWord}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${fmtMetric(chartTop(usage), usage.metric)}${usage.metric === 'agents' ? '' : `, ${s.evenSpread}`}`
 }
 
-// What the spawned sessions' lines take of the tree: their text and a fixed part per element.
+// What the spawned sessions' lines take of the tree: their text and a fixed part per element, the first
+// CHILD_LINES of them and one "+N more" line past those.
 function childChars({ s, st }: PaneCtx): number {
   const kids = st.children ?? []
   if (kids.length === 0) return 0
-  return childrenHeading(kids, s, fmtCost).length + kids.reduce((n, k) => n + childLine(k, s, fmtCost).length, 0) + (kids.length + 1) * 120
+  const { shown, more } = childrenShown(kids)
+  return childrenHeading(kids, s, fmtCost).length + shown.reduce((n, k) => n + childLine(k, s, fmtCost).length, 0) + (shown.length + 1 + (more ? 1 : 0)) * 120
 }
 
-// The sessions this one started, under the main session: a heading with their totals, then a line each.
+// The text rows the spawned sessions take: a heading, a line each of those listed, and the "+N more" line.
+function childRowCount(kids: readonly unknown[]): number {
+  const { shown, more } = childrenShown(kids)
+  return kids.length ? shown.length + 1 + (more ? 1 : 0) : 0
+}
+
+// The sessions this one started, under the main session: a heading with their totals (every one counted), then a
+// line each for the first CHILD_LINES, then how many more.
 function childPart(c: PaneCtx) {
   const { kit: { Text }, s, st } = c
   const kids = st.children ?? []
   if (kids.length === 0) return []
+  const { shown, more } = childrenShown(kids)
   return [
     <Text key="h-kids" bold>
       {childrenHeading(kids, s, fmtCost)}
     </Text>,
-    ...kids.map(k => (
+    ...shown.map(k => (
       <Text key={`kid-${k.id}`} dimColor={k.status !== 'running'} wrap="truncate-end">
         {childLine(k, s, fmtCost)}
       </Text>
     )),
+    more > 0 && (
+      <Text key="kids-more" dimColor>
+        {`+${more} ${s.moreWord}`}
+      </Text>
+    ),
   ]
 }
 
@@ -134,8 +150,9 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     rowChars: a => rows.rowCost(a, { hasViewButton: Boolean(a.agentId) }),
     plannedChars: pl => rows.plannedDrawing(pl).length,
     runningPage: p.runningPage,
+    chainLines: chainLineCount(v.chains, p.openChains),
   })
-  const { full, lite, runningPages, hasTable, usage, graph, hasGraph, shownPlanned, hidden } = layout
+  const { full, lite, runningPages, hasTable, usage, graph, hasGraph, shownPlanned, hidden, shownChainLines } = layout
   const rested = restPaging(c, d, layout, { restIcons, isListed })
   const stripList = isListed ? rested.runs : []
   const note = usageNote(c)
@@ -151,7 +168,7 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     hasRestPager: rested.pager !== null,
     stripList: stripList.length,
     // The spawned sessions' heading and lines are text rows too.
-    lite: lite.size + (st.children?.length ? st.children.length + 1 : 0),
+    lite: lite.size + childRowCount(st.children ?? []) + shownChainLines,
   })
   const runningColors = running.map(a => colorOf(roleOf(a)))
   const finishedCount = finished.reduce((n, a) => n + runCount(a), 0)
@@ -168,6 +185,9 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     running.length > 0 && d.section('h-run', `${s.running} · ${running.length}`, runningColors),
     ...running.map(a => row(a, s.isRunning)),
     pager(c, 'running-pages', { ...runningPages, total: running.length }, 'runningPage'),
+    // The task chains, as many rows as the budget gave them after their heading.
+    shownChainLines > 0 && d.section('h-chain', `${s.chains} · ${v.chains.length}`),
+    ...chainRows(c).slice(0, Math.max(0, shownChainLines - 1)),
   ]
   const plannedPart = [
     planned.length > 0 && d.section('h-plan', `${s.planned} · ${planned.length}`),

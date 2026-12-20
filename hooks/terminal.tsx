@@ -2,12 +2,17 @@ import type { AgentRun } from '../types'
 
 import { toggleCompact, usageControls, usageNote } from './controls.tsx'
 import { colorOf } from './crabs.ts'
+import { fmtRunway } from './ctxfill.ts'
+import { chainRunText, chainText } from './deskchains.tsx'
 import { STATUS_GLYPH, costRows, ctxBar, headerRows, highlightLines } from './draw.ts'
 import { ACCENT } from './flow.ts'
 import type { Planned } from './flow.ts'
-import { averageRate, byStart, ctxOf, elapsed, fmtCost, fmtRate, fmtTime, fmtTokens, progressOf, rateOf, roleLabel, roleOf, roleWord, runModel, runTitle, sessionRate } from './format.ts'
-import { childLine, childrenHeading } from './pane.ts'
+import { averageRate, byStart, ctxOf, elapsed, fmtCost, fmtMinutes, fmtRate, fmtTime, fmtTokens, progressOf, rateOf, roleLabel, roleOf, roleWord, runModel, runTitle, sessionRate } from './format.ts'
+import { nudgeControls } from './nudge.tsx'
+import { childLine, childrenHeading, childrenShown } from './pane.ts'
 import type { PaneCtx } from './panectx.ts'
+import { quietFor } from './quiet.ts'
+import { fmtTools } from './toolmix.ts'
 import { axisLabel, fmtMetric, legendFigure, usageGutter, usageMarks, usageOfCached, usageScale, usageText } from './usage.ts'
 import type { UsageChart } from './usage.ts'
 
@@ -35,6 +40,9 @@ function terminalRow(c: PaneCtx, a: AgentRun, barW: number) {
   const progress = progressOf(a)
   const model = runModel(a)
   const steps = a.stepTotal ? `${a.stepDone ?? 0}/${a.stepTotal}${a.stepNote ? ' ' + a.stepNote : ''} · ` : ''
+  const quietMs = quietFor(a, at)
+  const runway = fmtRunway(a, s.turnsWord)
+  const ctxMarks = `${a.compacts ? ` ${s.compactedMark}${a.compacts}` : ''}${runway ? ` ${runway}` : ''}`
   return (
     <Box key={a.id} flexDirection="column" marginBottom={1}>
       <Box flexDirection="row" gap={1}>
@@ -46,9 +54,13 @@ function terminalRow(c: PaneCtx, a: AgentRun, barW: number) {
       </Box>
       <Text dimColor wrap="truncate-end">
         {'  '}
-        {roleLabel(a)} · {model}
+        {roleLabel(a)}
+        {quietMs > 0 ? <Text color="yellow">{` · ${s.quiet} ${fmtMinutes(quietMs)}`}</Text> : null}
+        {` · ${model}`}
         {a.round > 1 ? ` · ${s.round} ${a.round}` : ''}
+        {a.tools?.length ? ` · ${fmtTools(a.tools)}` : ''}
       </Text>
+      {nudgeControls(c, a, quietMs)}
       {a.status === 'failed' && a.failReason ? (
         <Text color="red" wrap="truncate-end">
           {'  '}
@@ -60,7 +72,7 @@ function terminalRow(c: PaneCtx, a: AgentRun, barW: number) {
         {progress === null ? <Text dimColor>{ctxBar(ctx, barW)}</Text> : <Text color={color}>{ctxBar(progress * 100, barW)}</Text>}
         <Text dimColor>
           {' '}
-          {steps}{s.ctx} {ctx}% · {fmtTokens(a.contextTokens)} ≈{fmtCost(a.costUsd)} · {fmtRate(rateOf(a, at))} {fmtTime(elapsed(a, at))}
+          {steps}{s.ctx} {ctx}%{ctxMarks} · {fmtTokens(a.contextTokens)} ≈{fmtCost(a.costUsd)} · {fmtRate(rateOf(a, at))} {fmtTime(elapsed(a, at))}
         </Text>
       </Text>
     </Box>
@@ -193,6 +205,40 @@ function terminalPlanned({ kit: { Box, Text }, s }: PaneCtx, pl: Planned) {
   )
 }
 
+// The task chains: a heading, a line per chain (its key pressable to open it), a line per run of an open one.
+function terminalChains(c: PaneCtx, cols: number) {
+  const { act, kit: { Box, Text, Button }, s, st, v } = c
+  if (v.chains.length === 0) return null
+  const open = new Set(st.p.openChains ?? [])
+  const toggle = (key: string) => () =>
+    act.patch(prev => ({ ...prev, openChains: (prev.openChains ?? []).includes(key) ? (prev.openChains ?? []).filter(k => k !== key) : [...(prev.openChains ?? []), key] }))
+  return (
+    <Box key="chains" flexDirection="column">
+      <Text dimColor>{'─'.repeat(Math.min(cols, RULE_MAX))}</Text>
+      <Text dimColor>
+        {s.chains} · {v.chains.length}
+      </Text>
+      {v.chains.map(ch => (
+        <Box key={`chain-${ch.key}`} flexDirection="column">
+          <Box flexDirection="row" gap={1}>
+            <Button key={`chain-toggle-${ch.key}`} label={`${open.has(ch.key) ? '▾' : '▸'} ${ch.key}`} plain onPress={toggle(ch.key)} />
+            <Text dimColor wrap="truncate-end">
+              {chainText(c, ch)}
+            </Text>
+          </Box>
+          {open.has(ch.key) &&
+            ch.runs.map(a => (
+              <Text key={`chain-${ch.key}-${a.id}`} wrap="truncate-end">
+                {'  '}
+                {runTitle(a)} <Text dimColor>{chainRunText(c, a)}</Text>
+              </Text>
+            ))}
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
 // Expanded: the main session's row, the running agents, the finished ones under the usage chart, the rest as
 // glyphs, then the planned tasks.
 function terminalBody(c: PaneCtx, cols: number, barW: number) {
@@ -204,15 +250,17 @@ function terminalBody(c: PaneCtx, cols: number, barW: number) {
     <Box flexDirection="column" marginTop={1}>
       {main && row(main)}
       {(st.children ?? []).length > 0 && <Text bold>{childrenHeading(st.children ?? [], s, fmtCost)}</Text>}
-      {(st.children ?? []).map(k => (
+      {childrenShown(st.children ?? []).shown.map(k => (
         <Text key={`kid-${k.id}`} dimColor={k.status !== 'running'} wrap="truncate-end">
           {childLine(k, s, fmtCost)}
         </Text>
       ))}
+      {childrenShown(st.children ?? []).more > 0 && <Text dimColor>{`+${childrenShown(st.children ?? []).more} ${s.moreWord}`}</Text>}
       {v.isEmpty && <Text dimColor>{s.empty}</Text>}
       {running.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, RULE_MAX))}</Text>}
       {running.length > 0 && <Text dimColor>{s.running} · {running.length}</Text>}
       {running.map(row)}
+      {terminalChains(c, cols)}
       {finished.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, RULE_MAX))}</Text>}
       {finished.length > 0 && <Text dimColor>{s.finished}</Text>}
       {usageControls(c)}
