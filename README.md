@@ -127,6 +127,10 @@ A subagent's costume is picked in this order, the first match winning:
 
 The profiles are those of [Imperium Doctrine](https://github.com/Densetsu152637/Imperium-Doctrine): the generic `explorer`, `implementer`, `validator`, `critic`, `documenter` and `tester`; and the domain profiles `researcher`, `debugger`, `analyst`, `architect`, `auditor`, `navigator`, `inspector`, `innovator` and `model-scout`, plus the `manager` costume kept from the workflow's former manager tier. The [costume gallery](#costume-gallery) shows each one and links its profile and workflow files.
 
+### Model fit
+
+With the finished section's **▸ List** open, a **Model fit** table heads the list: one line per profile, model and effort with the runs counted (`n`), their median estimated cost and active time, the share that failed and what the failed runs cost (`implementer · Opus 5.5 · high: n 12 · ≈$0.84 · 6:10 · 8% failed · ≈$1.20`). It counts runs that ended (done or failed) in this session, including those folded out of the live list, and, while the usage chart's scope is **All sessions**, the other stored sessions' runs. Only lines with 5 or more runs show, the most runs first. It is labelled "observed, not a recommendation": the runs differ in their tasks, so it describes what happened rather than which model to pick. It is computed when drawn, never stored, and kept until the runs change. On the desktop it takes room from the list's page (its top lines by runs, leaving the list at least six rows); the terminal shows up to 12 lines under the finished glyphs while the list is open.
+
 The profile's name appears under the agent's title. `prefers-reduced-motion` stops every animation.
 
 ### Rate-limit runway
