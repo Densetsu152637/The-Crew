@@ -24,7 +24,8 @@ type RestShape = { restIcons: ReturnType<typeof stripIcon>[]; isListed: boolean 
 
 function restPaging(c: PaneCtx, d: Frame, layout: Layout<AgentRun, Planned>, { restIcons, isListed }: RestShape) {
   const { p } = c.st
-  const { rest } = c.v
+  // Listed, every finished run past the rows drawn; as crabs, those not in a task chain (a chain lists its own).
+  const rest = isListed ? c.v.rest : c.v.stripRest
   const { W } = d
   const { pageRoom, perList } = layout
   const restKey = JSON.stringify([W, pageRoom, restIcons])
@@ -44,7 +45,8 @@ function restPaging(c: PaneCtx, d: Frame, layout: Layout<AgentRun, Planned>, { r
 
 // What the strip (or its list) needs at least, when it shows: its pager and a first page of icons or lines.
 function restFloor(c: PaneCtx, W: number, { restIcons, isListed }: RestShape): number {
-  const { showStrip, rest } = c.v
+  const { showStrip } = c.v
+  const rest = isListed ? c.v.rest : c.v.stripRest
   return showStrip && rest.length > 0
     ? PAGER_COST + (isListed ? LIST_FLOOR * LITE_COST : Number(memo.get(`sfl${JSON.stringify([W, restIcons.slice(0, STRIP_FLOOR)])}`, () => String(stripRoom(W, restIcons.slice(0, STRIP_FLOOR))))))
     : 0
@@ -132,7 +134,7 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
   const { p, main } = st
   const { running, finished, planned, standouts, rest, overview, showStrip } = v
   const isListed = Boolean(p.isStripList) && showStrip && rest.length > 0
-  const restIcons = showStrip && !isListed ? rest.map(stripIcon) : []
+  const restIcons = showStrip && !isListed ? v.stripRest.map(stripIcon) : []
   const floorWanted = restFloor(c, W, { restIcons, isListed })
   const chart = chartSource(c, W)
   const layout = layoutDesktop({
@@ -152,8 +154,11 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     plannedChars: pl => rows.plannedDrawing(pl).length,
     runningPage: p.runningPage,
     chainLines: chainLineCount(v.chains, p.openChains),
+    chainPage: p.chainPage,
   })
-  const { full, lite, runningPages, hasTable, usage, graph, hasGraph, shownPlanned, hidden, shownChainLines } = layout
+  const { full, lite, runningPages, hasTable, usage, graph, hasGraph, shownPlanned, hidden, shownChainLines, chainPages } = layout
+  const chainRowCount = Math.max(0, chainLineCount(v.chains, p.openChains) - 1)
+  const chainPager = shownChainLines > 0 ? pager(c, 'chain-pages', { ...chainPages, total: chainRowCount }, 'chainPage') : null
   // The model-fit table, only in the opened list: its top rows by runs, out of the list page's room, leaving it LIST_FLOOR rows.
   const fit = isListed ? fitTop(fitRowsOf(st), Math.min(layout.pageRoom / 2, layout.pageRoom - LIST_FLOOR * LITE_COST)) : []
   const fitRoom = layout.pageRoom - fitChars(fit)
@@ -172,7 +177,7 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     hasRestPager: rested.pager !== null,
     stripList: stripList.length,
     // The spawned sessions' heading and lines are text rows too.
-    lite: lite.size + childRowCount(st.children ?? []) + shownChainLines + (fit.length ? fit.length + 1 : 0),
+    lite: lite.size + childRowCount(st.children ?? []) + shownChainLines + (chainPager ? 1 : 0) + (fit.length ? fit.length + 1 : 0),
   })
   const runningColors = running.map(a => colorOf(roleOf(a)))
   const finishedCount = finished.reduce((n, a) => n + runCount(a), 0)
@@ -189,9 +194,10 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     running.length > 0 && d.section('h-run', `${s.running} · ${running.length}`, runningColors),
     ...running.map(a => row(a, s.isRunning)),
     pager(c, 'running-pages', { ...runningPages, total: running.length }, 'runningPage'),
-    // The task chains, as many rows as the budget gave them after their heading.
+    // The task chains, the page of rows the budget gave them after their heading, and their pager past one page.
     shownChainLines > 0 && d.section('h-chain', `${s.chains} · ${v.chains.length}`),
-    ...chainRows(c).slice(0, Math.max(0, shownChainLines - 1)),
+    ...(shownChainLines > 0 ? chainRows(c).slice(chainPages.from, chainPages.from + chainPages.shown) : []),
+    chainPager,
   ]
   const plannedPart = [
     planned.length > 0 && d.section('h-plan', `${s.planned} · ${planned.length}`),

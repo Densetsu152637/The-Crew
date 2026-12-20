@@ -10,7 +10,7 @@ import type { Planned } from './flow.ts'
 import { averageRate, byStart, ctxOf, elapsed, fmtCost, fmtMinutes, fmtRate, fmtTime, fmtTokens, progressOf, rateOf, roleLabel, roleOf, roleWord, runModel, runTitle, sessionRate } from './format.ts'
 import { FIT_HEADING, fitLine, fitRowsOf } from './modelfit.ts'
 import { nudgeControls } from './nudge.tsx'
-import { childLine, childrenHeading, childrenShown } from './pane.ts'
+import { chainLinesShown, childLine, childrenHeading, childrenShown } from './pane.ts'
 import type { PaneCtx } from './panectx.ts'
 import { quietFor } from './quiet.ts'
 import { fmtTools } from './toolmix.ts'
@@ -208,38 +208,48 @@ function terminalPlanned({ kit: { Box, Text }, s }: PaneCtx, pl: Planned) {
   )
 }
 
-// The task chains: a heading, a line per chain (its key pressable to open it), a line per run of an open one.
+// The task chains: a heading, a line per chain (its key pressable to open it), a line per run of an open one; the
+// first CHAIN_LINES of those, then how many more (see chainLinesShown).
 function terminalChains(c: PaneCtx, cols: number) {
   const { act, kit: { Box, Text, Button }, s, st, v } = c
   if (v.chains.length === 0) return null
   const open = new Set(st.p.openChains ?? [])
   const toggle = (key: string) => () =>
     act.patch(prev => ({ ...prev, openChains: (prev.openChains ?? []).includes(key) ? (prev.openChains ?? []).filter(k => k !== key) : [...(prev.openChains ?? []), key] }))
+  const { shown, more } = chainLinesShown(v.chains, st.p.openChains)
   return (
     <Box key="chains" flexDirection="column">
       <Text dimColor>{'─'.repeat(Math.min(cols, RULE_MAX))}</Text>
       <Text dimColor>
         {s.chains} · {v.chains.length}
       </Text>
-      {v.chains.map(ch => (
-        <Box key={`chain-${ch.key}`} flexDirection="column">
-          <Box flexDirection="row" gap={1}>
+      {shown.map(({ chain: ch, run: a }) =>
+        a ? (
+          <Text key={`chain-${ch.key}-${a.id}`} wrap="truncate-end">
+            {'  '}
+            {runTitle(a)} <Text dimColor>{chainRunText(c, a)}</Text>
+          </Text>
+        ) : (
+          <Box key={`chain-${ch.key}`} flexDirection="row" gap={1}>
             <Button key={`chain-toggle-${ch.key}`} label={`${open.has(ch.key) ? '▾' : '▸'} ${ch.key}`} plain onPress={toggle(ch.key)} />
             <Text dimColor wrap="truncate-end">
               {chainText(c, ch)}
             </Text>
           </Box>
-          {open.has(ch.key) &&
-            ch.runs.map(a => (
-              <Text key={`chain-${ch.key}-${a.id}`} wrap="truncate-end">
-                {'  '}
-                {runTitle(a)} <Text dimColor>{chainRunText(c, a)}</Text>
-              </Text>
-            ))}
-        </Box>
-      ))}
+        ),
+      )}
+      {more > 0 && <Text dimColor>{`+${more} ${s.moreWord}`}</Text>}
     </Box>
   )
+}
+
+// The finished runs past the rows drawn, as glyphs: those of no task chain, and those of a chain the list above
+// cut short (see chainLinesShown), so every finished run shows somewhere.
+function restGlyphs({ st, v }: PaneCtx): AgentRun[] {
+  const cut = new Set(chainLinesShown(v.chains, st.p.openChains).cut.flatMap(ch => ch.runs))
+  if (cut.size === 0) return v.stripRest
+  const loose = new Set(v.stripRest)
+  return v.rest.filter(a => cut.has(a) || loose.has(a))
 }
 
 // The model-fit table, while the finished list is open (the desktop's List): a heading and a line per row.
@@ -265,7 +275,8 @@ function terminalFit({ kit: { Text }, st, v }: PaneCtx) {
 function terminalBody(c: PaneCtx, cols: number, barW: number) {
   const { kit: { Box, Text }, s, st, v } = c
   const { main } = st
-  const { running, finished, planned, rest, overview, showChart, showStrip } = v
+  const { running, finished, planned, overview, showChart, showStrip } = v
+  const rest = restGlyphs(c)
   const row = (a: AgentRun) => terminalRow(c, a, barW)
   return (
     <Box flexDirection="column" marginTop={1}>

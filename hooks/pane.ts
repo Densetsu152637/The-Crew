@@ -86,13 +86,16 @@ export type PaneView = {
   overview: ReturnType<typeof overviewOf> | null
   // The finished runs drawn as rows: the ones that stand out (or the one run there is); the rest are a strip.
   standouts: AgentRun[]
+  // Every finished run not a standout, chained or not: what the opened list pages through, so each is reachable.
   rest: AgentRun[]
+  // `rest` less the runs of a task chain: the strip's crabs, as a chain lists its own runs (see chainRows).
+  stripRest: AgentRun[]
   usageMode: UsageWindow
   usageMetric: UsageMetric
   usageBack: number
   usageRuns: AgentRun[]
   hasEarlier: boolean
-  // Task chains (see chains.ts): their finished runs are drawn in their chain, not among the finished rows.
+  // Task chains (see chains.ts): their finished runs are also listed in their chain, and are left out of the strip's crabs only.
   chains: Chain[]
   // Whether a quiet agent's row carries the nudge button (the `nudgeButton` setting).
   isNudgeOn: boolean
@@ -129,6 +132,27 @@ export function chainLineCount(chains: readonly Chain[], open: readonly string[]
   return 1 + chains.reduce((n, c) => n + 1 + (opened.has(c.key) ? c.runs.length : 0), 0)
 }
 
+/** The terminal lists at most this many of the task chains' lines (a chain's, or a run's of an open chain), then "+N more". */
+export const CHAIN_LINES = 12
+
+/** One of the task chains' lines in the terminal: a chain's own, or (with `run`) one of an open chain's runs. */
+export type ChainLine = { chain: Chain; run?: AgentRun }
+
+/**
+ * The task chains' lines the terminal lists: the first CHAIN_LINES, how many more a "+N more" line counts, and the
+ * chains not wholly listed (their line cut, or an open one's runs cut), whose finished runs go back among the glyphs.
+ *
+ * @param chains - the chains, in the order drawn
+ * @param open - the keys of the chains opened to their runs
+ */
+export function chainLinesShown(chains: readonly Chain[], open: readonly string[] | undefined): { shown: ChainLine[]; more: number; cut: Chain[] } {
+  const opened = new Set(open ?? [])
+  const all = chains.flatMap((chain): ChainLine[] => [{ chain }, ...(opened.has(chain.key) ? chain.runs.map(run => ({ chain, run })) : [])])
+  const shown = all.slice(0, CHAIN_LINES)
+  const cut = [...new Set(all.slice(CHAIN_LINES).map(l => l.chain))]
+  return { shown, more: all.length - shown.length, cut }
+}
+
 /** The spawned sessions' heading: how many, their subagents and their estimated cost together. */
 export function childrenHeading(kids: readonly ChildSession[], words: { spawned: string; agentsCount: string }, fmt: (usd: number) => string): string {
   const agents = kids.reduce((n, c) => n + c.agents, 0)
@@ -146,10 +170,10 @@ export function deriveView(st: PaneState, options: PluginOptions): PaneView {
   const t = totals(everyone, at)
   const crew = crewStats(list, at)
   const chains = chainsOf(list)
-  // A finished run in a chain is drawn there; the standouts and the strip are drawn from the rest.
+  // A finished run in a chain is listed there too: it still counts for the highlights and the opened list, and is
+  // left out only of the strip's crabs.
   const chained = new Set(chains.flatMap(c => c.runs))
-  const loose = chained.size ? finished.filter(a => !chained.has(a)) : finished
-  const found = loose.length > 0 ? overviewOf(loose, at) : null
+  const found = finished.length > 0 ? overviewOf(finished, at) : null
   const overview = found && options.showHighlights === 'off' ? { ...found, highlights: [] } : found
   const standouts = overview ? [...overview.rows, ...overview.highlights.map(hl => hl.a)] : []
   const usageMode: UsageWindow = p.usage ?? (options.defaultWindow === 'week' || options.defaultWindow === 'total' ? options.defaultWindow : 'day')
@@ -158,6 +182,7 @@ export function deriveView(st: PaneState, options: PluginOptions): PaneView {
   // Earlier pages back only while a subagent started before the window shown.
   const firstStart = usageRuns.reduce((m, a) => (isFolded(a) ? m : Math.min(m, a.startedAt)), Infinity)
   const usageBack = usageMode === 'total' ? 0 : (p.usageBack ?? 0)
+  const rest = restOf(finished.filter(a => !standouts.includes(a)), p.isStripList && options.showStrip !== 'off' ? archived : [])
   return {
     running,
     finished,
@@ -173,7 +198,8 @@ export function deriveView(st: PaneState, options: PluginOptions): PaneView {
     showStrip: options.showStrip !== 'off',
     overview,
     standouts,
-    rest: restOf(loose.filter(a => !standouts.includes(a)), p.isStripList && options.showStrip !== 'off' ? archived : []),
+    rest,
+    stripRest: chained.size ? rest.filter(a => !chained.has(a)) : rest,
     usageMode,
     usageMetric: p.usageMetric ?? 'agents',
     usageBack,
@@ -242,6 +268,8 @@ export type Budget<R extends object, P extends { title: string }> = {
   runningPage?: number
   // The task chains' text rows (see chainLineCount), placed after the running cards, before the finished section.
   chainLines?: number
+  // The page of the chains' rows asked for, when they take more than their room (0, the first, by default).
+  chainPage?: number
 }
 
 /**
@@ -265,8 +293,11 @@ export type Layout<R extends object, P> = {
   // What the finished strip's page may take, and how many one-line rows a listed page holds.
   pageRoom: number
   perList: number
-  // How many of the task chains' text rows fit, first first.
+  // How many of the task chains' text rows are drawn: their heading and the rows of the page shown (0 for none).
   shownChainLines: number
+  // The chains' rows past their heading in pages, when they take more than their room: which page is drawn, how
+  // many there are, and where it starts and how many rows it holds. One page holding every row when they fit.
+  chainPages: { page: number; pages: number; from: number; shown: number }
 }
 
 /**
@@ -340,6 +371,27 @@ function fitPlanned<P extends { title: string }>(l: { room: number }, planned: r
 }
 
 /**
+ * The chains' rows past their heading (`lines` counts the heading too) as pages of what `room` holds: one page
+ * when every row fits, else pages of what fits beside the heading and the pager. None drawn when not even one row
+ * would fit; those rows are then counted as left out, and their runs are still in the opened list.
+ *
+ * @param lines - the chains' text rows, heading included (see chainLineCount)
+ * @param room - the tree characters they may take
+ * @param asked - the page asked for, clamped to the pages there are
+ */
+export function pageChains(lines: number, room: number, asked: number): { page: number; pages: number; from: number; shown: number } {
+  const rows = Math.max(0, lines - 1)
+  if (rows === 0) return { page: 0, pages: 1, from: 0, shown: 0 }
+  if (lines * LITE_COST <= room) return { page: 0, pages: 1, from: 0, shown: rows }
+  const perPage = Math.floor((room - PAGER_COST) / LITE_COST) - 1
+  if (perPage < 1) return { page: 0, pages: 1, from: 0, shown: 0 }
+  const pages = Math.ceil(rows / perPage)
+  const page = Math.max(0, Math.min(asked, pages - 1))
+  const from = page * perPage
+  return { page, pages, from, shown: Math.min(perPage, rows - from) }
+}
+
+/**
  * Decides what the desktop's full layout draws. When every running agent's card fits, the cards come first and
  * nothing else takes their room: the breakdown by role, the chart, the finished strip's floor and the standout
  * rows take what they leave. When they cannot all fit anyway (dozens running at once), the rest keep their share
@@ -364,10 +416,12 @@ export function layoutDesktop<R extends object, P extends { title: string }>(b: 
   }
   // The running cards' own pager, drawn when they page.
   if (!isRunningFirst) l.room -= PAGER_COST
-  // The task chains next, a text row each, as many as leave the finished strip its floor.
+  // The task chains next, a text row each, in what leaves the finished strip its floor; past that, a page of them.
   const chainLines = b.chainLines ?? 0
   const chainRoom = coarse(l.room) - Math.min(Math.max(0, l.room), b.floorWanted) - 2 * PAGER_COST
-  const shownChainLines = Math.max(0, Math.min(chainLines, Math.floor(chainRoom / LITE_COST)))
+  const chainPages = pageChains(chainLines, chainRoom, b.chainPage ?? 0)
+  const shownChainLines = chainPages.shown > 0 ? 1 + chainPages.shown : 0
+  if (chainPages.pages > 1) l.room -= PAGER_COST
   l.room -= shownChainLines * LITE_COST
   // The breakdown by role: first among the rest, where what is left holds it.
   const hasTable = b.tableChars > 0 && b.tableChars <= (isRunningFirst ? coarse(l.room) : coarse(l.room) / CHART_SHARE)
@@ -395,10 +449,11 @@ export function layoutDesktop<R extends object, P extends { title: string }>(b: 
     hasGraph,
     shownPlanned,
     // Running cards on other pages are a page away, not left out.
-    hidden: listed.length - (b.running.length - shownRunning.length) - l.full.size - l.lite.size + b.planned.length - shownPlanned.length + (b.isStripShown ? 0 : b.restCount) + (chainLines > shownChainLines ? chainLines - Math.max(1, shownChainLines) : 0),
+    hidden: listed.length - (b.running.length - shownRunning.length) - l.full.size - l.lite.size + b.planned.length - shownPlanned.length + (b.isStripShown ? 0 : b.restCount) + (chainLines > 0 && shownChainLines === 0 ? chainLines - 1 : 0),
     pageRoom,
     perList: Math.max(1, Math.floor(pageRoom / LITE_COST)),
     shownChainLines,
+    chainPages,
   }
 }
 

@@ -4,7 +4,7 @@ import type { Engine } from 'claude-code/testing'
 
 import type { AgentRun } from '../types'
 
-import { MARKER_PREFIX, MIN_RUNS, alertSettings, checkPercentCap, claimMarker, feedFinished, poolOf, resetAlerts, runawayOf, treeCost } from './alerts.ts'
+import { MARKER_PREFIX, MIN_RUNS, alertSettings, checkPercentCap, claimMarker, feedFinished, poolOf, resetAlerts, runawayOf, treeCost, withStep } from './alerts.ts'
 
 const NOW = Date.parse('2026-12-20T12:00:00Z')
 const RESET = '2026-12-20T15:00:00Z'
@@ -59,6 +59,7 @@ test('alerts: the pool advisory is off by default, and fires once per time the p
 })
 
 test('alerts: the cap toasts at 80% and notifies at 100%, once across two sessions sharing a store', async () => {
+  resetAlerts()
   const { held, store } = sharedStore()
   const a = sessionOn(store)
   const b = sessionOn(store)
@@ -84,6 +85,7 @@ test('alerts: the cap toasts at 80% and notifies at 100%, once across two sessio
 })
 
 test('alerts: a jump past the cap notifies once and claims the 80% threshold silently', async () => {
+  resetAlerts()
   const { store } = sharedStore()
   const a = sessionOn(store)
   const s = alertSettings({ capValue: 50 })
@@ -94,6 +96,7 @@ test('alerts: a jump past the cap notifies once and claims the 80% threshold sil
 })
 
 test('alerts: a marker is claimed once, and old markers are let go', async () => {
+  resetAlerts()
   const { held, store } = sharedStore()
   const a = sessionOn(store)
   held.set(`${MARKER_PREFIX}old`, { by: 'x', at: NOW - 30 * 24 * 3_600_000 })
@@ -101,6 +104,102 @@ test('alerts: a marker is claimed once, and old markers are let go', async () =>
   expect(await claimMarker(a.$, `${MARKER_PREFIX}k`, NOW)).toBe(true)
   expect(await claimMarker(a.$, `${MARKER_PREFIX}k`, NOW)).toBe(false)
   expect([...held.keys()].sort()).toEqual([`${MARKER_PREFIX}k`, 'runway'])
+})
+
+// A store over `held` that counts its reads; the n-th read of a key takes the value first, then runs `onGet`
+// (awaited) before answering it.
+const countingStore = (held: Map<string, unknown>, onGet: (key: string, n: number) => Promise<void> = async () => undefined) => {
+  const reads = new Map<string, number>()
+  return {
+    reads,
+    store: {
+      get: async (k: string) => {
+        const n = (reads.get(k) ?? 0) + 1
+        reads.set(k, n)
+        const value = held.get(k)
+        await onGet(k, n)
+        return value
+      },
+      set: async (k: string, v: unknown) => { held.set(k, JSON.parse(JSON.stringify(v))) },
+      delete: async (k: string) => { held.delete(k) },
+      keys: async () => [...held.keys()],
+    },
+  }
+}
+
+test('alerts: a session whose write is replaced before its second read stands down, so only one claims', async () => {
+  resetAlerts()
+  const held = new Map<string, unknown>()
+  const key = `${MARKER_PREFIX}race`
+  // B read the marker empty before A wrote it, and writes its own just after A's first read-back: A must stand down.
+  let releaseB = (): void => undefined
+  const bMayWrite = new Promise<void>(resolve => { releaseB = resolve })
+  let bWrote = (): void => undefined
+  const bHasWritten = new Promise<void>(resolve => { bWrote = resolve })
+  const a = countingStore(held, async (k, n) => {
+    if (k !== key) return
+    // A's read-back (its second read of the key) still finds its own token, then lets B write; A's next read
+    // (the prune's) answers only once B wrote, so A's last read finds B's token.
+    if (n === 2) releaseB()
+    if (n === 3) await bHasWritten
+  })
+  const bBase = countingStore(held)
+  const b = { ...bBase.store, set: async (k: string, v: unknown) => { await bMayWrite; await bBase.store.set(k, v); bWrote() } }
+  const sa = sessionOn(a.store)
+  const sb = sessionOn(b)
+  // The two sessions are one process here; each must read the store itself, as two processes would.
+  const claimA = claimMarker(sa.$, key, NOW)
+  const bRead = await b.get(key)
+  expect(bRead).toBeUndefined()
+  const claimB = (async () => {
+    await b.set(key, { by: 'b', at: NOW })
+    return ((await b.get(key)) as { by?: string }).by === 'b'
+  })()
+  const [wonA, wonB] = await Promise.all([claimA, claimB])
+  expect(wonA).toBe(false)
+  expect(wonB).toBe(true)
+})
+
+test('alerts: a marker claimed or seen claimed is not read from the store again', async () => {
+  resetAlerts()
+  const held = new Map<string, unknown>()
+  const { reads, store } = countingStore(held)
+  const a = sessionOn(store)
+  const s = alertSettings({ capUnit: 'percent', capValue: 50 })
+  await checkPercentCap(a.$, [five(60)], s, NOW)
+  const full = `${MARKER_PREFIX}percent:five_hour:2026-12-20T15:00:00.000Z:100`
+  const warn = `${MARKER_PREFIX}percent:five_hour:2026-12-20T15:00:00.000Z:80`
+  const after = [reads.get(full), reads.get(warn)]
+  for (let i = 0; i < 20; i++) await checkPercentCap(a.$, [five(61 + i)], s, NOW + i)
+  expect([reads.get(full), reads.get(warn)]).toEqual(after)
+  // Another process's marker, seen once, is not read again either.
+  resetAlerts()
+  held.set(`${MARKER_PREFIX}other`, { by: 'x', at: NOW })
+  expect(await claimMarker(a.$, `${MARKER_PREFIX}other`, NOW)).toBe(false)
+  expect(await claimMarker(a.$, `${MARKER_PREFIX}other`, NOW)).toBe(false)
+  expect(reads.get(`${MARKER_PREFIX}other`)).toBe(1)
+})
+
+test('alerts: a reset reported a few seconds apart keys the same marker, to the minute', async () => {
+  resetAlerts()
+  const { held, store } = sharedStore()
+  const a = sessionOn(store)
+  const s = alertSettings({ capValue: 50 })
+  await checkPercentCap(a.$, [{ ...five(41), resetsAt: '2026-12-20T15:00:01Z' }], s, NOW)
+  await checkPercentCap(a.$, [{ ...five(42), resetsAt: '2026-12-20T14:59:59.400Z' }], s, NOW + 1)
+  resetAlerts()
+  await checkPercentCap(a.$, [{ ...five(43), resetsAt: '2026-12-20T15:00:02Z' }], s, NOW + 2)
+  expect(a.toasts.length).toBe(1)
+  expect([...held.keys()]).toEqual([`${MARKER_PREFIX}percent:five_hour:2026-12-20T15:00:00.000Z:80`])
+})
+
+test('alerts: the runaway check counts the step just taken', () => {
+  const a = run('s', 'running', 1, 4)
+  const usage = { model: 'claude-opus-5-5', input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  const stepped = withStep(a, usage, 'claude-opus-5-5')
+  expect(stepped.steps).toBe(5)
+  expect(stepped.costUsd).toBeGreaterThan(1)
+  expect(withStep(a, null, 'claude-opus-5-5')).toBe(a)
 })
 
 test('alerts: the root tree costs its main row, its subagents and its spawned sessions', () => {
@@ -204,4 +303,15 @@ test('alerts: with poolAdvisory set, a subagent step at the pool size toasts onc
   await step()
   await step()
   expect(toasts.filter(t => t.includes('pool'))).toEqual(['The Crew: pool 1/1 running.'])
+})
+
+test('alerts: a new session start lets go of the last session\'s alerts, so the pool advisory can fire again', { options: { poolAdvisory: 1 } } as never, async ($, on) => {
+  resetAlerts()
+  const { toasts, step } = await crew($, on)
+  await step()
+  expect(toasts.filter(t => t.includes('pool')).length).toBe(1)
+  // A /clear in the same process: a new session starts with the subagent still listed as running.
+  await $.session.start({ source: 'clear', cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+  await step()
+  expect(toasts.filter(t => t.includes('pool')).length).toBe(2)
 })

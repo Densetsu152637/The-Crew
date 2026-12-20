@@ -2,7 +2,7 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { MIN_SPAN_MS, RING, RUNWAY_KEY, addSample, bandRunway, fullAt, mostUrgent, runwayLine, viewOf } from './runway.ts'
+import { MIN_SPAN_MS, RING, RUNWAY_KEY, addSample, bandRunway, fullAt, mostUrgent, resetMinute, runwayLine, viewOf } from './runway.ts'
 import type { Window } from './runway.ts'
 
 const NOW = Date.parse('2026-12-20T12:00:00Z')
@@ -55,6 +55,23 @@ test('runway: a falling per cent or a new window starts the samples again', () =
   let r: Window = w
   for (let i = 0; i < RING + 5; i++) r = addSample(r, five(21 + i), NOW + (30 + i * 2) * MIN)
   expect(r.samples.length).toBe(RING)
+})
+
+test('runway: a reset reported a second or so apart is the same window, rounded to the minute', () => {
+  expect(resetMinute('2026-12-20T15:00:01Z')).toBe('2026-12-20T15:00:00.000Z')
+  expect(resetMinute('2026-12-20T14:59:59.600Z')).toBe('2026-12-20T15:00:00.000Z')
+  expect(resetMinute(undefined)).toBeUndefined()
+  expect(resetMinute('soon')).toBe('soon')
+  // Three readings whose resets jitter keep one ring, and reach the floor.
+  const w = [[0, 10, '2026-12-20T15:00:01Z'], [10, 15, '2026-12-20T14:59:59Z'], [20, 20, '2026-12-20T15:00:00.500Z']].reduce<Window | undefined>(
+    (prev, [m, p, r]) => addSample(prev, five(p as number, r as string), NOW + (m as number) * MIN),
+    undefined,
+  ) as Window
+  expect(w.samples.length).toBe(3)
+  expect(w.resetsAt).toBe('2026-12-20T15:00:00.000Z')
+  expect(fullAt(w)).toBe(NOW + 180 * MIN)
+  // A window stored before resets were rounded carries on too.
+  expect(addSample({ resetsAt: '2026-12-20T15:00:01Z', samples: [[Math.round(NOW / 1000), 10]] }, five(12), NOW + 10 * MIN).samples.length).toBe(2)
 })
 
 test('runway: the view goes once resetsAt passes', () => {
@@ -126,4 +143,20 @@ test('runway: with no flow the band shows only a window that fills before its re
   await time.advance(10 * MIN)
   await measure(70)
   expect((await runwayText($))[0]).toMatch(/^5h 70% ≈ full /)
+})
+
+test('runway: a new session start clears the runway shown until its next measure', async ($, on) => {
+  const { time, measure } = await session($, on, false)
+  await measure(50)
+  await time.advance(10 * MIN)
+  await measure(60)
+  await time.advance(10 * MIN)
+  await measure(70)
+  expect((await runwayText($)).length).toBe(1)
+  await $.session.start({ source: 'clear', cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
+  expect(await runwayText($)).toEqual([])
+  // The shared samples stay: the next measure shows the line again.
+  await time.advance(MIN)
+  await measure(71)
+  expect((await runwayText($))[0]).toMatch(/^5h 71% ≈ full /)
 })

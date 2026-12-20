@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, HookOf, MatchedHook, PluginOptions, SessionUsage } from 'claude-code'
 
+import { resetAlerts } from './alerts.ts'
 import { COMMAND, PANE, PANEL_INITIAL } from './atoms.ts'
 import { resetBand } from './band.tsx'
 import { resetChildScan, startChildScan } from './children.ts'
@@ -18,6 +19,7 @@ import { newRoot, withContext } from './runs.ts'
 import { SAVED_KEYS, cancelSave, forgetLastSaved, loadSnapshot, saveSnapshot, scheduleSave } from './save.ts'
 import { currentSessionId, setSessionId, setStartFolder } from './session.ts'
 import { resetQuiet } from './quiet.ts'
+import { resetRunway } from './runway.ts'
 import { promoteSession, startArchiveScan, sweepStore } from './store.ts'
 import { resetMix } from './toolmix.ts'
 import { resetTracking, setFinished } from './track.ts'
@@ -78,6 +80,8 @@ export async function onSessionStart($: EngineInterface, e: StartArgs[1], next: 
   resetTracking()
   resetQuiet()
   resetMix()
+  // The alerts' medians, the pool advisory and the markers seen were the previous session's.
+  resetAlerts()
   resetArchive()
   resetChildScan()
   forgetLastSaved()
@@ -92,6 +96,8 @@ export async function onSessionStart($: EngineInterface, e: StartArgs[1], next: 
   }
   setStartFolder(typeof e.cwd === 'string' ? projectKey(e.cwd) : '')
   dropOthers()
+  // The runway shown was the previous session's; the next rate-limit measure sets this one's from the shared samples.
+  await safely($, 'runway reset', () => resetRunway($))
   // Each step below is guarded alone: one that fails must not leave the ticker, the tools or the command unset.
   await safely($, 'panel reset', async () => {
     // Another session in the same process (not a reload, which starts with no id) may open the pane again.
@@ -105,7 +111,7 @@ export async function onSessionStart($: EngineInterface, e: StartArgs[1], next: 
       await update($, panel, prev => ({ ...prev, isCompact: true }))
     }
     // A new session's strips open on their first page.
-    await update($, panel, prev => (prev.stripPage || prev.runningPage ? { ...prev, stripPage: 0, runningPage: 0 } : prev))
+    await update($, panel, prev => (prev.stripPage || prev.runningPage || prev.chainPage ? { ...prev, stripPage: 0, runningPage: 0, chainPage: 0 } : prev))
   })
   await safely($, 'stored copy', () => loadSnapshot($))
   try {

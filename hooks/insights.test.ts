@@ -6,7 +6,7 @@ import type { AgentRun } from '../types'
 import { chainKey, chainSummary, chainsOf } from './chains.ts'
 import { FILLS_KEPT, fmtRunway, runwayTurns, withFill } from './ctxfill.ts'
 import { TREE_CHARS, agentSvg } from './draw.ts'
-import { CHILD_LINES, chainLineCount, childrenShown, layoutDesktop } from './pane.ts'
+import { CHAIN_LINES, CHILD_LINES, PAGER_COST, chainLineCount, chainLinesShown, childrenShown, layoutDesktop, pageChains } from './pane.ts'
 import type { Budget } from './pane.ts'
 import { QUIET_MS, dropStep, noteStep, quietFor, resetQuiet, setWaiting } from './quiet.ts'
 import { blankRun, reused } from './runs.ts'
@@ -164,19 +164,49 @@ const budget = (over: Partial<Budget<Row, { title: string }>> = {}): Budget<Row,
   ...over,
 })
 
-test('layout: chains take a row each after the running cards; past the room they are counted, never over the tree', () => {
+test('layout: chains take a row each after the running cards; past the room they page, never over the tree', () => {
   const few = layoutDesktop(budget({ running: Array.from({ length: 3 }, (_, id) => ({ id })), chainLines: 6 }))
   expect(few.shownChainLines).toBe(6)
+  expect(few.chainPages).toEqual({ page: 0, pages: 1, from: 0, shown: 5 })
   expect(few.hidden).toBe(0)
-  // Dozens of running cards page; the chains still get rows from what the page leaves, the rest counted.
+  // Dozens of running cards page; the chains get a page of rows from what the page leaves, the rest a page away.
   const many = layoutDesktop(budget({ running: Array.from({ length: 80 }, (_, id) => ({ id })), chainLines: 400, floorWanted: 5000 }))
   expect(many.runningPages.pages).toBeGreaterThan(1)
-  expect(many.shownChainLines).toBeLessThan(400)
-  expect(many.hidden).toBe(400 - Math.max(1, many.shownChainLines))
-  const used = 1000 + 3000 + many.runningPages.shown * 2000 + many.shownChainLines * 500
+  expect(many.chainPages.pages).toBeGreaterThan(1)
+  expect(many.shownChainLines).toBe(1 + many.chainPages.shown)
+  expect(many.hidden).toBe(0)
+  const used = 1000 + 3000 + many.runningPages.shown * 2000 + many.shownChainLines * 500 + 2 * PAGER_COST
   expect(used).toBeLessThan(TREE_CHARS)
+  // The last page holds what the others left, and a page past the last reads as the last.
+  const last = layoutDesktop(budget({ running: Array.from({ length: 80 }, (_, id) => ({ id })), chainLines: 400, floorWanted: 5000, chainPage: 999 }))
+  expect(last.chainPages.page).toBe(many.chainPages.pages - 1)
+  expect(last.chainPages.from + last.chainPages.shown).toBe(399)
   // The spawned sessions list at most CHILD_LINES, the rest counted.
   expect(childrenShown(Array.from({ length: 30 }, (_, i) => i))).toEqual({ shown: Array.from({ length: CHILD_LINES }, (_, i) => i), more: 30 - CHILD_LINES })
+})
+
+test('layout: the chains\' rows page by what fits beside their heading and pager; none when not one row fits', () => {
+  // Every row fits: one page.
+  expect(pageChains(5, 5 * 500, 3)).toEqual({ page: 0, pages: 1, from: 0, shown: 4 })
+  // 20 rows, room for the pager, the heading and 4 rows: five pages of 4; the third starts at row 8.
+  expect(pageChains(21, PAGER_COST + 5 * 500, 2)).toEqual({ page: 2, pages: 5, from: 8, shown: 4 })
+  // Not one row beside the heading and the pager: none drawn.
+  expect(pageChains(21, PAGER_COST + 500, 0).shown).toBe(0)
+  expect(pageChains(0, 10_000, 0).shown).toBe(0)
+})
+
+test('terminal: the chains list at most CHAIN_LINES lines; a chain cut short is named so its runs show as glyphs', () => {
+  const chain = (key: string, n: number) => ({ key, runs: Array.from({ length: n }, (_, i) => run({ id: `${key}-${i}`, agentId: `${key}-${i}` })) })
+  const chains = [chain('a', 3), chain('b', 20), chain('c', 2)]
+  const closed = chainLinesShown(chains, [])
+  expect(closed.shown.length).toBe(3)
+  expect(closed.more).toBe(0)
+  expect(closed.cut).toEqual([])
+  // Open, b's runs pass the cap: b is cut short, and c, past it, too.
+  const opened = chainLinesShown(chains, ['a', 'b'])
+  expect(opened.shown.length).toBe(CHAIN_LINES)
+  expect(opened.more).toBe(1 + 3 + 1 + 20 + 1 - CHAIN_LINES)
+  expect(opened.cut.map(c => c.key)).toEqual(['b', 'c'])
 })
 
 // --- through the engine.
@@ -319,6 +349,22 @@ test('quiet: with nudgeButton on, the nudge shows its message first and sends on
   await ui.unmount()
 })
 
+test('quiet: a double press of Send sends the nudge once', { options: { nudgeButton: 'on' }, timeoutMs: 60_000 } as never, async ($, on) => {
+  const sent: unknown[] = []
+  const clock = await session($, on, { sent })
+  await $.agent.spawn(spawn('t1', 'Profile: implementer'))
+  await clock.advance(QUIET_MS + 60_000)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'crew-agents', props: terminalPane })
+  await ui.press({ key: 'nudge-open-a-t1' })
+  // Both presses land on the drawing that shows Send; the second may find it gone.
+  await Promise.all([ui.press({ key: 'nudge-send-a-t1' }), ui.press({ key: 'nudge-send-a-t1' }).catch(() => undefined)])
+  expect(sent).toHaveLength(1)
+  // The message is put away: Send is gone, the nudge button back.
+  expect(await ui.find({ type: 'Button', key: 'nudge-send-a-t1' })).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: 'nudge-open-a-t1' })).toBeDefined()
+  await ui.unmount()
+})
+
 test('tools: a run\'s card names its top three tools after its next step', { timeoutMs: 30_000 } as never, async ($, on) => {
   await session($, on)
   await $.agent.spawn(spawn('t1', 'Profile: implementer'))
@@ -356,5 +402,54 @@ test('pane: chains, a dozen-plus spawned sessions and paged running cards stay w
     await ui.press({ key: 'running-pages-next' })
     expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_CHARS)
   }
+  await ui.unmount()
+})
+
+test('pane: thirty chained finished runs beside six running cards are each reachable through List and the chains pager', { timeoutMs: 180_000 } as never, async ($, on) => {
+  await session($, on)
+  const ids: string[] = []
+  for (let c = 0; c < 6; c++) {
+    for (let r = 0; r < 5; r++) {
+      const id = `c${c}r${r}`
+      ids.push(id)
+      await $.agent.spawn(spawn(id, `Task ID: chain-${c}/round-r${r}\nProfile: ${r % 2 ? 'critic' : 'implementer'}`, `Chain ${c} round ${r}: a description as long as the workflow writes`))
+      await finish($, id)
+    }
+  }
+  for (let i = 0; i < 6; i++) await $.agent.spawn(spawn(`run${i}`, `Task ID: live-${i}\nProfile: implementer`, `Running ${i}: a description as long as the workflow writes them`))
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: desktopPane })
+  // The finished runs whose ids end a key of a button drawn now (a row's view button, or a chain run's), the tree checked each time.
+  const reached = async (into: Set<string>, prefix: string) => {
+    expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_CHARS)
+    for (const b of await ui.findAll({ type: 'Button' })) {
+      const key = String(b.key)
+      if (key.startsWith(prefix)) for (const id of ids) if (key.endsWith(id)) into.add(id)
+    }
+  }
+  // Through List: every page of the opened list.
+  const listed = new Set<string>()
+  await ui.press({ key: 'strip-list' })
+  await reached(listed, 'view-')
+  while (await ui.find({ type: 'Button', key: 'strip-pages-next' })) {
+    await ui.press({ key: 'strip-pages-next' })
+    await reached(listed, 'view-')
+  }
+  expect([...listed].sort()).toEqual([...ids].sort())
+  await ui.press({ key: 'strip-list' })
+  // Through the chains: open every chain, page by page, then read every page of their rows from the first.
+  for (let guard = 0; guard < 200; guard++) {
+    const closed = (await ui.findAll({ type: 'Button' })).find(b => String(b.key).startsWith('chain-toggle-') && b.text.startsWith('▸'))
+    if (closed) await ui.press({ key: String(closed.key) })
+    else if (await ui.find({ type: 'Button', key: 'chain-pages-next' })) await ui.press({ key: 'chain-pages-next' })
+    else break
+  }
+  while (await ui.find({ type: 'Button', key: 'chain-pages-prev' })) await ui.press({ key: 'chain-pages-prev' })
+  const chained = new Set<string>()
+  await reached(chained, 'chain-view-')
+  while (await ui.find({ type: 'Button', key: 'chain-pages-next' })) {
+    await ui.press({ key: 'chain-pages-next' })
+    await reached(chained, 'chain-view-')
+  }
+  expect([...chained].sort()).toEqual([...ids].sort())
   await ui.unmount()
 })

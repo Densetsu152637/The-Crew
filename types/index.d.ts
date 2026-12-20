@@ -137,6 +137,8 @@ export type Panel = {
   // --- crew insights (wt-b).
   /** The task chains opened to their runs, by chain key. */
   openChains?: string[]
+  /** Which page of the task chains' rows is drawn, when they take more than the room the desktop gives them. */
+  chainPage?: number
   /** The quiet agent whose nudge message is shown, ready to send (by agent id). */
   nudgeShown?: string
 }

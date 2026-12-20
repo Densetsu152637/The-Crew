@@ -3,8 +3,10 @@ import type { EngineInterface, MatchedHook, PluginOptions, SessionRateLimit } fr
 
 import type { AgentRun } from '../types'
 
+import { costOf } from './format.ts'
+import type { Usage } from './format.ts'
 import { safely } from './guard.ts'
-import { recordRunway } from './runway.ts'
+import { recordRunway, resetMinute } from './runway.ts'
 import { currentSessionId } from './session.ts'
 
 // A2, alerts: a budget cap (toast at 80%, notify at 100%), a runaway agent (3× its profile's median cost or steps)
@@ -54,9 +56,19 @@ export const MARKER_PREFIX = 'alert:'
 // Markers older than this are let go when a new one is written.
 const MARKER_TTL_MS = 8 * 24 * 3_600_000
 
+// The markers this process already claimed or saw claimed: never read from the store again. Markers are only
+// ever added (or let go once past their time, long after their window), so one seen set stays set.
+const settled = new Set<string>()
+
 /**
- * Claims a threshold's marker in the shared store: true for the one session that wrote it, false where it was
- * already set. The store has no compare-and-set, so the write is read back and the last writer wins.
+ * Claims a threshold's marker in the shared store: true for the session whose token the marker still holds after
+ * the store's other work, false where it was already set or another session's write replaced this one.
+ *
+ * The store has no compare-and-set. This session writes its own token, reads it back, lets old markers go (a few
+ * store round trips), then reads it again: a session whose write landed in between owns the marker, and this one
+ * stands down. Two sessions both notify only when one read the marker empty before the other wrote it and wrote
+ * its own only after the other's second read: a window of the other's prune, at a moment of the same threshold
+ * crossing in both. That rare double notification is accepted.
  *
  * @param key - the marker's key
  * @param at - now (ms)
@@ -64,13 +76,18 @@ const MARKER_TTL_MS = 8 * 24 * 3_600_000
  * @throws the store's error when it cannot be read or written
  */
 export async function claimMarker($: EngineInterface, key: string, at: number): Promise<boolean> {
-  if ((await $.store.get(key)) !== undefined) return false
+  if (settled.has(key)) return false
+  if ((await $.store.get(key)) !== undefined) {
+    settled.add(key)
+    return false
+  }
   const by = `${at}:${Math.random().toString(36).slice(2)}`
+  const holds = async (): Promise<boolean> => ((await $.store.get(key)) as { by?: string } | undefined)?.by === by
   await $.store.set(key, { by, at })
-  const back = (await $.store.get(key)) as { by?: string } | undefined
-  if (back?.by !== by) return false
+  settled.add(key)
+  if (!(await holds())) return false
   await pruneMarkers($, at)
-  return true
+  return holds()
 }
 
 // Lets go of markers past their time, so windows long gone do not pile up in the store.
@@ -122,7 +139,8 @@ export async function checkPercentCap($: EngineInterface, rateLimits: readonly S
     const label = KIND_LABELS[r.kind] ?? r.kind
     for (const level of levelsOf(r.percentUsed / s.capValue)) {
       crossings.push({
-        key: `${MARKER_PREFIX}percent:${r.kind}:${r.resetsAt ?? 'none'}:${Math.round(level * 100)}`,
+        // The window by its reset to the minute, so a reset read a second apart is the same window.
+        key: `${MARKER_PREFIX}percent:${r.kind}:${resetMinute(r.resetsAt) ?? 'none'}:${Math.round(level * 100)}`,
         level,
         text: level >= FULL
           ? `The Crew: the ${label} rate limit is at ${pct(r.percentUsed)}, past your ${pct(s.capValue)} cap.`
@@ -184,11 +202,12 @@ const alerted = new Set<string>()
 // Whether the pool advisory has fired since the running count was last below its size.
 let isPoolFull = false
 
-/** Clears the reservoirs and the alerts already raised (tests; a new process starts with them empty). */
+/** Clears the reservoirs, the alerts already raised and the markers seen (each session start; a new process starts with them empty). */
 export const resetAlerts = (): void => {
   reservoirs.clear()
   fed.clear()
   alerted.clear()
+  settled.clear()
   isPoolFull = false
 }
 
@@ -273,13 +292,30 @@ export function poolOf(running: number, s: AlertSettings): string | undefined {
   return `The Crew: pool ${running}/${s.poolSize} running.`
 }
 
+/** A step's usage, which may name its model. */
+type StepUsage = Usage & { model?: string }
+
+/**
+ * A run with the step just taken counted in: the panel's own `turn.step` handler, outside this one, writes the
+ * row only after this one returns, so the row read here is a step behind.
+ *
+ * @param a - the run as the list holds it
+ * @param usage - the step's usage, if it reported one
+ * @param model - the step's model when its usage names none
+ * @returns the run as the step leaves it
+ */
+export function withStep(a: AgentRun, usage: StepUsage | null | undefined, model: string): AgentRun {
+  return usage ? { ...a, costUsd: a.costUsd + costOf(usage.model || model, usage, true), steps: a.steps + 1 } : a
+}
+
 // Checks the live runs: counts the finished, raises a runaway for the stepping run and the pool advisory.
-async function checkRuns($: EngineInterface, agentId: string | undefined, s: AlertSettings): Promise<void> {
+async function checkRuns($: EngineInterface, agentId: string | undefined, s: AlertSettings, step?: { usage: StepUsage | null | undefined; model: string }): Promise<void> {
   if (!s.isRunawayOn && s.poolSize <= 0) return
   const list = await read($, agents)
   if (s.isRunawayOn) {
     feedFinished(list)
-    const run = agentId ? list.find(a => a.agentId === agentId) : undefined
+    const found = agentId ? list.find(a => a.agentId === agentId) : undefined
+    const run = found && step ? withStep(found, step.usage, step.model) : found
     const text = run ? runawayOf(run) : undefined
     if (text) $.ui.toast(text, { timeoutMs: 10_000 })
   }
@@ -341,7 +377,7 @@ export async function onCostMeasure($: EngineInterface, e: Parameters<CostMeasur
 export async function* onSubagentStep($: EngineInterface, e: Parameters<SubStepHook>[1], next: Parameters<SubStepHook>[2], options: PluginOptions): ReturnType<SubStepHook> {
   const result = yield* next(e)
   const agentId = e.agentId
-  await safely($, 'runaway alert', async () => checkRuns($, agentId, alertSettings(options)))
+  await safely($, 'runaway alert', async () => checkRuns($, agentId, alertSettings(options), { usage: result.usage, model: e.model }))
   return result
 }
 

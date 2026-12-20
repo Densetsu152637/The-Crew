@@ -28,6 +28,20 @@ export type Window = { resetsAt?: string; samples: Sample[] }
 /** Every window kind's samples, by kind (`five_hour`, `seven_day`, `spend_limit`). */
 export type Windows = Record<string, Window>
 
+/**
+ * A window's reset to the nearest minute, as an ISO string: what names the window in the samples and in the cap's
+ * markers, so a reset reported a second apart from one reading to the next is the same window. A value that does
+ * not parse is kept as it is.
+ *
+ * @param resetsAt - the reset as a rate-limit reading reports it
+ * @returns the reset to the minute, or undefined for none
+ */
+export function resetMinute(resetsAt: string | undefined): string | undefined {
+  if (!resetsAt) return undefined
+  const ms = Date.parse(resetsAt)
+  return Number.isFinite(ms) ? new Date(Math.round(ms / 60_000) * 60_000).toISOString() : resetsAt
+}
+
 const resetMs = (resetsAt: string | undefined): number | undefined => {
   if (!resetsAt) return undefined
   const ms = Date.parse(resetsAt)
@@ -45,8 +59,10 @@ const resetMs = (resetsAt: string | undefined): number | undefined => {
  */
 export function addSample(prev: Window | undefined, r: SessionRateLimit, at: number): Window {
   const t = Math.round(at / 1000)
-  const fresh: Window = { ...(r.resetsAt ? { resetsAt: r.resetsAt } : {}), samples: [[t, r.percentUsed]] }
-  if (!prev || prev.resetsAt !== r.resetsAt) return fresh
+  const resetsAt = resetMinute(r.resetsAt)
+  const fresh: Window = { ...(resetsAt ? { resetsAt } : {}), samples: [[t, r.percentUsed]] }
+  // A stored window written before resets were rounded is compared rounded too.
+  if (!prev || resetMinute(prev.resetsAt) !== resetsAt) return fresh
   const reset = resetMs(prev.resetsAt)
   if (reset !== undefined && at >= reset) return fresh
   const last = prev.samples[prev.samples.length - 1]
@@ -183,4 +199,13 @@ export async function recordRunway($: EngineInterface, rateLimits: readonly Sess
   await $.store.set(RUNWAY_KEY, windows)
   const view = mostUrgent(windows, at)
   await update($, runway, () => view)
+}
+
+/**
+ * Clears this session's view of the runway (a new session starts with none); the shared samples stay for the next measure.
+ *
+ * @throws the engine's error when the view cannot be written
+ */
+export async function resetRunway($: EngineInterface): Promise<void> {
+  await update($, runway, () => null)
 }
