@@ -6,6 +6,19 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-21
+
+Seven features from an innovator and critic loop (docs/plans/crew-insights.md).
+
+### Added
+- **Rate-limit runway.** The band shows the current rate-limit window's use and when it will be full at the current pace (`5h 62% ≈ full 14:20 · resets 15:00`), red when that comes before the reset. No projection until 3 samples over 10 minutes.
+- **Alerts.** A budget cap in rate-limit per cent or estimated dollars (this session and the sessions it spawned): a toast at 80%, a native notification at 100%, each once across every session. A runaway alert when a running agent's cost or steps pass 3× its profile's median (after 5 finished runs), once per agent. An optional advisory when a set number of subagents run at once. Display only: nothing is ever denied. Options `capUnit`, `capValue`, `runawayAlert`, `poolAdvisory`.
+- **Task chains.** Runs whose briefs carry a Doctrine `Task ID:` sharing a prefix are grouped into one row (rounds, role crabs, cost, time) that opens to its runs; chain rows page when they pass their room.
+- **Context runway.** The main row's context figure adds roughly how many turns are left at the recent rate, and marks a compaction.
+- **Quiet flag.** A running agent with no step for 10 minutes, not waiting on a prompt and with no tool call in flight, reads `quiet 12m`. With `nudgeButton` on (default off), a Nudge button shows a status-check message and sends it only when you press Send.
+- **Tool mix.** Each card shows the three tools its agent used most.
+- **Model-fit table.** The opened List shows, per profile, model and effort with at least 5 runs, the median cost and time, the failure rate and the cost of failures; computed when shown, never stored.
+
 ## [2.3.1] - 2026-12-20
 
 ### Fixed
