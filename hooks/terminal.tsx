@@ -8,6 +8,7 @@ import { STATUS_GLYPH, costRows, ctxBar, headerRows, highlightLines } from './dr
 import { ACCENT } from './flow.ts'
 import type { Planned } from './flow.ts'
 import { averageRate, byStart, ctxOf, elapsed, fmtCost, fmtMinutes, fmtRate, fmtTime, fmtTokens, progressOf, rateOf, roleLabel, roleOf, roleWord, runModel, runTitle, sessionRate } from './format.ts'
+import { FIT_HEADING, fitLine, fitRowsOf } from './modelfit.ts'
 import { nudgeControls } from './nudge.tsx'
 import { childLine, childrenHeading, childrenShown } from './pane.ts'
 import type { PaneCtx } from './panectx.ts'
@@ -27,6 +28,8 @@ const BAR_MAX = 20
 const BAR_FIGURES = 34
 // A section's rule is at most this wide (columns).
 const RULE_MAX = 60
+// The model-fit table's rows at most, the most runs first.
+const FIT_ROWS_MAX = 12
 // The usage chart's line is at least this wide, and two columns narrower than the body (columns).
 const CHART_MIN = 8
 const CHART_INSET = 2
@@ -239,6 +242,24 @@ function terminalChains(c: PaneCtx, cols: number) {
   )
 }
 
+// The model-fit table, while the finished list is open (the desktop's List): a heading and a line per row.
+function terminalFit({ kit: { Text }, st, v }: PaneCtx) {
+  if (!st.p.isStripList || !v.showStrip || v.rest.length === 0) return null
+  const rows = fitRowsOf(st).slice(0, FIT_ROWS_MAX)
+  return rows.length
+    ? [
+        <Text key="fit-head" bold>
+          {FIT_HEADING}
+        </Text>,
+        ...rows.map(r => (
+          <Text key={`fit-${r.role}-${r.model}-${r.effort ?? ''}`} dimColor wrap="truncate-end">
+            {fitLine(r)}
+          </Text>
+        )),
+      ]
+    : null
+}
+
 // Expanded: the main session's row, the running agents, the finished ones under the usage chart, the rest as
 // glyphs, then the planned tasks.
 function terminalBody(c: PaneCtx, cols: number, barW: number) {
@@ -285,6 +306,7 @@ function terminalBody(c: PaneCtx, cols: number, barW: number) {
           ))}
         </Text>
       )}
+      {terminalFit(c)}
       {planned.length > 0 && <Text dimColor>{s.planned} · {planned.length}</Text>}
       {planned.map(pl => terminalPlanned(c, pl))}
     </Box>

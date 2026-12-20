@@ -9,6 +9,7 @@ import { LITE_COST, svg } from './draw.ts'
 import type { Planned } from './flow.ts'
 import { fmtCost, jsonChars, modelName, roleOf, runCount } from './format.ts'
 import { memo } from './memo.ts'
+import { FIT_HEADING, fitChars, fitLine, fitRowsOf, fitTop } from './modelfit.ts'
 import { LIST_FLOOR, PAGER_COST, STRIP_FLOOR, chainLineCount, childLine, childrenHeading, childrenShown, layoutDesktop, listStarts, spacerHeight } from './pane.ts'
 import type { ChartSource, Layout } from './pane.ts'
 import type { PaneCtx } from './panectx.ts'
@@ -153,7 +154,10 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     chainLines: chainLineCount(v.chains, p.openChains),
   })
   const { full, lite, runningPages, hasTable, usage, graph, hasGraph, shownPlanned, hidden, shownChainLines } = layout
-  const rested = restPaging(c, d, layout, { restIcons, isListed })
+  // The model-fit table, only in the opened list: its top rows by runs, out of the list page's room, leaving it LIST_FLOOR rows.
+  const fit = isListed ? fitTop(fitRowsOf(st), Math.min(layout.pageRoom / 2, layout.pageRoom - LIST_FLOOR * LITE_COST)) : []
+  const fitRoom = layout.pageRoom - fitChars(fit)
+  const rested = restPaging(c, d, fit.length ? { ...layout, pageRoom: fitRoom, perList: Math.max(1, Math.floor(fitRoom / LITE_COST)) } : layout, { restIcons, isListed })
   const stripList = isListed ? rested.runs : []
   const note = usageNote(c)
   const row = (a: AgentRun, state: string) => (full.has(a) ? rows.agentRow(a, state) : lite.has(a) ? rows.liteRow(a) : null)
@@ -168,7 +172,7 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     hasRestPager: rested.pager !== null,
     stripList: stripList.length,
     // The spawned sessions' heading and lines are text rows too.
-    lite: lite.size + childRowCount(st.children ?? []) + shownChainLines,
+    lite: lite.size + childRowCount(st.children ?? []) + shownChainLines + (fit.length ? fit.length + 1 : 0),
   })
   const runningColors = running.map(a => colorOf(roleOf(a)))
   const finishedCount = finished.reduce((n, a) => n + runCount(a), 0)
@@ -222,6 +226,16 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
         onPress={() => act.patch(prev => ({ ...prev, isStripList: !prev.isStripList, stripPage: 0 }))}
       />
     ),
+    fit.length > 0 && (
+      <Text key="fit-head" bold>
+        {FIT_HEADING}
+      </Text>
+    ),
+    ...fit.map(r => (
+      <Text key={`fit-${r.role}-${r.model}-${r.effort ?? ''}`} dimColor wrap="truncate-end">
+        {fitLine(r)}
+      </Text>
+    )),
     ...stripList.map(rows.liteRow),
     rested.pager,
   ]
