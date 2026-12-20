@@ -6,6 +6,7 @@ import { STATUS_GLYPH, costRows, ctxBar, headerRows, highlightLines } from './dr
 import { ACCENT } from './flow.ts'
 import type { Planned } from './flow.ts'
 import { averageRate, byStart, ctxOf, elapsed, fmtCost, fmtRate, fmtTime, fmtTokens, progressOf, rateOf, roleLabel, roleOf, roleWord, runModel, runTitle, sessionRate } from './format.ts'
+import { childLine, childrenHeading } from './pane.ts'
 import type { PaneCtx } from './panectx.ts'
 import { axisLabel, fmtMetric, legendFigure, usageGutter, usageMarks, usageOfCached, usageScale, usageText } from './usage.ts'
 import type { UsageChart } from './usage.ts'
@@ -202,6 +203,12 @@ function terminalBody(c: PaneCtx, cols: number, barW: number) {
   return (
     <Box flexDirection="column" marginTop={1}>
       {main && row(main)}
+      {(st.children ?? []).length > 0 && <Text bold>{childrenHeading(st.children ?? [], s, fmtCost)}</Text>}
+      {(st.children ?? []).map(k => (
+        <Text key={`kid-${k.id}`} dimColor={k.status !== 'running'} wrap="truncate-end">
+          {childLine(k, s, fmtCost)}
+        </Text>
+      ))}
       {v.isEmpty && <Text dimColor>{s.empty}</Text>}
       {running.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, RULE_MAX))}</Text>}
       {running.length > 0 && <Text dimColor>{s.running} · {running.length}</Text>}

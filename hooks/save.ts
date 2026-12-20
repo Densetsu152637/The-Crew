@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Timer } from 'claude-code'
 
-import type { Panel } from '../types'
+import type { ChildSession, Panel } from '../types'
 
 import { PANEL_INITIAL } from './atoms.ts'
 import { capLive } from './fold.ts'
@@ -15,6 +15,8 @@ const agents = atom({ plugin: 'the-crew', key: 'agents' } as const, [])
 const panel = atom({ plugin: 'the-crew', key: 'panel' } as const, PANEL_INITIAL)
 // The main session's own usage, drawn as the panel's pinned first row.
 const root = atom({ plugin: 'the-crew', key: 'root' } as const, null)
+// The sessions this one started (see children.ts).
+const children = atom({ plugin: 'the-crew', key: 'children' } as const, [])
 
 // --- keeping the panel between runs of a session. The engine holds a plugin's state for the process
 // only, so a session resumed later would start with an empty panel. A copy of its telemetry (see keep.ts)
@@ -22,7 +24,7 @@ const root = atom({ plugin: 'the-crew', key: 'root' } as const, null)
 // Conversations are not copied: the engine reads them from the transcript.
 const SAVE_MS = 2000
 /** The state keys whose change schedules a save. */
-export const SAVED_KEYS = new Set(['flow', 'agents', 'root', 'panel'])
+export const SAVED_KEYS = new Set(['flow', 'agents', 'root', 'panel', 'children'])
 let saveTimer: Timer | undefined
 
 let saving: Promise<void> | undefined
@@ -76,6 +78,7 @@ async function saveSnapshotOnce($: EngineInterface): Promise<void> {
       root: await read($, root),
       panel: { isCompact: p.isCompact },
       ...(project ? { cwd: project } : {}),
+      ...(await childrenToKeep($)),
     }
     // A session with nothing on its panel takes no place in the store, so it never pushes a busy one out.
     if (!hasTelemetry(snapshot)) return
@@ -90,6 +93,12 @@ async function saveSnapshotOnce($: EngineInterface): Promise<void> {
   } catch {
     // The store is a convenience: a refusal leaves the panel, and the previous copy, as they are.
   }
+}
+
+// The spawned sessions for the copy, when there are any.
+async function childrenToKeep($: EngineInterface): Promise<{ children?: ChildSession[] }> {
+  const kids: ChildSession[] = await read($, children)
+  return kids.length ? { children: kids } : {}
 }
 
 // What the last write stored (its session id and text, `savedAt` left out); '' when unknown.
@@ -139,5 +148,6 @@ export async function loadSnapshot($: EngineInterface): Promise<void> {
   await update($, flow, () => snapshot.flow)
   await update($, agents, () => capLive(snapshot.agents))
   await update($, root, () => snapshot.root)
+  if (snapshot.children?.length) await update($, children, () => snapshot.children ?? [])
   await update($, panel, prev => ({ ...prev, ...snapshot.panel }))
 }

@@ -6,9 +6,9 @@ import type { Frame } from './deskframe.tsx'
 import type { Rows } from './deskrows.tsx'
 import { LITE_COST, svg } from './draw.ts'
 import type { Planned } from './flow.ts'
-import { jsonChars, modelName, roleOf, runCount } from './format.ts'
+import { fmtCost, jsonChars, modelName, roleOf, runCount } from './format.ts'
 import { memo } from './memo.ts'
-import { LIST_FLOOR, PAGER_COST, STRIP_FLOOR, layoutDesktop, listStarts, spacerHeight } from './pane.ts'
+import { LIST_FLOOR, PAGER_COST, STRIP_FLOOR, layoutDesktop, listStarts, spacerHeight, childLine, childrenHeading } from './pane.ts'
 import type { ChartSource, Layout } from './pane.ts'
 import type { PaneCtx } from './panectx.ts'
 import { stripAlt, stripIcon, stripPages, stripRoom, stripSvg } from './strip.ts'
@@ -76,6 +76,23 @@ function usageAlt({ s, st, v }: PaneCtx, usage: UsageChart): string {
   return `${s.usage}, ${s[usage.mode]}${metricWord}${usageScopeWord}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${fmtMetric(chartTop(usage), usage.metric)}${usage.metric === 'agents' ? '' : `, ${s.evenSpread}`}`
 }
 
+// The sessions this one started, under the main session: a heading with their totals, then a line each.
+function childPart(c: PaneCtx) {
+  const { kit: { Text }, s, st } = c
+  const kids = st.children ?? []
+  if (kids.length === 0) return []
+  return [
+    <Text key="h-kids" bold>
+      {childrenHeading(kids, s, fmtCost)}
+    </Text>,
+    ...kids.map(k => (
+      <Text key={`kid-${k.id}`} dimColor={k.status !== 'running'} wrap="truncate-end">
+        {childLine(k, s, fmtCost)}
+      </Text>
+    )),
+  ]
+}
+
 /**
  * The full layout's parts: the running section, the planned tasks, the finished section and the end spacer, each
  * drawn as far as the tree's budget allows (see `layoutDesktop`).
@@ -97,7 +114,8 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
   const layout = layoutDesktop({
     header: jsonChars(d.headStrip),
     details: p.isHeaderOpen ? jsonChars(d.headGrid) : 0,
-    main: main ? rows.rowCost(main, { hasViewButton: false }) : 0,
+    // The main session's row, and the spawned sessions' lines under it.
+    main: (main ? rows.rowCost(main, { hasViewButton: false }) : 0) + JSON.stringify(childPart(c)).length,
     running,
     standouts,
     planned,
@@ -125,7 +143,8 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     hasStripButton: rest.length > 0 && showStrip,
     hasRestPager: rested.pager !== null,
     stripList: stripList.length,
-    lite: lite.size,
+    // The spawned sessions' heading and lines are text rows too.
+    lite: lite.size + (st.children?.length ? st.children.length + 1 : 0),
   })
   const runningColors = running.map(a => colorOf(roleOf(a)))
   const finishedCount = finished.reduce((n, a) => n + runCount(a), 0)
@@ -133,6 +152,7 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     d.rolesToggle,
     hasTable && d.costTable,
     main && rows.drawn(main, `${main.description}: ${modelName(main.model)}, ${main.status === 'running' ? s.isRunning : s.isIdle}`, { hasViewButton: false }),
+    ...childPart(c),
     v.isEmpty && (
       <Text key="empty" dimColor>
         {s.empty}

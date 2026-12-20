@@ -53,7 +53,7 @@ async function records($: EngineInterface, dir: string, depth = 0): Promise<stri
 }
 
 /** The `claude-code-sessions` folders the desktop app keeps, under any of its data folders. */
-async function sessionFolders($: EngineInterface, roots: readonly string[]): Promise<string[]> {
+export async function sessionFolders($: EngineInterface, roots: readonly string[]): Promise<string[]> {
   const out: string[] = []
   for (const root of roots) {
     const entries = await listDir($, root)
@@ -70,6 +70,11 @@ async function sessionFolders($: EngineInterface, roots: readonly string[]): Pro
     }
   }
   return out
+}
+
+/** Every `local_*.json` under `dir`, a few levels deep (for the scan of spawned sessions). */
+export function recordsUnder($: EngineInterface, dir: string): Promise<string[]> {
+  return records($, dir)
 }
 
 /** Per record: its last-seen change time, so an unchanged one is not read again in this process. */

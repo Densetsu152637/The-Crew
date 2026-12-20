@@ -3,6 +3,7 @@ import type { EngineInterface, HookOf, MatchedHook, PluginOptions, SessionUsage 
 
 import { COMMAND, PANE, PANEL_INITIAL } from './atoms.ts'
 import { resetBand } from './band.tsx'
+import { resetChildScan, startChildScan } from './children.ts'
 import { resetArchive } from './fold.ts'
 import { tr } from './format.ts'
 import { safely } from './guard.ts'
@@ -23,6 +24,7 @@ const panel = atom({ plugin: 'the-crew', key: 'panel' } as const, PANEL_INITIAL)
 const now = atom({ plugin: 'the-crew', key: 'now' } as const, 0)
 // The main session's own usage, drawn as the panel's pinned first row.
 const root = atom({ plugin: 'the-crew', key: 'root' } as const, null)
+const children = atom({ plugin: 'the-crew', key: 'children' } as const, [])
 
 type SessionEndHook = HookOf<'session.end'>
 
@@ -72,6 +74,7 @@ export async function onSessionStart($: EngineInterface, e: StartArgs[1], next: 
   resetLiveness()
   resetTracking()
   resetArchive()
+  resetChildScan()
   forgetLastSaved()
   memo.reset()
   resetBand()
@@ -87,7 +90,11 @@ export async function onSessionStart($: EngineInterface, e: StartArgs[1], next: 
   // Each step below is guarded alone: one that fails must not leave the ticker, the tools or the command unset.
   await safely($, 'panel reset', async () => {
     // Another session in the same process (not a reload, which starts with no id) may open the pane again.
-    if (before && currentSessionId() !== before) await update($, panel, prev => ({ ...prev, autoOpened: [] }))
+    if (before && currentSessionId() !== before) {
+      await update($, panel, prev => ({ ...prev, autoOpened: [] }))
+      // Another session's spawned sessions are not this one's.
+      await update($, children, () => [])
+    }
     // A panel with nothing on it yet starts collapsed when `startCollapsed` says so, else as it is; a resumed copy then sets its own.
     if (options.startCollapsed === 'on' && (await read($, agents)).length === 0 && (await read($, root)) === null) {
       await update($, panel, prev => ({ ...prev, isCompact: true }))
@@ -104,6 +111,7 @@ export async function onSessionStart($: EngineInterface, e: StartArgs[1], next: 
   }
   await safely($, 'archive scan', async () => {
     startArchiveScan($)
+    startChildScan($)
   })
   // What the panel's state says now: finished subagents, for the hook that mirrors them.
   await safely($, 'finished agents', async () => {

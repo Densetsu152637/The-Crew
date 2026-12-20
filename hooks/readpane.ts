@@ -19,6 +19,8 @@ const panel = atom({ plugin: 'the-crew', key: 'panel' } as const, PANEL_INITIAL)
 const now = atom({ plugin: 'the-crew', key: 'now' } as const, 0)
 // The main session's own usage, drawn as the panel's pinned first row.
 const root = atom({ plugin: 'the-crew', key: 'root' } as const, null)
+// The sessions this one started (see children.ts).
+const children = atom({ plugin: 'the-crew', key: 'children' } as const, [])
 
 /**
  * Reads what a redraw shows: the panel's atoms, the clocks and the other sessions the chart's scope asks for.
@@ -49,5 +51,5 @@ export async function readPane($: EngineInterface, options: PluginOptions, targe
   // Up to the next whole minute, so the drawing is reused within a minute and a run started now stays in it.
   const usageAt = hasFinished ? Math.ceil(Math.max(at, await $.clock.now()) / MINUTE_MS) * MINUTE_MS : at
   const isAllSessions = options.showChart !== 'off' && hasFinished && p.usageScope === 'all'
-  return { list, f, p, main, isDesktop, at, clockAt, minute: Math.floor(clockAt / DESKTOP_MS), isBusyNow, usageAt, isAllSessions, others: isAllSessions ? await readOthers($) : NO_OTHERS, archived: archivedRuns() }
+  return { list, f, p, main, isDesktop, at, clockAt, minute: Math.floor(clockAt / DESKTOP_MS), isBusyNow, usageAt, isAllSessions, others: isAllSessions ? await readOthers($) : NO_OTHERS, archived: archivedRuns(), children: await read($, children) }
 }

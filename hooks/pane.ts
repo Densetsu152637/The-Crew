@@ -1,6 +1,6 @@
 import type { PluginOptions } from 'claude-code'
 
-import type { AgentRun, Flow, Panel } from '../types'
+import type { AgentRun, ChildSession, Flow, Panel } from '../types'
 import { TREE_CHARS, LITE_COST, LITE_KEPT, PANE_GUTTER, costByRole, crewStats, headerLines, headerRows, overviewOf } from './draw.ts'
 import { plannedOf } from './flow.ts'
 import { expandFold } from './fold.ts'
@@ -61,6 +61,8 @@ export type PaneState = {
   // The finished rows folded out of the live list this process (see fold.ts), oldest first; listed only when the
   // finished list is open, and charted.
   archived?: readonly AgentRun[]
+  // The sessions this one started in the desktop app, at any depth (see children.ts).
+  children?: readonly ChildSession[]
 }
 
 /** What the state shows, as the sections and figures both surfaces draw from. */
@@ -95,6 +97,23 @@ export type PaneView = {
  * folded row stands only for what the archive does not hold (runs folded out of a stored copy), or goes.
  */
 const restOf = (live: AgentRun[], archived: readonly AgentRun[]): AgentRun[] => byStart(expandFold(live, archived))
+
+/**
+ * One spawned session as a line: indented by its depth, its title, state, subagents (how many run, how many failed)
+ * and its estimated cost (≈), main session and subagents together.
+ */
+export function childLine(c: ChildSession, words: { isRunning: string; isIdle: string; isArchived: string; agentsCount: string; failed: string }, fmt: (usd: number) => string): string {
+  const state = c.status === 'running' ? words.isRunning : c.status === 'archived' ? words.isArchived : words.isIdle
+  const runs = `${c.agents} ${words.agentsCount}${c.running ? ` (${c.running} ${words.isRunning})` : ''}${c.failed ? `, ${c.failed} ${words.failed}` : ''}`
+  return `${'  '.repeat(Math.max(0, c.depth - 1))}${c.title || c.id.slice(0, 8)} · ${state} · ${runs} · ≈${fmt(c.costUsd)}`
+}
+
+/** The spawned sessions' heading: how many, their subagents and their estimated cost together. */
+export function childrenHeading(kids: readonly ChildSession[], words: { spawned: string; agentsCount: string }, fmt: (usd: number) => string): string {
+  const agents = kids.reduce((n, c) => n + c.agents, 0)
+  const cost = kids.reduce((n, c) => n + c.costUsd, 0)
+  return `${words.spawned} · ${kids.length} · ${agents} ${words.agentsCount} · ≈${fmt(cost)}`
+}
 
 /** What the pane shows of a state. Settings: each section can be left out (`showChart`, `showHighlights`, `showStrip`). */
 export function deriveView(st: PaneState, options: PluginOptions): PaneView {

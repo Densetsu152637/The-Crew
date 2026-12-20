@@ -27,6 +27,8 @@ export const STRINGS = {
     after: 'after',
     agentsCount: 'agents',
     isRunning: 'running',
+    spawned: 'Spawned sessions',
+    isArchived: 'archived',
     isFinished: 'finished',
     isPlanned: 'planned',
     opened: 'Agents panel opened.',

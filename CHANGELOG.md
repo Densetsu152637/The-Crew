@@ -6,6 +6,11 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-20
+
+### Added
+- **Spawned sessions.** Under the main session's row, the panel lists the sessions this one started in the Claude desktop app, and the ones those started, indented by depth: each one's title, state (running, idle or archived), subagents (how many run and how many failed) and estimated cost (its main session and subagents together), under a heading with their totals. The panel finds them through the desktop app's session records (`spawnedFrom`) and reads each one's own stored panel every 30 seconds. Their last figures are kept in this session's copy, so they stay after a spawned session is archived and its copy let go. Cloud sessions are not listed: they keep no copy on this computer.
+
 ## [2.2.2] - 2026-12-20
 
 ### Fixed

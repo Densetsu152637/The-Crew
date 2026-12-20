@@ -75,6 +75,31 @@ export type AgentRun = {
   foldedFailed?: number
 }
 
+/**
+ * A session this one started in the Claude desktop app (or one those started, at any depth), as its own panel last
+ * stored it: kept in this session's copy, so its figures outlive the copy the desktop app lets go when it is archived.
+ */
+export type ChildSession = {
+  /** Its engine session id. */
+  id: string
+  title: string
+  /** 1 for a session this one started, 2 for one that one started, and so on. */
+  depth: number
+  status: 'running' | 'idle' | 'archived'
+  /** Its main session's model. */
+  model: string
+  /** Its subagent runs, folded ones counted, and how many run now and how many failed. */
+  agents: number
+  running: number
+  failed: number
+  /** Its main session and its subagents together. */
+  costUsd: number
+  inputTokens: number
+  outputTokens: number
+  /** When its copy was saved. */
+  savedAt: number
+}
+
 /** The panel's own settings and view state, saved in `the-crew.panel`: which sections are open, the usage chart's window, metric, scope and paging, and the strip's paging. */
 export type Panel = {
   isCompact: boolean
@@ -111,6 +136,8 @@ declare module 'claude-code' {
       root: AgentRun | null
       panel: Panel
       now: number
+      /** The sessions this one started in the desktop app, at any depth (see hooks/children.ts). */
+      children: ChildSession[]
     }
   }
 }

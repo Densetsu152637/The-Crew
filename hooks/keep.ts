@@ -1,4 +1,4 @@
-import type { AgentRun, AgentStatus, Flow, Panel, Phase, PlannedTask } from '../types'
+import type { AgentRun, AgentStatus, ChildSession, Flow, Panel, Phase, PlannedTask } from '../types'
 import { FOLD_ID, IDLE_SPANS } from './format.ts'
 
 // What the panel keeps between runs of one session. The engine holds a plugin's state only for the
@@ -25,6 +25,8 @@ export type Snapshot = {
   panel: Pick<Panel, 'isCompact'>
   /** The session's project root (see projectKey), so the usage chart can gather a project's sessions; absent before 2.0. */
   cwd?: string
+  /** The sessions it started, as last read (see children.ts); absent before 2.2.3 and when it started none. */
+  children?: ChildSession[]
 }
 
 /**
@@ -74,7 +76,8 @@ export function textBytes(s: string): number {
 }
 
 /** Whether a panel holds anything worth keeping. */
-export const hasTelemetry = (s: Pick<Snapshot, 'flow' | 'agents' | 'root'>): boolean =>
+export const hasTelemetry = (s: Pick<Snapshot, 'flow' | 'agents' | 'root' | 'children'>): boolean =>
+  (s.children?.length ?? 0) > 0 ||
   s.agents.length > 0 || s.flow !== null || (s.root !== null && (s.root.inputTokens > 0 || s.root.costUsd > 0 || s.root.steps > 0))
 
 const elapsedOf = (a: AgentRun): number =>
@@ -256,6 +259,29 @@ export function reviveSnapshot(stored: unknown): Snapshot | undefined {
       isCompact: panel.isCompact === true,
     },
     ...(typeof stored.cwd === 'string' && stored.cwd ? { cwd: stored.cwd } : {}),
+    ...(Array.isArray(stored.children) ? { children: stored.children.map(reviveChild).filter((c): c is ChildSession => c !== undefined) } : {}),
+  }
+}
+
+const CHILD_STATUSES: readonly ChildSession['status'][] = ['running', 'idle', 'archived']
+// A stored spawned session, field by field; undefined when it names no session. Nothing runs in a process that has
+// just started: one stored as running reads idle until the next scan.
+function reviveChild(c: unknown): ChildSession | undefined {
+  if (!isObject(c) || typeof c.id !== 'string' || !c.id) return undefined
+  const status = CHILD_STATUSES.find(x => x === c.status) ?? 'idle'
+  return {
+    id: c.id,
+    title: typeof c.title === 'string' ? c.title : '',
+    depth: Math.max(1, Math.floor(num(c.depth))),
+    status: status === 'running' ? 'idle' : status,
+    model: typeof c.model === 'string' ? c.model : '',
+    agents: num(c.agents),
+    running: 0,
+    failed: num(c.failed),
+    costUsd: num(c.costUsd),
+    inputTokens: num(c.inputTokens),
+    outputTokens: num(c.outputTokens),
+    savedAt: num(c.savedAt),
   }
 }
 
