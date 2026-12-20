@@ -79,6 +79,40 @@
         "on",
         "off"
       ]
+    },
+    "capUnit": {
+      "type": "string",
+      "title": "Budget cap unit",
+      "description": "What the budget cap counts. percent: a rate-limit window's per cent used (account-wide, so it covers every session). usd: the estimated dollars of this session and the sessions it spawned.",
+      "default": "percent",
+      "options": [
+        "percent",
+        "usd"
+      ]
+    },
+    "capValue": {
+      "type": "number",
+      "title": "Budget cap",
+      "description": "The cap, in the unit above (e.g. 90 for 90%, or 25 for $25). A toast at 80% of it, a native notification at 100%, each once. 0: no cap.",
+      "default": 0,
+      "min": 0
+    },
+    "runawayAlert": {
+      "type": "string",
+      "title": "Runaway agent alert",
+      "description": "on: a toast when a running agent's estimated cost or steps pass 3x the median of its profile's finished runs (after 5 of them), once per agent. off: none.",
+      "default": "on",
+      "options": [
+        "on",
+        "off"
+      ]
+    },
+    "poolAdvisory": {
+      "type": "number",
+      "title": "Pool advisory",
+      "description": "A toast when this many subagents run at once (advisory only; nothing is denied). 0: off.",
+      "default": 0,
+      "min": 0
     }
   },
   "homepage": "https://github.com/Densetsu152637/The-Crew",

@@ -122,6 +122,18 @@ The profiles are those of [Imperium Doctrine](https://github.com/Densetsu152637/
 
 The profile's name appears under the agent's title. `prefers-reduced-motion` stops every animation.
 
+### Rate-limit runway
+
+On a subscription, a line under the progress bar shows the most urgent rate-limit window: `5h 62% ≈ full 14:20 · resets 15:00`. Every session adds a sample each time the engine measures a window moving (after main-thread turns), into one store entry all sessions share (at most 32 samples per window kind). The `≈ full` projection is a straight line through those samples, and appears only once there are at least 3 samples spanning at least 10 minutes in the current window. It is dropped when the window resets or its per cent falls. The line turns red when the window would fill before it resets. With no flow on the bar, only a red line shows. It is display only.
+
+### Alerts
+
+Passive alerts: nothing is denied or stopped. Doctrine's own usage ledger (in the root's context and files) stays the authority; these read only their own settings.
+
+- **Budget cap** (`capUnit`, `capValue`; none by default). In `percent`, the cap is a rate-limit per cent, which covers every session because the windows are account-wide. In `usd`, it is the estimated cost (est.) of this session, its subagents and the sessions it spawned. At 80% of the cap a toast; at 100% a native notification. Each threshold fires once per window (per session tree for `usd`) across all sessions: the first session to cross it writes a marker to the shared store, and the others see the marker and stay quiet.
+- **Runaway agent** (`runawayAlert`, on by default). A toast when a running agent's estimated cost or steps pass 3× the median of its profile's finished runs. It needs at least 5 finished runs of that profile, keeps a sample of at most 50 per profile, and fires once per agent.
+- **Pool advisory** (`poolAdvisory`, off by default). A toast when that many subagents are running at once. It fires again only after the count drops below that number.
+
 ## Tools it adds
 
 - `mcp__the-crew__progress`: an orchestrator reports the plan, phase and accepted tasks for the progress bar. Each planned task may name the `role` (a profile) it will be delegated as, and shows in that costume until it starts. Only the main session can; a call from a subagent is ignored.
@@ -136,6 +148,8 @@ Costs are rough estimates from token counts and list prices (as of 2026-12-09), 
 `autoOpen`: `any` (default) or `off`. With `any` the panel also opens, once per session, when any subagent starts or a plan is reported; with `off` it opens only at session start (`openAtStart`) or on `/crew`.
 
 `openAtStart`: `on` (default) or `off`. With `on` the panel opens when a session starts (once per session, so closing it stays closed); with `off` it opens only per `autoOpen` or `/crew`.
+
+`capUnit`: `percent` (default) or `usd`, and `capValue`: the budget cap in that unit (`0`, the default, is no cap); see [Alerts](#alerts). `runawayAlert`: `on` (default) or `off`. `poolAdvisory`: the number of running subagents that raises the pool advisory (`0`, the default, is off).
 
 Set them in `/config`, or in `~/.claude/settings.json`:
 

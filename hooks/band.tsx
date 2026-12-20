@@ -6,9 +6,13 @@ import type { Flow } from '../types'
 import { CLAY } from './crabs.ts'
 import { ACCENT, DONE, H, barText, label, plannedOf, ratio, rowSvg, withWorking } from './flow.ts'
 import { togglePane } from './panectl.ts'
+import { bandRunway } from './runway.ts'
 
 const flow = atom({ plugin: 'the-crew', key: 'flow' } as const, null)
 const agents = atom({ plugin: 'the-crew', key: 'agents' } as const, [])
+const runway = atom({ plugin: 'the-crew', key: 'runway' } as const, null)
+// The runway line's colour when the window fills before it resets.
+const SHORT = '#d9534f'
 
 // The width taken when the surface reports none (columns).
 const DEFAULT_COLS = 100
@@ -55,8 +59,9 @@ type AbovePromptHook = MatchedHook<'ui.render', { component: 'AbovePrompt' }>
 
 /**
  * `ui.render` of AbovePrompt: the flow's band above the prompt, with the crew count (which toggles the pane) and a
- * dismiss button, over the other mods' bands. A drawn row on the desktop, text in the terminal; nothing of its own
- * without a flow or while a survey shows.
+ * dismiss button, over the other mods' bands, and the rate-limit runway's line under it (A1). A drawn row on the
+ * desktop, text in the terminal. Without a flow only a runway that fills before its reset shows; nothing of its own
+ * while a survey shows.
  *
  * @param $ - the engine
  * @param e - the event
@@ -65,7 +70,10 @@ type AbovePromptHook = MatchedHook<'ui.render', { component: 'AbovePrompt' }>
  */
 export async function onAbovePrompt($: EngineInterface, e: Parameters<AbovePromptHook>[1], next: Parameters<AbovePromptHook>[2]): Promise<Awaited<ReturnType<AbovePromptHook>>> {
   const stored = await read($, flow)
-  if (stored === null || e.props.hasSurvey) return next(e)
+  if (e.props.hasSurvey) return next(e)
+  const at = await bandClock($)
+  const runwayShown = bandRunway(await read($, runway), at)
+  if (stored === null && !runwayShown?.isShort) return next(e)
   // Draw this row with the other mods' bands beneath it. Claude Code's own placeholder ({ type: 'engine' }) is
   // never nested: the desktop drops a band that nests it.
   const drawn = await Promise.resolve(next(e)).catch(() => null)
@@ -73,6 +81,17 @@ export async function onAbovePrompt($: EngineInterface, e: Parameters<AbovePromp
 
   const ui = $.ui.resolve(e)
   const { Box, Text, Button } = ui
+  const runwayRow = runwayShown
+    ? <Text key="crew-runway" color={runwayShown.isShort ? SHORT : undefined} dimColor={!runwayShown.isShort} wrap="truncate-end">{runwayShown.text}</Text>
+    : null
+  if (stored === null) {
+    return (
+      <Box flexDirection="column">
+        {runwayRow}
+        {below}
+      </Box>
+    )
+  }
   const list = await read($, agents)
   // The band's running count is the subagents at work now, as the panel's Running section counts them.
   const f = withWorking(stored, list)
@@ -103,10 +122,11 @@ export async function onAbovePrompt($: EngineInterface, e: Parameters<AbovePromp
     return (
       <Box flexDirection="column">
         <Box flexDirection="row" alignItems="center" gap={1}>
-          <Svg source={bandDrawing(f, width, isWorking, await bandClock($))} alt={`${f.title}: ${label(f)}, ${percent}`} width={width} height={H} />
+          <Svg source={bandDrawing(f, width, isWorking, at)} alt={`${f.title}: ${label(f)}, ${percent}`} width={width} height={H} />
           {crewButton}
           {dismiss}
         </Box>
+        {runwayRow}
         {below}
       </Box>
     )
@@ -129,6 +149,7 @@ export async function onAbovePrompt($: EngineInterface, e: Parameters<AbovePromp
         {crewButton}
         {dismiss}
       </Box>
+      {runwayRow}
       {below}
     </Box>
   )

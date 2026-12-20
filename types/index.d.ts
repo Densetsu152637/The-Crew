@@ -127,6 +127,17 @@ export type Panel = {
   runningPage?: number
 }
 
+/**
+ * The rate-limit runway of the most urgent window (see hooks/runway.ts): its kind, the per cent used at the latest
+ * sample, when it resets and, past the sampling floor, when it fills at its recent pace (ms since the epoch).
+ */
+export type RunwayView = {
+  kind: string
+  percent: number
+  resetsAt?: number
+  fullAt?: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'the-crew': {
@@ -138,6 +149,8 @@ declare module 'claude-code' {
       now: number
       /** The sessions this one started in the desktop app, at any depth (see hooks/children.ts). */
       children: ChildSession[]
+      /** The rate-limit runway the band draws (see hooks/runway.ts); null before any rate-limit reading. */
+      runway: RunwayView | null
     }
   }
 }
