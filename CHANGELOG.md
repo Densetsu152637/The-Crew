@@ -6,6 +6,13 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-20
+
+### Fixed
+- **Spawned sessions after /clear.** A spawned session is one line per desktop app record, adding up every engine session the record names, so work after a `/clear` counts and is never listed twice.
+- **Spawned sessions that ended.** A session shows running only while its record saw activity in the last 20 minutes, so one that exited or crashed with a subagent at work no longer reads running for good.
+- **A scan for an earlier session** in the same process no longer writes its spawned sessions into the next one.
+
 ## [2.3.0] - 2026-12-20
 
 ### Added

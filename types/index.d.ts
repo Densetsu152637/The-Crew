@@ -80,7 +80,7 @@ export type AgentRun = {
  * stored it: kept in this session's copy, so its figures outlive the copy the desktop app lets go when it is archived.
  */
 export type ChildSession = {
-  /** Its engine session id. */
+  /** Its desktop app record's id (`local_…`); its figures add up every engine session the record names. */
   id: string
   title: string
   /** 1 for a session this one started, 2 for one that one started, and so on. */

@@ -20,7 +20,7 @@ const children = atom({ plugin: 'the-crew', key: 'children' } as const, [])
 export const CHILD_SCAN_MS = 30_000
 
 /** What a record says of its session's place among the others. */
-export type RecordLink = { id: string; engineIds: string[]; parent?: string; title: string; isArchived: boolean }
+export type RecordLink = { id: string; engineIds: string[]; parent?: string; title: string; isArchived: boolean; lastActivityAt?: number }
 
 /** A session record's link: its id, its engine ids, the record that started it and its title; null for no record. */
 export function linkOf(record: unknown): RecordLink | null {
@@ -35,8 +35,16 @@ export function linkOf(record: unknown): RecordLink | null {
     ...(typeof from === 'string' && from ? { parent: from } : {}),
     title: typeof r.title === 'string' ? r.title : '',
     isArchived: r.isArchived === true,
+    ...(typeof r.lastActivityAt === 'number' && Number.isFinite(r.lastActivityAt) ? { lastActivityAt: r.lastActivityAt } : {}),
   }
 }
+
+/**
+ * How long after its record last saw activity a session's stored running rows are believed: a process that ended
+ * or crashed with a subagent at work leaves its copy running for good, while one at work keeps its record's
+ * activity fresh.
+ */
+export const STALE_MS = 20 * 60_000
 
 /**
  * The sessions below the one whose engine id is `own`, at any depth, each with its depth (1 for one it started),
@@ -65,32 +73,37 @@ const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v)
 const rows = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((a): a is Record<string, unknown> => typeof a === 'object' && a !== null) : [])
 
 /**
- * A descendant's figures from its stored copy, as it stored them (a running row is still running: the copy is
- * another process's live one). Its own panel only: a session it started in turn is a row of its own.
+ * A descendant's figures from its stored copies, keyed by its record: one copy per engine id the record names (a
+ * `/clear` goes on as another engine session), added up. A running row is believed only while the record saw
+ * activity within STALE_MS of `now`. Its own panel only: a session it started in turn is a row of its own. Null
+ * when no copy can be read.
  */
-export function summarize(stored: unknown, link: RecordLink, depth: number, engineId: string): ChildSession | null {
-  if (typeof stored !== 'object' || stored === null) return null
-  const s = stored as Record<string, unknown>
-  if (s.shape !== 1 && s.shape !== 2) return null
-  const agents = rows(s.agents)
-  const root = typeof s.root === 'object' && s.root !== null ? (s.root as Record<string, unknown>) : null
-  const all = root ? [root, ...agents] : agents
+export function summarize(copies: readonly unknown[], link: RecordLink, depth: number, now: number): ChildSession | null {
+  const read = copies.filter((c): c is Record<string, unknown> => typeof c === 'object' && c !== null && ((c as Record<string, unknown>).shape === 1 || (c as Record<string, unknown>).shape === 2))
+  if (read.length === 0) return null
+  const roots = read.map(s => (typeof s.root === 'object' && s.root !== null ? (s.root as Record<string, unknown>) : null)).filter((r): r is Record<string, unknown> => r !== null)
+  const agents = read.flatMap(s => rows(s.agents))
+  const all = [...roots, ...agents]
   const sum = (of: (a: Record<string, unknown>) => number) => all.reduce((n, a) => n + of(a), 0)
   const runsOf = (a: Record<string, unknown>) => (a.id === FOLD_ID ? num(a.folded) : 1)
-  const isRunning = all.some(a => a.status === 'running')
+  const isLive = link.lastActivityAt === undefined || now - link.lastActivityAt < STALE_MS
+  const running = isLive ? agents.filter(a => a.status === 'running').length : 0
+  const isRunning = isLive && all.some(a => a.status === 'running')
+  const newest = read.reduce((m, s) => (num(s.savedAt) > num(m.savedAt) ? s : m))
+  const newestRoot = typeof newest.root === 'object' && newest.root !== null ? (newest.root as Record<string, unknown>) : null
   return {
-    id: engineId,
+    id: link.id,
     title: link.title,
     depth,
     status: link.isArchived ? 'archived' : isRunning ? 'running' : 'idle',
-    model: root && typeof root.model === 'string' ? root.model : '',
+    model: newestRoot && typeof newestRoot.model === 'string' ? newestRoot.model : '',
     agents: agents.reduce((n, a) => n + runsOf(a), 0),
-    running: agents.filter(a => a.status === 'running').length,
+    running: link.isArchived ? 0 : running,
     failed: agents.reduce((n, a) => n + (a.id === FOLD_ID ? num(a.foldedFailed) : a.status === 'failed' ? 1 : 0), 0),
     costUsd: sum(a => num(a.costUsd)),
     inputTokens: sum(a => num(a.inputTokens)),
     outputTokens: sum(a => num(a.outputTokens)),
-    savedAt: num(s.savedAt),
+    savedAt: read.reduce((m, s) => Math.max(m, num(s.savedAt)), 0),
   }
 }
 
@@ -111,6 +124,8 @@ export function mergeChildren(known: readonly ChildSession[], fresh: readonly Ch
 const parsed = new Map<string, { mtime: number; link: RecordLink | null }>()
 let timer: Timer | undefined
 let isScanning = false
+// Counts the resets: a scan begun for an earlier session (before a reset) writes nothing.
+let generation = 0
 
 async function scanLinks($: EngineInterface): Promise<RecordLink[]> {
   const roots = recordRoots({
@@ -150,28 +165,29 @@ async function scanLinks($: EngineInterface): Promise<RecordLink[]> {
 export async function scanChildren($: EngineInterface): Promise<void> {
   const own = currentSessionId()
   if (isScanning || !own) return
+  const gen = generation
   isScanning = true
   try {
     const found = descendants(await scanLinks($), own)
+    const now = await $.clock.now()
     const fresh: ChildSession[] = []
     const archived = new Set<string>()
     for (const { link, depth } of found) {
-      if (link.isArchived) for (const id of link.engineIds) archived.add(id)
-      for (const id of link.engineIds) {
-        const summary = summarize(await $.store.get(snapshotKey(id)), link, depth, id)
-        if (summary) {
-          fresh.push(summary)
-          break
-        }
-      }
+      if (link.isArchived) archived.add(link.id)
+      const copies: unknown[] = []
+      for (const id of link.engineIds) copies.push(await $.store.get(snapshotKey(id)))
+      const summary = summarize(copies, link, depth, now)
+      if (summary) fresh.push(summary)
     }
+    // Another session took this process over meanwhile: these are not its spawned sessions.
+    if (gen !== generation || currentSessionId() !== own) return
     const known: ChildSession[] = await read($, children)
     const next = mergeChildren(known, fresh, archived)
     if (JSON.stringify(next) !== JSON.stringify(known)) await update($, children, () => next)
   } catch {
     // Tried again at the next scan.
   } finally {
-    isScanning = false
+    if (gen === generation) isScanning = false
   }
 }
 
@@ -187,4 +203,7 @@ export const resetChildScan = (): void => {
   timer?.cancel()
   timer = undefined
   parsed.clear()
+  // A scan under way is left to finish and writes nothing; the next one need not wait for it.
+  generation++
+  isScanning = false
 }

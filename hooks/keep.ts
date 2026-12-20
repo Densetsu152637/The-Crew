@@ -267,7 +267,8 @@ const CHILD_STATUSES: readonly ChildSession['status'][] = ['running', 'idle', 'a
 // A stored spawned session, field by field; undefined when it names no session. Nothing runs in a process that has
 // just started: one stored as running reads idle until the next scan.
 function reviveChild(c: unknown): ChildSession | undefined {
-  if (!isObject(c) || typeof c.id !== 'string' || !c.id) return undefined
+  // Keyed by the desktop app's record (`local_…`) since 2.3.1; 2.3.0 keyed them by engine id, read again at the next scan.
+  if (!isObject(c) || typeof c.id !== 'string' || !c.id.startsWith('local_')) return undefined
   const status = CHILD_STATUSES.find(x => x === c.status) ?? 'idle'
   return {
     id: c.id,

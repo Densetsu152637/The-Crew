@@ -4,7 +4,7 @@ import type { Engine } from 'claude-code/testing'
 
 import type { ChildSession } from '../types'
 
-import { CHILD_SCAN_MS, descendants, linkOf, mergeChildren, summarize } from './children.ts'
+import { CHILD_SCAN_MS, STALE_MS, descendants, linkOf, mergeChildren, summarize } from './children.ts'
 
 const PLUGIN = 'the-crew'
 const NOW = Date.parse('2026-12-20T12:00:00Z')
@@ -43,16 +43,31 @@ test('children: descendants are found at every depth, a loop cut where it closes
 })
 
 test('children: a copy sums its main session and subagents, folded runs counted, running kept running', () => {
-  const link = { id: 'k', engineIds: ['e'], title: 'Kid', isArchived: false }
+  const link = { id: 'k', engineIds: ['e'], title: 'Kid', isArchived: false, lastActivityAt: NOW }
   const copy = COPY([row('a', 'running', 0.5), row('b', 'failed', 0.25), { ...row('crew:folded', 'done', 2), folded: 40, foldedFailed: 3 }], 1)
-  const s = summarize(copy, link, 1, 'e')
+  const s = summarize([copy], link, 1, NOW)
   expect(s).toEqual({
-    id: 'e', title: 'Kid', depth: 1, status: 'running', model: 'claude-opus-5-5',
+    id: 'k', title: 'Kid', depth: 1, status: 'running', model: 'claude-opus-5-5',
     agents: 42, running: 1, failed: 4, costUsd: 3.75, inputTokens: 400, outputTokens: 200, savedAt: NOW,
   })
-  expect(summarize({ ...copy, agents: [] }, { ...link, isArchived: true }, 2, 'e')?.status).toBe('archived')
-  expect(summarize(null, link, 1, 'e')).toBeNull()
-  expect(summarize({ shape: 9 }, link, 1, 'e')).toBeNull()
+  expect(summarize([{ ...copy, agents: [] }], { ...link, isArchived: true }, 2, NOW)?.status).toBe('archived')
+  expect(summarize([null], link, 1, NOW)).toBeNull()
+  expect(summarize([{ shape: 9 }], link, 1, NOW)).toBeNull()
+})
+
+test('children: a record that went on after /clear adds up both engine sessions\' copies', () => {
+  const link = { id: 'k', engineIds: ['before', 'after'], title: 'Kid', isArchived: false, lastActivityAt: NOW }
+  const s = summarize([COPY([row('a', 'done', 1)], 1), COPY([row('b', 'done', 2)], 1)], link, 1, NOW)
+  expect([s?.agents, s?.costUsd, s?.id]).toEqual([2, 5, 'k'])
+  // One of them gone: the other alone.
+  expect(summarize([undefined, COPY([row('b', 'done', 2)], 1)], link, 1, NOW)?.agents).toBe(1)
+})
+
+test('children: a session whose record saw no activity for a while is idle, whatever its copy says', () => {
+  const copy = COPY([row('a', 'running', 1)], 1)
+  const quiet = { id: 'k', engineIds: ['e'], title: 'Kid', isArchived: false, lastActivityAt: NOW - STALE_MS - 1 }
+  expect(summarize([copy], quiet, 1, NOW)).toMatchObject({ status: 'idle', running: 0, agents: 1 })
+  expect(summarize([copy], { ...quiet, lastActivityAt: NOW - 1000 }, 1, NOW)).toMatchObject({ status: 'running', running: 1 })
 })
 
 test('children: a session whose copy is gone keeps its last figures, archived when its record says so', () => {
@@ -121,7 +136,7 @@ const texts = async ($: Engine): Promise<string[]> => {
 test('children: the panel lists the sessions this one started, at every depth, with their agents and cost', { timeoutMs: 30_000 } as never, async ($, on) => {
   const { clock, held, files, SESSIONS } = await process($, on, 'live', {
     'local_root.json': { sessionId: 'local_root', cliSessionId: 'live', title: 'Root' },
-    'local_kid.json': { sessionId: 'local_kid', cliSessionId: 'kid', spawnedFrom: { sessionId: 'local_root' }, title: 'Side quest' },
+    'local_kid.json': { sessionId: 'local_kid', cliSessionId: 'kid', spawnedFrom: { sessionId: 'local_root' }, title: 'Side quest', lastActivityAt: NOW },
     'local_grand.json': { sessionId: 'local_grand', cliSessionId: 'grand', spawnedFrom: { sessionId: 'local_kid' }, title: 'Deeper' },
     'local_other.json': { sessionId: 'local_other', cliSessionId: 'other', title: 'Unrelated' },
   }, {
@@ -147,5 +162,5 @@ test('children: the panel lists the sessions this one started, at every depth, w
   // Kept in this session's own copy, so they outlive it too.
   await clock.advance(3000)
   const own = held.get('session:live') as { children?: { id: string }[] } | undefined
-  expect(own?.children?.map(c => c.id)).toEqual(['kid', 'grand'])
+  expect(own?.children?.map(c => c.id)).toEqual(['local_kid', 'local_grand'])
 })

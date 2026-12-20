@@ -76,6 +76,13 @@ function usageAlt({ s, st, v }: PaneCtx, usage: UsageChart): string {
   return `${s.usage}, ${s[usage.mode]}${metricWord}${usageScopeWord}: ${usage.types.reduce((n, t) => n + t.runs, 0)} ${s.agentsCount}, ${s.maxWord} ${fmtMetric(chartTop(usage), usage.metric)}${usage.metric === 'agents' ? '' : `, ${s.evenSpread}`}`
 }
 
+// What the spawned sessions' lines take of the tree: their text and a fixed part per element.
+function childChars({ s, st }: PaneCtx): number {
+  const kids = st.children ?? []
+  if (kids.length === 0) return 0
+  return childrenHeading(kids, s, fmtCost).length + kids.reduce((n, k) => n + childLine(k, s, fmtCost).length, 0) + (kids.length + 1) * 120
+}
+
 // The sessions this one started, under the main session: a heading with their totals, then a line each.
 function childPart(c: PaneCtx) {
   const { kit: { Text }, s, st } = c
@@ -115,7 +122,7 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     header: jsonChars(d.headStrip),
     details: p.isHeaderOpen ? jsonChars(d.headGrid) : 0,
     // The main session's row, and the spawned sessions' lines under it.
-    main: (main ? rows.rowCost(main, { hasViewButton: false }) : 0) + JSON.stringify(childPart(c)).length,
+    main: (main ? rows.rowCost(main, { hasViewButton: false }) : 0) + childChars(c),
     running,
     standouts,
     planned,
