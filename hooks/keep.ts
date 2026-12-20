@@ -299,6 +299,7 @@ function reviveChild(c: unknown): ChildSession | undefined {
   const status = CHILD_STATUSES.find(x => x === c.status) ?? 'idle'
   return {
     id: c.id,
+    ...(Array.isArray(c.engineIds) ? { engineIds: c.engineIds.filter((x): x is string => typeof x === 'string' && x !== '') } : {}),
     title: typeof c.title === 'string' ? c.title : '',
     depth: Math.max(1, Math.floor(num(c.depth))),
     status: status === 'running' ? 'idle' : status,

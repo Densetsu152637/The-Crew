@@ -10,7 +10,7 @@ import type { Planned } from './flow.ts'
 import { averageRate, byStart, ctxOf, elapsed, fmtCost, fmtMinutes, fmtRate, fmtTime, fmtTokens, progressOf, rateOf, roleLabel, roleOf, roleWord, runModel, runTitle, sessionRate } from './format.ts'
 import { FIT_HEADING, fitLine, fitRowsOf } from './modelfit.ts'
 import { nudgeControls } from './nudge.tsx'
-import { chainLinesShown, childLine, childrenHeading, childrenShown } from './pane.ts'
+import { chainLinesShown, kidRowsOf } from './pane.ts'
 import type { PaneCtx } from './panectx.ts'
 import { quietFor } from './quiet.ts'
 import { fmtTools } from './toolmix.ts'
@@ -270,6 +270,29 @@ function terminalFit({ kit: { Text }, st, v }: PaneCtx) {
     : null
 }
 
+// The spawned sessions: a heading that folds the section, a line per session that opens its runs, and counts.
+function terminalKids(c: PaneCtx) {
+  const { act, kit: { Text, Button }, s, st } = c
+  const toggleKid = (id: string) => () =>
+    act.patch(prev => {
+      const open = new Set(prev.openKids ?? [])
+      if (open.has(id)) open.delete(id)
+      else open.add(id)
+      return { ...prev, openKids: [...open] }
+    })
+  return kidRowsOf(st, s, fmtCost).map(r =>
+    r.kind === 'heading' ? (
+      <Button key={r.key} label={`${r.isOpen ? '▾' : '▸'} ${r.text}`} plain onPress={() => act.patch(prev => ({ ...prev, isKidsClosed: !prev.isKidsClosed }))} />
+    ) : r.kind === 'kid' ? (
+      <Button key={r.key} label={`${r.isOpen ? '▾' : '▸'} ${r.text}`} plain onPress={toggleKid(r.id)} />
+    ) : (
+      <Text key={r.key} dimColor={r.kind === 'more' || r.isDim} wrap="truncate-end">
+        {r.text}
+      </Text>
+    ),
+  )
+}
+
 // Expanded: the main session's row, the running agents, the finished ones under the usage chart, the rest as
 // glyphs, then the planned tasks.
 function terminalBody(c: PaneCtx, cols: number, barW: number) {
@@ -281,13 +304,7 @@ function terminalBody(c: PaneCtx, cols: number, barW: number) {
   return (
     <Box flexDirection="column" marginTop={1}>
       {main && row(main)}
-      {(st.children ?? []).length > 0 && <Text bold>{childrenHeading(st.children ?? [], s, fmtCost)}</Text>}
-      {childrenShown(st.children ?? []).shown.map(k => (
-        <Text key={`kid-${k.id}`} dimColor={k.status !== 'running'} wrap="truncate-end">
-          {childLine(k, s, fmtCost)}
-        </Text>
-      ))}
-      {childrenShown(st.children ?? []).more > 0 && <Text dimColor>{`+${childrenShown(st.children ?? []).more} ${s.moreWord}`}</Text>}
+      {terminalKids(c)}
       {v.isEmpty && <Text dimColor>{s.empty}</Text>}
       {running.length > 0 && <Text dimColor>{'─'.repeat(Math.min(cols, RULE_MAX))}</Text>}
       {running.length > 0 && <Text dimColor>{s.running} · {running.length}</Text>}

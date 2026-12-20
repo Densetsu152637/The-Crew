@@ -6,6 +6,11 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-21
+
+### Changed
+- **Spawned sessions fold and open.** The heading (`▾ Spawned sessions · …`) folds the section to itself. Each session's line opens (`▸`/`▾`) to list its subagents, the running ones first and then its latest finished, up to 8 with a count of the rest. The runs are read from that session's stored copy only while its line is open, and again only once it saves a change.
+
 ## [2.4.0] - 2026-12-21
 
 Seven features from an innovator and critic loop (docs/plans/crew-insights.md).

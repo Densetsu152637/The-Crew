@@ -47,7 +47,7 @@ test('children: a copy sums its main session and subagents, folded runs counted,
   const copy = COPY([row('a', 'running', 0.5), row('b', 'failed', 0.25), { ...row('crew:folded', 'done', 2), folded: 40, foldedFailed: 3 }], 1)
   const s = summarize([copy], link, 1, NOW)
   expect(s).toEqual({
-    id: 'k', title: 'Kid', depth: 1, status: 'running', model: 'claude-opus-5-5',
+    id: 'k', engineIds: ['e'], title: 'Kid', depth: 1, status: 'running', model: 'claude-opus-5-5',
     agents: 42, running: 1, failed: 4, costUsd: 3.75, inputTokens: 400, outputTokens: 200, savedAt: NOW,
   })
   expect(summarize([{ ...copy, agents: [] }], { ...link, isArchived: true }, 2, NOW)?.status).toBe('archived')
@@ -128,7 +128,7 @@ const process = async ($: Engine, on: On, own: string, records: Record<string, u
 
 const texts = async ($: Engine): Promise<string[]> => {
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
-  const all = (await ui.findAll({ type: 'Text' })).map(el => String(el.text))
+  const all = [...(await ui.findAll({ type: 'Text' })).map(el => String(el.text)), ...(await ui.findAll({ type: 'Button' })).map(el => String(el.props.label))]
   await ui.unmount()
   return all
 }
@@ -149,18 +149,49 @@ test('children: the panel lists the sessions this one started, at every depth, w
   // The first scan runs at start, alongside the rest of it; one more has surely finished.
   await clock.advance(CHILD_SCAN_MS + 10)
   const shown = await texts($)
-  expect(shown).toContain('Spawned sessions · 2 · 3 agents · ≈$2.50')
-  expect(shown).toContain('Side quest · running · 2 agents (1 running) · ≈$2.00')
-  expect(shown).toContain('  Deeper · idle · 1 agents · ≈$0.50')
+  expect(shown).toContain('▾ Spawned sessions · 2 · 3 agents · ≈$2.50')
+  expect(shown).toContain('▸ Side quest · running · 2 agents (1 running) · ≈$2.00')
+  expect(shown).toContain('▸   Deeper · idle · 1 agents · ≈$0.50')
   expect(shown.some(t => t.includes('Unrelated'))).toBe(false)
 
   // The desktop app archives the side quest and lets its copy go: its figures stay, marked archived.
   held.delete('session:kid')
   files.set(`${SESSIONS}/acct/org/local_kid.json`, { text: JSON.stringify({ sessionId: 'local_kid', cliSessionId: 'kid', spawnedFrom: { sessionId: 'local_root' }, title: 'Side quest', isArchived: true }), mtime: 2 })
   await clock.advance(CHILD_SCAN_MS + 10)
-  expect(await texts($)).toContain('Side quest · archived · 2 agents · ≈$2.00')
+  expect(await texts($)).toContain('▸ Side quest · archived · 2 agents · ≈$2.00')
   // Kept in this session's own copy, so they outlive it too.
   await clock.advance(3000)
   const own = held.get('session:live') as { children?: { id: string }[] } | undefined
   expect(own?.children?.map(c => c.id)).toEqual(['local_kid', 'local_grand'])
+})
+
+test("children: a session's line opens to list its runs, running first, and the heading folds the section", { timeoutMs: 30_000 } as never, async ($, on) => {
+  const { clock } = await process($, on, 'live', {
+    'local_root.json': { sessionId: 'local_root', cliSessionId: 'live', title: 'Root' },
+    'local_kid.json': { sessionId: 'local_kid', cliSessionId: 'kid', spawnedFrom: { sessionId: 'local_root' }, title: 'Side quest', lastActivityAt: NOW },
+  }, {
+    sessions: ['kid'],
+    'session:kid': COPY([
+      { ...row('a', 'done', 0.5), description: 'Read the docs', endedAt: NOW - 1000 },
+      { ...row('b', 'running', 0.25), description: 'Write the fix' },
+      { ...row('crew:folded', 'done', 3), folded: 30 },
+    ], 1),
+  })
+  await clock.advance(CHILD_SCAN_MS + 10)
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
+  const lines = async () => [...(await ui.findAll({ type: 'Text' })).map(el => String(el.text)), ...(await ui.findAll({ type: 'Button' })).map(el => String(el.props.label))]
+  // Closed: no runs listed.
+  expect((await lines()).some(t => t.includes('Write the fix'))).toBe(false)
+  await ui.press({ key: 'kid-local_kid' })
+  const open = await lines()
+  expect(open).toContain('▾ Side quest · running · 32 agents (1 running) · ≈$4.75')
+  const runs = open.filter(t => t.startsWith('    tester · '))
+  // Running first, then the latest finished; the folded row is no run.
+  expect(runs).toEqual(['    tester · Write the fix · running · ≈$0.25', '    tester · Read the docs · finished · ≈$0.50'])
+  // The heading folds the whole section to itself.
+  await ui.press({ key: 'h-kids' })
+  const folded = await lines()
+  expect(folded).toContain('▸ Spawned sessions · 1 · 32 agents · ≈$4.75')
+  expect(folded.some(t => t.includes('Side quest'))).toBe(false)
+  await ui.unmount()
 })

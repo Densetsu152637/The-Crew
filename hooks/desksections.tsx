@@ -10,7 +10,7 @@ import type { Planned } from './flow.ts'
 import { fmtCost, jsonChars, modelName, roleOf, runCount } from './format.ts'
 import { memo } from './memo.ts'
 import { FIT_HEADING, fitChars, fitLine, fitRowsOf, fitTop } from './modelfit.ts'
-import { LIST_FLOOR, PAGER_COST, STRIP_FLOOR, chainLineCount, childLine, childrenHeading, childrenShown, layoutDesktop, listStarts, spacerHeight } from './pane.ts'
+import { LIST_FLOOR, PAGER_COST, STRIP_FLOOR, chainLineCount, kidRowsOf, layoutDesktop, listStarts, spacerHeight } from './pane.ts'
 import type { ChartSource, Layout } from './pane.ts'
 import type { PaneCtx } from './panectx.ts'
 import { stripAlt, stripIcon, stripPages, stripRoom, stripSvg } from './strip.ts'
@@ -81,42 +81,36 @@ function usageAlt({ s, st, v }: PaneCtx, usage: UsageChart): string {
 }
 
 // What the spawned sessions' lines take of the tree: their text and a fixed part per element, the first
-// CHILD_LINES of them and one "+N more" line past those.
+// What the spawned sessions' rows take of the tree: their text and a fixed part per element.
 function childChars({ s, st }: PaneCtx): number {
-  const kids = st.children ?? []
-  if (kids.length === 0) return 0
-  const { shown, more } = childrenShown(kids)
-  return childrenHeading(kids, s, fmtCost).length + shown.reduce((n, k) => n + childLine(k, s, fmtCost).length, 0) + (shown.length + 1 + (more ? 1 : 0)) * 120
+  return kidRowsOf(st, s, fmtCost).reduce((n, r) => n + r.text.length + 120, 0)
 }
 
-// The text rows the spawned sessions take: a heading, a line each of those listed, and the "+N more" line.
-function childRowCount(kids: readonly unknown[]): number {
-  const { shown, more } = childrenShown(kids)
-  return kids.length ? shown.length + 1 + (more ? 1 : 0) : 0
-}
+// The text rows the spawned sessions take.
+const childRowCount = ({ s, st }: PaneCtx): number => kidRowsOf(st, s, fmtCost).length
 
-// The sessions this one started, under the main session: a heading with their totals (every one counted), then a
-// line each for the first CHILD_LINES, then how many more.
+// The sessions this one started, under the main session: a heading that folds the section, a line per session that
+// opens its runs, and the counts of what is not listed.
 function childPart(c: PaneCtx) {
-  const { kit: { Text }, s, st } = c
-  const kids = st.children ?? []
-  if (kids.length === 0) return []
-  const { shown, more } = childrenShown(kids)
-  return [
-    <Text key="h-kids" bold>
-      {childrenHeading(kids, s, fmtCost)}
-    </Text>,
-    ...shown.map(k => (
-      <Text key={`kid-${k.id}`} dimColor={k.status !== 'running'} wrap="truncate-end">
-        {childLine(k, s, fmtCost)}
-      </Text>
-    )),
-    more > 0 && (
-      <Text key="kids-more" dimColor>
-        {`+${more} ${s.moreWord}`}
+  const { act, kit: { Text, Button }, s, st } = c
+  const toggleKid = (id: string) => () =>
+    act.patch(prev => {
+      const open = new Set(prev.openKids ?? [])
+      if (open.has(id)) open.delete(id)
+      else open.add(id)
+      return { ...prev, openKids: [...open] }
+    })
+  return kidRowsOf(st, s, fmtCost).map(r =>
+    r.kind === 'heading' ? (
+      <Button key={r.key} label={`${r.isOpen ? '▾' : '▸'} ${r.text}`} plain onPress={() => act.patch(prev => ({ ...prev, isKidsClosed: !prev.isKidsClosed }))} />
+    ) : r.kind === 'kid' ? (
+      <Button key={r.key} label={`${r.isOpen ? '▾' : '▸'} ${r.text}`} plain onPress={toggleKid(r.id)} />
+    ) : (
+      <Text key={r.key} dimColor={r.kind === 'more' || r.isDim} wrap="truncate-end">
+        {r.text}
       </Text>
     ),
-  ]
+  )
 }
 
 /**
@@ -177,7 +171,7 @@ export function deskSections(c: PaneCtx, d: Frame, rows: Rows) {
     hasRestPager: rested.pager !== null,
     stripList: stripList.length,
     // The spawned sessions' heading and lines are text rows too.
-    lite: lite.size + childRowCount(st.children ?? []) + shownChainLines + (chainPager ? 1 : 0) + (fit.length ? fit.length + 1 : 0),
+    lite: lite.size + childRowCount(c) + shownChainLines + (chainPager ? 1 : 0) + (fit.length ? fit.length + 1 : 0),
   })
   const runningColors = running.map(a => colorOf(roleOf(a)))
   const finishedCount = finished.reduce((n, a) => n + runCount(a), 0)

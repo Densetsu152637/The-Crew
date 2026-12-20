@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Timer } from 'claude-code'
 
-import type { ChildSession } from '../types'
+import type { AgentStatus, ChildRun, ChildSession } from '../types'
 
 import { recordRoots, recordsUnder, sessionFolders } from './archive.ts'
 import { FOLD_ID } from './format.ts'
@@ -93,6 +93,7 @@ export function summarize(copies: readonly unknown[], link: RecordLink, depth: n
   const newestRoot = typeof newest.root === 'object' && newest.root !== null ? (newest.root as Record<string, unknown>) : null
   return {
     id: link.id,
+    engineIds: link.engineIds,
     title: link.title,
     depth,
     status: link.isArchived ? 'archived' : isRunning ? 'running' : 'idle',
@@ -203,7 +204,75 @@ export const resetChildScan = (): void => {
   timer?.cancel()
   timer = undefined
   parsed.clear()
+  openedRuns.clear()
   // A scan under way is left to finish and writes nothing; the next one need not wait for it.
   generation++
   isScanning = false
+}
+
+/** How many runs an opened spawned session lists: its running ones first, then its latest finished. */
+export const CHILD_RUNS = 8
+
+/** An opened spawned session's runs as listed, and how many more it has. */
+export type ChildRuns = { runs: ChildRun[]; more: number }
+
+const STATUSES: readonly AgentStatus[] = ['running', 'done', 'failed', 'idle']
+
+/**
+ * The runs an opened session's line lists, from its stored copies: running first (only while the session is running;
+ * else a stored running row reads idle), then the latest finished, CHILD_RUNS at most. The folded row is no run.
+ */
+export function childRunsOf(copies: readonly unknown[], isLive: boolean): ChildRuns {
+  const all: ChildRun[] = []
+  for (const c of copies) {
+    if (typeof c !== 'object' || c === null) continue
+    for (const a of rows((c as Record<string, unknown>).agents)) {
+      if (a.id === FOLD_ID) continue
+      const stored = STATUSES.find(x => x === a.status) ?? 'done'
+      all.push({
+        description: typeof a.description === 'string' ? a.description : typeof a.type === 'string' ? a.type : '',
+        role: typeof a.role === 'string' ? a.role : 'other',
+        status: stored === 'running' && !isLive ? 'idle' : stored,
+        costUsd: num(a.costUsd),
+        startedAt: num(a.startedAt),
+        ...(typeof a.endedAt === 'number' ? { endedAt: a.endedAt } : {}),
+      })
+    }
+  }
+  const running = all.filter(r => r.status === 'running').sort((x, y) => y.startedAt - x.startedAt)
+  const rest = all.filter(r => r.status !== 'running').sort((x, y) => (y.endedAt ?? y.startedAt) - (x.endedAt ?? x.startedAt))
+  const listed = [...running, ...rest]
+  return { runs: listed.slice(0, CHILD_RUNS), more: Math.max(0, listed.length - CHILD_RUNS) }
+}
+
+// Per opened session (record id): its copies' newest save and the runs read from them, so a redraw reads the store
+// again only once a copy changed (the scan's figures carry the newest save).
+const openedRuns = new Map<string, { savedAt: number; status: string; value: ChildRuns }>()
+
+/**
+ * The runs of the spawned sessions whose lines are open, read from their stored copies only when their figures say
+ * a copy changed. Never throws: an unreadable copy lists nothing.
+ */
+export async function openChildRuns($: EngineInterface, kids: readonly ChildSession[], open: readonly string[]): Promise<Record<string, ChildRuns>> {
+  const out: Record<string, ChildRuns> = {}
+  for (const k of kids) {
+    if (!open.includes(k.id) || !k.engineIds?.length) continue
+    const kept = openedRuns.get(k.id)
+    if (kept && kept.savedAt === k.savedAt && kept.status === k.status) {
+      out[k.id] = kept.value
+      continue
+    }
+    try {
+      const copies: unknown[] = []
+      for (const id of k.engineIds) copies.push(await $.store.get(snapshotKey(id)))
+      const value = childRunsOf(copies, k.status === 'running')
+      openedRuns.set(k.id, { savedAt: k.savedAt, status: k.status, value })
+      out[k.id] = value
+    } catch {
+      out[k.id] = { runs: [], more: 0 }
+    }
+  }
+  // Closed ones are let go.
+  for (const id of openedRuns.keys()) if (!open.includes(id)) openedRuns.delete(id)
+  return out
 }

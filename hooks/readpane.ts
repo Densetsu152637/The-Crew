@@ -5,6 +5,7 @@ import type { Panel } from '../types'
 
 import { PANEL_INITIAL } from './atoms.ts'
 import { DESKTOP_MS } from './draw.ts'
+import { openChildRuns } from './children.ts'
 import { archivedRuns } from './fold.ts'
 import { addSurface, syncTicker } from './liveness.ts'
 import { NO_OTHERS, readOthers } from './others.ts'
@@ -51,5 +52,7 @@ export async function readPane($: EngineInterface, options: PluginOptions, targe
   // Up to the next whole minute, so the drawing is reused within a minute and a run started now stays in it.
   const usageAt = hasFinished ? Math.ceil(Math.max(at, await $.clock.now()) / MINUTE_MS) * MINUTE_MS : at
   const isAllSessions = options.showChart !== 'off' && hasFinished && p.usageScope === 'all'
-  return { list, f, p, main, isDesktop, at, clockAt, minute: Math.floor(clockAt / DESKTOP_MS), isBusyNow, usageAt, isAllSessions, others: isAllSessions ? await readOthers($) : NO_OTHERS, archived: archivedRuns(), children: await read($, children) }
+  // The sessions this one started, and the runs of those whose lines are open.
+  const kids = await read($, children)
+  return { list, f, p, main, isDesktop, at, clockAt, minute: Math.floor(clockAt / DESKTOP_MS), isBusyNow, usageAt, isAllSessions, others: isAllSessions ? await readOthers($) : NO_OTHERS, archived: archivedRuns(), children: kids, kidRuns: !p.isKidsClosed && p.openKids?.length ? await openChildRuns($, kids, p.openKids) : {} }
 }

@@ -1,6 +1,7 @@
 import type { PluginOptions } from 'claude-code'
 
-import type { AgentRun, ChildSession, Flow, Panel } from '../types'
+import type { AgentRun, ChildRun, ChildSession, Flow, Panel } from '../types'
+import type { ChildRuns } from './children.ts'
 import { chainsOf } from './chains.ts'
 import type { Chain } from './chains.ts'
 import { TREE_CHARS, LITE_COST, LITE_KEPT, PANE_GUTTER, costByRole, crewStats, headerLines, headerRows, overviewOf } from './draw.ts'
@@ -65,6 +66,8 @@ export type PaneState = {
   archived?: readonly AgentRun[]
   // The sessions this one started in the desktop app, at any depth (see children.ts).
   children?: readonly ChildSession[]
+  // The runs of the spawned sessions whose lines are open, by record id (read only while open).
+  kidRuns?: Readonly<Record<string, ChildRuns>>
 }
 
 /** What the state shows, as the sections and figures both surfaces draw from. */
@@ -151,6 +154,46 @@ export function chainLinesShown(chains: readonly Chain[], open: readonly string[
   const shown = all.slice(0, CHAIN_LINES)
   const cut = [...new Set(all.slice(CHAIN_LINES).map(l => l.chain))]
   return { shown, more: all.length - shown.length, cut }
+}
+
+/** One run of an opened spawned session as a line: its role, title, state and estimated cost, indented under it. */
+export function childRunLine(r: ChildRun, depth: number, words: { isRunning: string; isIdle: string; isFinished: string; failed: string }, fmt: (usd: number) => string): string {
+  const state = r.status === 'running' ? words.isRunning : r.status === 'failed' ? words.failed : r.status === 'idle' ? words.isIdle : words.isFinished
+  return `${'  '.repeat(depth + 1)}${r.role} · ${r.description || '—'} · ${state} · ≈${fmt(r.costUsd)}`
+}
+
+/** One row of the spawned sessions section: its heading, a session's line, one of an opened session's runs, or a count. */
+export type KidRow =
+  | { kind: 'heading'; key: string; text: string; isOpen: boolean }
+  | { kind: 'kid'; key: string; text: string; isOpen: boolean; id: string; isDim: boolean }
+  | { kind: 'run'; key: string; text: string; isDim: boolean }
+  | { kind: 'more'; key: string; text: string }
+
+type KidWords = { spawned: string; agentsCount: string; isRunning: string; isIdle: string; isArchived: string; isFinished: string; failed: string; moreWord: string }
+
+/**
+ * The spawned sessions section as rows, for both surfaces: the heading (a toggle for the section), then, unless the
+ * section is folded, a line per listed session (a toggle for its runs) with an opened one's runs under it, and the
+ * "+N more" counts. Empty when this session started none.
+ */
+export function kidRowsOf(st: Pick<PaneState, 'children' | 'kidRuns' | 'p'>, words: KidWords, fmt: (usd: number) => string): KidRow[] {
+  const kids = st.children ?? []
+  if (kids.length === 0) return []
+  const isOpen = !st.p.isKidsClosed
+  const out: KidRow[] = [{ kind: 'heading', key: 'h-kids', text: childrenHeading(kids, words, fmt), isOpen }]
+  if (!isOpen) return out
+  const opened = new Set(st.p.openKids ?? [])
+  const { shown, more } = childrenShown(kids)
+  for (const k of shown) {
+    const isKidOpen = opened.has(k.id)
+    out.push({ kind: 'kid', key: `kid-${k.id}`, text: childLine(k, words, fmt), isOpen: isKidOpen, id: k.id, isDim: k.status !== 'running' })
+    if (!isKidOpen) continue
+    const listed = st.kidRuns?.[k.id]
+    for (const [i, r] of (listed?.runs ?? []).entries()) out.push({ kind: 'run', key: `kid-${k.id}-run-${i}`, text: childRunLine(r, k.depth, words, fmt), isDim: r.status !== 'running' })
+    if (listed && listed.more > 0) out.push({ kind: 'more', key: `kid-${k.id}-more`, text: `${'  '.repeat(k.depth + 1)}+${listed.more} ${words.moreWord}` })
+  }
+  if (more > 0) out.push({ kind: 'more', key: 'kids-more', text: `+${more} ${words.moreWord}` })
+  return out
 }
 
 /** The spawned sessions' heading: how many, their subagents and their estimated cost together. */

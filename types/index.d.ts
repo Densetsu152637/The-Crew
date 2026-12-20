@@ -107,6 +107,18 @@ export type ChildSession = {
   outputTokens: number
   /** When its copy was saved. */
   savedAt: number
+  /** The engine session ids its record names, to read its runs when its line is opened. */
+  engineIds?: string[]
+}
+
+/** One subagent run of a spawned session, as its opened line lists it. */
+export type ChildRun = {
+  description: string
+  role: string
+  status: AgentStatus
+  costUsd: number
+  startedAt: number
+  endedAt?: number
 }
 
 /** The panel's own settings and view state, saved in `the-crew.panel`: which sections are open, the usage chart's window, metric, scope and paging, and the strip's paging. */
@@ -137,6 +149,10 @@ export type Panel = {
   // --- crew insights (wt-b).
   /** The task chains opened to their runs, by chain key. */
   openChains?: string[]
+  /** The spawned sessions section is folded to its heading. */
+  isKidsClosed?: boolean
+  /** The spawned sessions (by record id) whose lines are open, listing their runs. */
+  openKids?: string[]
   /** Which page of the task chains' rows is drawn, when they take more than the room the desktop gives them. */
   chainPage?: number
   /** The quiet agent whose nudge message is shown, ready to send (by agent id). */
