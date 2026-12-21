@@ -10,10 +10,10 @@ Fixes #
 
 ## Kind
 
-<!-- Tick one box and delete the other. -->
+<!-- Tick one box and delete the other. Release-train policy: a node PR into the current release/<version> train needs its fast checks green before merge into the train; CI may run more. A train PR into main, the integration branch, needs the full suite green on the train head. -->
 
-- [ ] Node PR. Base is the current `release/<version>` train branch. Cheap CI only.
-- [ ] Train PR. Base is `main`, the integration branch. Runs the expensive suites.
+- [ ] Node PR. Base is the current `release/<version>` train branch.
+- [ ] Train PR. Base is `main`, the integration branch.
 
 ## Changes
 
@@ -21,7 +21,8 @@ Fixes #
 
 ## Validation
 
-<!-- Node PR: list the CI steps that ran (Validate the plugin, Vendored types match the pinned CLI, Type check, Gallery images match the costumes) and their result. Train PR: also list Run the plugin tests and its result. -->
+<!-- Release-train policy. Node PR into release/<version>: before merge into the train, the fast checks must be green. In this repo the fast checks are the steps Validate the plugin, Vendored types match the pinned CLI, Type check and Gallery images match the costumes (CI job "mod" and workflow "Costumes"). CI may run more. Train PR into main, the integration branch: the full suite must be green on the train head. In this repo the full checks are those fast checks plus Run the plugin tests and Panel images match their fixtures. List each check and its result. -->
+
 
 <!-- Checks not run, and why: name each one and the reason. -->
 
