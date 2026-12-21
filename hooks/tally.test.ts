@@ -113,7 +113,7 @@ test('tally: the model-fit table and the runaway alert read folded runs under th
 
 test('tally: the whole-session chart legend counts folded runs by role', () => {
   const fold = foldRows(runs(30))
-  const chart = usageOf([fold, run(31, { startedAt: NOW - 1000, endedAt: NOW })], NOW, 'total')
+  const chart = usageOf([fold, run(31, { startedAt: NOW - 1000, endedAt: NOW })], NOW, 'total', 0)
   expect(chart.types.map(t => [t.role, t.runs]).sort()).toEqual([['critic', 11], ['explorer', 10], ['implementer', 10]])
 })
 
