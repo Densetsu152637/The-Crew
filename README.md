@@ -198,4 +198,4 @@ The `Costumes` workflow runs this `--check` too. The live panel itself is checke
 
 ## Credits and licence
 
-Built on [savvy-progress](https://github.com/johnnyvizz/claude-kit/tree/main/plugins/savvy-progress) by johnnyvizz: the panel, the progress bar, the cost table and the pixel crabs (themselves after DockCrab's Clawd). MIT licence; see [LICENSE](LICENSE), which carries both copyrights.
+Built on [savvy-progress](https://github.com/johnnyvizz/claude-kit/tree/main/plugins/savvy-progress) by johnnyvizz: the panel, the progress bar, the cost table and the pixel crabs (themselves after DockCrab's Clawd). The upstream code stays under the MIT licence; the-crew changes are under the MIT + No AI License. See [LICENSE](LICENSE), which carries both.
