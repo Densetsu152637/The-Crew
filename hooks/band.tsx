@@ -4,6 +4,7 @@ import type { EngineInterface, MatchedHook } from 'claude-code'
 import type { Flow } from '../types'
 
 import { CLAY } from './crabs.ts'
+import { runCount } from './format.ts'
 import { ACCENT, DONE, H, barText, label, plannedOf, ratio, rowSvg, withWorking } from './flow.ts'
 import { togglePane } from './panectl.ts'
 import { bandRunway } from './runway.ts'
@@ -95,7 +96,7 @@ export async function onAbovePrompt($: EngineInterface, e: Parameters<AbovePromp
   const list = await read($, agents)
   // The band's running count is the subagents at work now, as the panel's Running section counts them.
   const f = withWorking(stored, list)
-  const crew = list.length + plannedOf(f, list).length
+  const crew = list.reduce((n, a) => n + runCount(a), 0) + plannedOf(f, list).length
   const isWorking = f.running > 0
   const crewButton = (
     <Button key="crew-agents" label={`×${crew}`} plain onPress={async () => {

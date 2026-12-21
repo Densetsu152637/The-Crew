@@ -83,12 +83,18 @@ export const costumeOf = (a: AgentRun): string => {
 
 /** The word under a run's title: its role, or its type when it has none. */
 export const roleLabel = (a: AgentRun): string => {
+  // The folded row has no role of its own: its runs keep theirs in its tally.
+  if (isFolded(a)) return tr().earlierMany
+  return labelType(a) ?? roleWord(roleOf(a))
+}
+
+/** The agent type where it, not the role's word, labels the run; else undefined. */
+export const labelType = (a: AgentRun): string | undefined => {
   const role = roleOf(a)
   const bare = bareType(a.type)
   // A built-in type, or one drawn by a word in its name, shows its own name, so it is not mistaken for the profile it borrows.
   const isBorrowed = (Object.hasOwn(BUILTIN_ROLE, bare) && BUILTIN_ROLE[bare] === role) || (bare.toLowerCase() !== role && roleOfWords(bare) === role)
-  if (role === 'other' || isBorrowed) return a.type
-  return roleWord(role)
+  return role === 'other' || isBorrowed ? a.type : undefined
 }
 
 /** A model id as the panel names it: `Opus 5.5`; any other id with its `claude-` prefix and bracket suffix cut. */

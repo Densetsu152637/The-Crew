@@ -2,6 +2,7 @@ import type { AgentRun } from '../types'
 
 import { FOLD_ID, isFolded } from './format.ts'
 import { foldRows } from './keep.ts'
+import { tallyLess, workedMs } from './tally.ts'
 import { noteUnrowed } from './track.ts'
 
 /**
@@ -69,7 +70,7 @@ function foldLess(fold: AgentRun, rows: readonly AgentRun[]): AgentRun | null {
   const left = (fold.folded ?? 0) - rows.length
   if (left <= 0) return null
   const sum = (of: (a: AgentRun) => number) => rows.reduce((n, a) => n + of(a), 0)
-  const elapsed = sum(a => (a.endedAt !== undefined ? Math.max(0, a.endedAt - a.startedAt - (a.idleMs ?? 0)) : 0))
+  const elapsed = sum(workedMs)
   return {
     ...fold,
     folded: left,
@@ -79,6 +80,7 @@ function foldLess(fold: AgentRun, rows: readonly AgentRun[]): AgentRun | null {
     costUsd: Math.max(0, fold.costUsd - sum(a => a.costUsd || 0)),
     steps: Math.max(0, fold.steps - sum(a => a.steps || 0)),
     endedAt: Math.max(fold.startedAt, (fold.endedAt ?? fold.startedAt) - elapsed),
+    ...(fold.tally ? { tally: tallyLess(fold.tally, rows) } : {}),
   }
 }
 
@@ -94,6 +96,13 @@ export function expandFold(live: readonly AgentRun[], runs: readonly AgentRun[] 
     return rest ? [rest, ...runs] : [...runs]
   })
 }
+
+/**
+ * This session's runs, each counted once: the archived ones as rows of their own, and the folded row only for what
+ * the archive does not hold.
+ */
+export const withArchived = (live: readonly AgentRun[], runs: readonly AgentRun[]): readonly AgentRun[] =>
+  runs.length === 0 ? live : live.some(isFolded) ? expandFold(live, runs) : [...runs, ...live]
 
 // The index of the latest archived run of `agentId`, or -1.
 const latestOf = (agentId: string): number => {
