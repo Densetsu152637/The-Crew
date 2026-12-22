@@ -1,6 +1,8 @@
-import type { AgentRun, AgentStatus, ChildSession, Flow, Panel, Phase, PlannedTask } from '../types'
+import type { AgentRun, AgentStatus, ChildSession, Flow, Panel, Phase, PlannedTask, RoleTally } from '../types'
 import { FILLS_KEPT } from './ctxfill.ts'
 import { FOLD_ID, IDLE_SPANS } from './format.ts'
+import { reviveTally, tallyOf, untallied, workedMs } from './tally.ts'
+import type { Untallied } from './tally.ts'
 import { TOOLS_KEPT } from './toolmix.ts'
 
 // What the panel keeps between runs of one session. The engine holds a plugin's state only for the
@@ -82,25 +84,27 @@ export const hasTelemetry = (s: Pick<Snapshot, 'flow' | 'agents' | 'root' | 'chi
   (s.children?.length ?? 0) > 0 ||
   s.agents.length > 0 || s.flow !== null || (s.root !== null && (s.root.inputTokens > 0 || s.root.costUsd > 0 || s.root.steps > 0))
 
-const elapsedOf = (a: AgentRun): number =>
-  a.endedAt !== undefined ? Math.max(0, a.endedAt - a.startedAt - (a.idleMs ?? 0)) : 0
-
 /** The rows `folded` summed into one: their tokens, cost, steps and time, and how many they were. */
 export function foldRows(folded: readonly AgentRun[]): AgentRun {
   const sum = (of: (a: AgentRun) => number): number => folded.reduce((n, a) => n + of(a), 0)
   const isFold = (a: AgentRun): boolean => a.id === FOLD_ID
   const count = sum(a => (isFold(a) ? a.folded ?? 0 : 1))
-  const input = sum(a => a.inputTokens || 0)
-  const output = sum(a => a.outputTokens || 0)
-  const cost = sum(a => a.costUsd || 0)
-  const steps = sum(a => a.steps || 0)
-  const time = sum(elapsedOf)
-  const failed = sum(a => (isFold(a) ? a.foldedFailed ?? 0 : a.status === 'failed' ? 1 : 0))
+  // The figures are the tally's plus what an older fold did not tally, so the two sum to the row exactly.
+  const tally = tallyOf(folded)
+  const older = folded.filter(isFold).map(untallied)
+  const total = (of: (t: RoleTally) => number, rest: (u: Untallied) => number): number =>
+    tally.reduce((n, t) => n + of(t), 0) + older.reduce((n, u) => n + rest(u), 0)
+  const input = total(t => t.inputTokens, u => u.inputTokens)
+  const output = total(t => t.outputTokens, u => u.outputTokens)
+  const cost = total(t => t.costUsd, u => u.costUsd)
+  const steps = total(t => t.steps, u => u.steps)
+  const time = sum(workedMs)
+  const failed = total(t => t.failed, u => u.failed)
   const earliest = folded.reduce((m, a) => (a.startedAt < m ? a.startedAt : m), Infinity)
   const start = Number.isFinite(earliest) ? earliest : 0
   return {
     id: FOLD_ID,
-    type: 'folded',
+    type: 'other',
     role: 'other',
     // The words are drawn from the count (`runTitle`), not kept.
     description: '',
@@ -117,6 +121,7 @@ export function foldRows(folded: readonly AgentRun[]): AgentRun {
     round: 0,
     folded: count,
     foldedFailed: failed,
+    ...(tally.length ? { tally } : {}),
   }
 }
 
@@ -186,7 +191,8 @@ function reviveRow(v: unknown, savedAt: number): AgentRun | undefined {
   return {
     id: v.id,
     agentId: optStr(v.agentId),
-    type: optStr(v.type) ?? 'other',
+    // An older copy typed the folded row by a word of its own, which read as a role.
+    type: isFold ? 'other' : optStr(v.type) ?? 'other',
     role: optStr(v.role),
     // The folded row's words are drawn from its count; whatever text an older copy kept is let go.
     description: isFold ? '' : optStr(v.description) ?? '',
@@ -210,6 +216,7 @@ function reviveRow(v: unknown, savedAt: number): AgentRun | undefined {
     failReason: optStr(v.failReason),
     folded: optCount(v.folded),
     foldedFailed: optCount(v.foldedFailed),
+    ...(isFold ? { tally: reviveTally(v.tally, count(v.folded)) } : {}),
     ...insightsOf(v),
   }
 }

@@ -26,8 +26,9 @@ async function readOtherSessions($: EngineInterface): Promise<OtherSessions & { 
       if (!copy?.cwd || !keys.has(projectKey(copy.cwd))) continue
       out.sessions++
       for (const a of copy.agents) {
+        // A folded row is no run to chart, but its tally counts by role.
         if (isFolded(a)) out.folded += a.folded ?? 0
-        else out.runs.push(a)
+        out.runs.push(a)
       }
     }
     out.isComplete = true

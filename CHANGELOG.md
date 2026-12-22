@@ -6,6 +6,11 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [2.4.3] - 2026-12-22
+
+### Fixed
+- **Earlier subagents keep their roles.** The row that sums the oldest finished subagents no longer counts as a role of its own: it keeps a tally per role, so the breakdown by role, the model-fit table, the runaway alert and the band's count read each subagent under the role it ran as. The usage chart's Total legend counts them too; their columns are not drawn, as their times are not kept. The model-fit and runaway medians read the newest 16 runs of each role, model and effort. A session stored by an older version has no tally: its row loads with its totals, and those runs show as earlier subagents of no known role.
+
 ## [2.4.2] - 2026-12-21
 
 ### Changed
