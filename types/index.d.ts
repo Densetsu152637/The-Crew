@@ -34,6 +34,28 @@ export type Flow = {
 /** `idle` is the main session's row between turns. */
 export type AgentStatus = 'running' | 'done' | 'failed' | 'idle'
 
+/** One run a tally keeps as a sample: its estimated $, time at work (ms), steps, and 1 when it failed. */
+export type TallySample = [costUsd: number, ms: number, steps: number, failed: number]
+
+/** The folded runs of one role, model and effort, summed; `type` only where the role's word is the agent type. */
+export type RoleTally = {
+  role: string
+  type?: string
+  /** The model as the panel names it; '' when not known. */
+  model: string
+  effort?: string
+  runs: number
+  failed: number
+  failedCostUsd: number
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  timeMs: number
+  steps: number
+  /** The newest runs, for medians. */
+  samples: TallySample[]
+}
+
 /** One subagent run (or the main session's row, or a folded row standing for many runs) as the panel keeps it in `the-crew.agents`: identity, role, model, status and times, token and cost totals, steps, idle spans and failure reason. */
 export type AgentRun = {
   id: string
@@ -73,6 +95,8 @@ export type AgentRun = {
   /** On the one row that stands for subagents folded out of a large stored copy: how many, and how many failed. */
   folded?: number
   foldedFailed?: number
+  /** The folded row's runs summed by role; absent on a row an older version folded. */
+  tally?: RoleTally[]
   // --- crew insights (wt-b): task chains, tool mix, context runway.
   /** The task chain the run belongs to: its brief's `Task ID:` before the first `/` (else less a trailing `-r<N>`); set once, kept on reuse. */
   chain?: string

@@ -78,7 +78,8 @@ const binsOf = (a: AgentRun, { start, end, cols }: Window, metric: UsageMetric, 
 /**
  * Subagent usage over a window of time: the window cut into columns, and in each column how much each type had at
  * work, stacked by type. A day looks back 24 hours in 15-minute columns, a week 7 days in 2-hour ones, each paged
- * back `back` windows from now; total runs from the first subagent's start to now. Folded runs are left out.
+ * back `back` windows from now; total runs from the first subagent's start to now. The folded row has no span, so it adds no column;
+ * over the whole session its tally counts in each type's figures.
  * @param list Every run.
  * @param at Now, in ms.
  * @param mode Which window.
@@ -105,6 +106,15 @@ export const usageOf = (list: readonly AgentRun[], at: number, mode: UsageWindow
     }
     if (metric === 'agents') g.total = g.runs
     by.set(role, g)
+  }
+  // The whole session also counts what was folded without a time to chart, under each run's own role.
+  if (mode === 'total') {
+    for (const t of list.flatMap(a => (isFolded(a) ? a.tally ?? [] : []))) {
+      const g = by.get(t.role) ?? { role: t.role, color: colorOf(t.role), counts: new Array<number>(cols).fill(0), runs: 0, total: 0 }
+      g.runs += t.runs
+      g.total = metric === 'agents' ? g.runs : g.total + (metric === 'cost' ? t.costUsd : t.inputTokens + t.outputTokens)
+      by.set(t.role, g)
+    }
   }
   // The type with the most runs at the bottom of each stack.
   const types = [...by.values()].sort((x, y) => y.runs - x.runs || x.role.localeCompare(y.role))

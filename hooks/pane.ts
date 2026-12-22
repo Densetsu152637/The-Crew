@@ -6,7 +6,7 @@ import { chainsOf } from './chains.ts'
 import type { Chain } from './chains.ts'
 import { TREE_CHARS, LITE_COST, LITE_KEPT, PANE_GUTTER, costByRole, crewStats, headerLines, headerRows, overviewOf } from './draw.ts'
 import { plannedOf } from './flow.ts'
-import { expandFold } from './fold.ts'
+import { expandFold, withArchived } from './fold.ts'
 import type { Planned } from './flow.ts'
 import { averageRate, byStart, isFolded, jsonChars, sessionRate, totals } from './format.ts'
 import { USAGE_COLS } from './usage.ts'
@@ -235,7 +235,7 @@ export function deriveView(st: PaneState, options: PluginOptions): PaneView {
   const standouts = overview ? [...overview.rows, ...overview.highlights.map(hl => hl.a)] : []
   const usageMode: UsageWindow = p.usage ?? (options.defaultWindow === 'week' || options.defaultWindow === 'total' ? options.defaultWindow : 'day')
   const archived = st.archived ?? []
-  const usageRuns = others.runs.length || archived.length ? [...archived, ...list, ...others.runs] : list
+  const usageRuns = others.runs.length || archived.length ? [...withArchived(list, archived), ...others.runs] : list
   // Earlier pages back only while a subagent started before the window shown.
   const firstStart = usageRuns.reduce((m, a) => (isFolded(a) ? m : Math.min(m, a.startedAt)), Infinity)
   const usageBack = usageMode === 'total' ? 0 : (p.usageBack ?? 0)

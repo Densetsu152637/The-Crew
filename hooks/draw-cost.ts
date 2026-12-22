@@ -3,7 +3,8 @@
 
 import type { AgentRun } from '../types'
 import { colorOf } from './crabs.ts'
-import { FONT, ctxOf, elapsed, fitText, fmtCost, isFolded, roleLabel, roleOf, runCount, textWidth, tr, xml } from './format.ts'
+import { FONT, ctxOf, elapsed, fitText, fmtCost, isFolded, roleLabel, roleOf, roleWord, runCount, textWidth, tr, xml } from './format.ts'
+import { untallied } from './tally.ts'
 import { endText, fraction, startText, svg } from './draw-core.ts'
 
 /**
@@ -17,12 +18,21 @@ export type CostGroup = { label: string; n: number; cost: number; color: string 
  */
 export const costByRole = (list: readonly AgentRun[]): CostGroup[] => {
   const by = new Map<string, CostGroup>()
-  for (const a of list) {
-    const label = roleLabel(a)
-    const g = by.get(label) ?? { label, n: 0, cost: 0, color: colorOf(roleOf(a)) }
-    g.n += runCount(a)
-    g.cost += a.costUsd
+  const add = (label: string, role: string, n: number, cost: number): void => {
+    const g = by.get(label) ?? { label, n: 0, cost: 0, color: colorOf(role) }
+    g.n += n
+    g.cost += cost
     by.set(label, g)
+  }
+  for (const a of list) {
+    if (!isFolded(a)) {
+      add(roleLabel(a), roleOf(a), runCount(a), a.costUsd)
+      continue
+    }
+    // The folded row counts under its runs' own roles; what an older version folded is of no known role.
+    for (const t of a.tally ?? []) add(t.type ?? roleWord(t.role), t.role, t.runs, t.costUsd)
+    const rest = untallied(a)
+    if (rest.runs > 0) add(roleLabel(a), roleOf(a), rest.runs, rest.costUsd)
   }
   return [...by.values()].sort((x, y) => y.cost - x.cost || x.label.localeCompare(y.label))
 }

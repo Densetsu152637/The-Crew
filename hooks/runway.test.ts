@@ -103,6 +103,8 @@ async function session($: Engine, on: On, isFlow: boolean) {
   on('settings.read', async () => ({ value: {} }) as never)
   on('session.start', async () => ({ cwd: '/repo' }) as never)
   on('session.measure', (_$, e) => ({ changed: e.changed }))
+  // The engine's own drawing, beneath the plugin: with nothing to show the band passes the render on to it.
+  on('ui.render', () => ({ type: 'engine', ref: 0 }) as never)
   await $.session.start({ source: 'startup', cwd: '/repo', surface: 'terminal', isInteractive: true } as never)
   if (isFlow) await $.tool.call({ tool: 'mcp__the-crew__progress', title: 'Ship it', total: 4, done: 1, phase: 'delegate' } as never)
   const measure = async (percentUsed: number) => {

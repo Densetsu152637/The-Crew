@@ -214,19 +214,25 @@ export const resetAlerts = (): void => {
 const roleOf = (a: AgentRun): string => a.role || a.type || 'other'
 const keyOf = (a: AgentRun): string => a.agentId || a.id
 
+// The done runs a folded row kept as samples, each under its own role.
+const feedTallies = (list: readonly AgentRun[]): void => {
+  for (const t of list.flatMap(a => a.tally ?? [])) {
+    for (const [cost, , steps, failed] of t.samples) if (!failed) feed(t.role, cost, steps)
+  }
+}
+
 // Adds a run to a reservoir (Algorithm R: each of the runs seen is kept with the same chance).
-const feed = (a: AgentRun): void => {
-  const role = roleOf(a)
+const feed = (role: string, costUsd: number, steps: number): void => {
   const r = reservoirs.get(role) ?? { cost: [], steps: [], seen: 0 }
   r.seen += 1
   if (r.cost.length < RESERVOIR) {
-    r.cost.push(a.costUsd || 0)
-    r.steps.push(a.steps || 0)
+    r.cost.push(costUsd)
+    r.steps.push(steps)
   } else {
     const at = Math.floor(Math.random() * r.seen)
     if (at < RESERVOIR) {
-      r.cost[at] = a.costUsd || 0
-      r.steps[at] = a.steps || 0
+      r.cost[at] = costUsd
+      r.steps[at] = steps
     }
   }
   reservoirs.set(role, r)
@@ -239,16 +245,19 @@ const median = (xs: readonly number[]): number => {
 }
 
 /**
- * Counts the finished runs not yet counted, each in its profile's reservoir; the folded row and failures are left
- * out. The live list is capped, so this is bounded per event.
+ * Counts the finished runs not yet counted, each in its profile's reservoir; failures are left out, and a folded
+ * row counts only on the first call, by its tally. The live list is capped, so this is bounded per event.
  *
  * @param list - the live runs
  */
 export function feedFinished(list: readonly AgentRun[]): void {
+  // Nothing fed yet: a stored session is read for the first time, and its folded runs count by the samples their
+  // tally kept. Later folds hold only runs fed as they finished.
+  if (fed.size === 0) feedTallies(list)
   for (const a of list) {
     if (a.status !== 'done' || a.folded !== undefined || fed.has(keyOf(a))) continue
     fed.add(keyOf(a))
-    feed(a)
+    feed(roleOf(a), a.costUsd || 0, a.steps || 0)
   }
 }
 
