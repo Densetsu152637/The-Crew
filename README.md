@@ -182,7 +182,7 @@ Changes go to the **`experimental`** branch; `main` is the release branch and ta
 
 `tsc -p .` type-checks the hooks and the tests against `types/vendor/claude-code.d.ts`, a committed copy of the engine's API declarations, so it works from a clean clone with no engine loaded (TypeScript 5.4 or newer). The engine lays the same file at `.claude-plugin/types/claude-code/index.d.ts` only after it has loaded the mod, which is why the repository does not rely on it. On a Claude Code bump, load the mod once with the new CLI, copy `.claude-plugin/types/claude-code/index.d.ts` over `types/vendor/claude-code.d.ts` (its first line names the version), set `CLAUDE_CODE_VERSION` in `.github/workflows/ci.yml` to the same version, and re-run the checks.
 
-The `CI` workflow (`.github/workflows/ci.yml`) installs the pinned CLI with npm and runs `claude plugin validate .`, `claude plugin test .`, `tsc -p .` and the costume check on every push to `main` or `experimental` and every pull request. None of them calls the model API.
+The `CI` workflow (`.github/workflows/ci.yml`) installs the pinned CLI with npm and runs `claude plugin validate .`, `claude plugin test .`, `tsc -p .` and the costume check on every pull request, not on pushes to `main` or `experimental`. None of them calls the model API.
 
 The code is split by concern. The modules below are pure (they import nothing that runs the engine), so tools can import them:
 
@@ -218,7 +218,7 @@ node tools/render-costumes.mjs          # writes media/costumes/<costume>.svg, o
 node tools/render-costumes.mjs --check  # exits 1 when an image is missing, stale or has no costume
 ```
 
-The test harness cannot read files, so the `Costumes` GitHub Actions workflow (`.github/workflows/costumes.yml`) and the `CI` workflow run the `--check` on every push to `main` or `experimental` and every pull request.
+The test harness cannot read files, so the `Costumes` GitHub Actions workflow (`.github/workflows/costumes.yml`) and the `CI` workflow run the `--check` on every pull request.
 
 The [panel gallery](#panel-gallery) is rendered the same way, from `tools/fixtures/<name>.json` (a drawer, `header`, `row`, `strip` or `usage`, a width and the drawer's input, with fixed times so the output does not change from run to run) into `media/panel/<name>.svg`. After changing a drawer, rerun it and commit the result:
 
