@@ -6,7 +6,7 @@
 
 import type { AgentRun, UsageMetric, UsageWindow } from '../types'
 import { colorOf } from './crabs.ts'
-import { activeSpans, isFolded, roleOf, textWidth, roleWord } from './format.ts'
+import { activeSpans, isFolded, roleOf } from './format.ts'
 import { TOTAL_COLS, USAGE_COLS, clampCol, fmtMetric, markersOf } from './usage-axis.ts'
 import type { UsageChart, UsageType } from './usage-axis.ts'
 
@@ -129,15 +129,6 @@ export const usageOf = (list: readonly AgentRun[], at: number, mode: UsageWindow
  * @returns The figure as printed.
  */
 export const legendFigure = (t: UsageType, metric: UsageMetric): string => (metric === 'agents' ? String(t.runs) : fmtMetric(t.total, metric))
-
-/**
- * How many lines the legend wraps to at the pane's width.
- * @param u The chart.
- * @param W The pane's width.
- * @returns At least one.
- */
-export const legendLines = (u: UsageChart, W: number): number =>
-  Math.max(1, Math.ceil(textWidth(u.types.map(t => `■ ${roleWord(t.role)} ${legendFigure(t, u.metric)}`).join('  '), 13) / W))
 
 /** The terminal chart's block characters, from empty to a full block. */
 const BLOCKS = ' ▁▂▃▄▅▆▇█'

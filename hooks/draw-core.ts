@@ -3,7 +3,7 @@
 // it under Node's type stripping.
 
 import type { AgentStatus } from '../types'
-import { CRAB_BOX, CRAB_SCALE, crab, crabCss } from './crabs.ts'
+import { CRAB_SCALE, crab, crabCss } from './crabs.ts'
 import { FONT } from './format.ts'
 
 /**
@@ -12,8 +12,6 @@ import { FONT } from './format.ts'
  */
 export const PANE_GUTTER = 20
 
-/** A Text or Button row on the desktop is about 20px; the estimate errs taller. */
-export const LINE_H = 24
 /** The engine refuses an Svg taller than 4096px; a drawing that could grow past it (the strip) stops there. */
 export const GRID_TILE = 4096
 
@@ -69,9 +67,6 @@ export const endText = (x: number, y: number): string => `x="${x}" y="${y}" text
 
 /** A time or a width is never below 0, nor not a number: a run's elapsed time can come out negative, a narrow pane's room too. */
 export const sinceZero = (n: number): number => (Number.isFinite(n) ? Math.max(0, n) : 0)
-
-/** The width a crab takes at `scale`, in pixels. */
-export const crabWidth = (scale: number): number => Math.round(CRAB_BOX * scale * 100) / 100
 
 /** A panel crab at x. */
 export const rowCrab = (x: number, y: number, costume: string, dim = false, isWalking = false): string =>

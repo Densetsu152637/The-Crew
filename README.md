@@ -1,6 +1,6 @@
 # the-crew
 
-A Claude Code mod: a live panel of your crew (the main session plus every subagent) and a progress bar above the prompt. It is a fork of [savvy-progress](https://github.com/johnnyvizz/claude-kit/tree/main/plugins/savvy-progress) by [johnnyvizz](https://github.com/johnnyvizz), MIT licensed, with three additions:
+A Claude Code mod: a live panel of your crew (the main session plus every subagent) and a progress bar above the prompt. It is a fork of [savvy-progress](https://github.com/johnnyvizz/claude-kit/tree/main/plugins/savvy-progress) by [johnnyvizz](https://github.com/johnnyvizz), MIT licensed, with these additions:
 
 - **Main session row.** The panel's first row is the main session itself, wearing a crown: its model and effort, how full its context window is, an estimated cost, and how long the session has run. It walks while a main turn runs and rests between turns.
 - **A costume per workflow profile.** A subagent is drawn as the profile it was dispatched with, each with its own pixel-crab costume and colour, instead of the generic crab.
@@ -156,7 +156,7 @@ Costs are rough estimates from token counts and list prices (as of 2026-12-09), 
 
 `defaultWindow`: `day` (default), `week` or `total`, the usage chart's window until you choose one. `startCollapsed`: `off` (default) or `on`, whether a new session's panel starts collapsed. `showChart`, `showHighlights`, `showStrip`: `on` (default) or `off`, to leave a section of the finished runs out (runs the strip would draw are then counted).
 
-`autoOpen`: `any` (default) or `off`. With `any` the panel also opens, once per session, when any subagent starts or a plan is reported; with `off` it opens only at session start (`openAtStart`) or on `/crew`.
+`autoOpen`: `any` (default) or `off`. With `any` the panel also opens when a subagent starts (once per session) and when a plan with tasks is reported (once per new flow title); with `off` it opens only at session start (`openAtStart`) or on `/crew`.
 
 `nudgeButton`: `off` (default) or `on`. With `on`, a running agent flagged quiet gets a **Nudge…** button that shows its message and sends it only when you press **Send**.
 
@@ -197,7 +197,9 @@ The code is split by concern. The modules below are pure (they import nothing th
 - `hooks/keep.ts`: the session's copy in the plugin store (sizes, folding, the index) that a resumed session reads back.
 - `hooks/pane.ts`: the panel's layout as pure functions: what each section shows and how much of the pane it gets, before anything is drawn.
 - `hooks/runs.ts`, `hooks/track.ts`, `hooks/memo.ts`, `hooks/atoms.ts`: the rows' transitions and the settling against the engine's agent list, what events showed about each subagent, the render memo, and the plugin's names.
-- `hooks/panectx.ts`, `hooks/controls.tsx`, `hooks/deskframe.tsx`, `hooks/deskrows.tsx`, `hooks/desksections.tsx`, `hooks/desktop.tsx`, `hooks/terminal.tsx`: the desktop and terminal panels, drawn from the layout.
+- `hooks/chains.ts`, `hooks/ctxfill.ts`, `hooks/quiet.ts`, `hooks/toolmix.ts`, `hooks/modelfit.ts`: task chains, the context runway, the quiet flag, the tool mix and the model-fit table.
+- `hooks/fold.ts`, `hooks/tally.ts`: a long session's older finished runs, folded out of the live list, and the figures summed for them.
+- `hooks/panectx.ts`, `hooks/controls.tsx`, `hooks/deskframe.tsx`, `hooks/deskrows.tsx`, `hooks/desksections.tsx`, `hooks/desktop.tsx`, `hooks/terminal.tsx`, `hooks/deskchains.tsx`, `hooks/nudge.tsx`: the desktop and terminal panels, drawn from the layout.
 
 The rest run the engine:
 
@@ -205,6 +207,7 @@ The rest run the engine:
 - `hooks/lifecycle.ts`, `hooks/reuse.ts`, `hooks/spawn.ts`, `hooks/turns.ts`, `hooks/report-tools.ts`, `hooks/panerender.ts`, `hooks/band.tsx`: the handlers: session start and end, `/crew`, saves on change; reuse of a finished subagent (tool calls, messages, appended rows, turn starts); spawns; each model request and turn end; the progress and step tools; the pane's redraw; the band above the prompt.
 - `hooks/liveness.ts`, `hooks/readpane.ts`, `hooks/panectl.ts`, `hooks/guard.ts`: the clock and the engine-list reconcile, the state a redraw reads, opening and closing the pane, and the guard that keeps the panel's bookkeeping from failing what it watches.
 - `hooks/session.ts`, `hooks/save.ts`, `hooks/store.ts`, `hooks/others.ts`: the session's id and folder, the debounced save and load of its copy, ordered writes to the plugin store with its sweep and archive scan, and other sessions' copies for the All sessions chart.
+- `hooks/alerts.ts`, `hooks/runway.ts`, `hooks/children.ts`: the budget, runaway and pool alerts; the rate-limit runway; the sessions this one spawned.
 
 The engine's scan reads a hooks module the way it loads it: a function handed `$` across an import is a function declaration, a hook is a function literal or the name of one, and each file that reads or updates the panel's state declares the atoms it uses.
 
