@@ -17,7 +17,7 @@ import { currentSessionId } from './session.ts'
 const children = atom({ plugin: 'the-crew', key: 'children' } as const, [])
 
 /** How often the records and the descendants' copies are read again. */
-export const CHILD_SCAN_MS = 30_000
+export const CHILD_SCAN_MS = 120_000
 
 /** What a record says of its session's place among the others. */
 export type RecordLink = { id: string; engineIds: string[]; parent?: string; title: string; isArchived: boolean; lastActivityAt?: number }

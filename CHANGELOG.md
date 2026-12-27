@@ -6,6 +6,14 @@ Version bumps before 0.13.0 were not committed one by one, so entries before 0.1
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-27
+
+### Changed
+- **Lighter on very long sessions.** The live list keeps every running subagent and the newest 24 finished ones (was 100); past 32 (was 125) the oldest fold into the one row that indexes them by role, model and effort: how many ran and failed, estimated cost, tokens, steps and time, with samples for the medians. The breakdown by role, the model-fit table, the runaway alert and the totals read that index, so they still count every subagent. Folded runs are no longer drawn one by one: **▸ List**, the usage chart's Day and Week figures, Peak subagents and average parallelism cover the live runs, and the folded crab stands for the rest. Fewer rows make every event, redraw and save cheaper.
+- **Folded runs kept for reuse only.** The in-memory copy of folded runs no longer grows with the session: it is keyed by agent, holds the newest 500, and is read only when a folded agent is reused, which brings its run back as a row and takes its figures out of the index. An older reused agent starts a new row, and its earlier run stays counted in the index.
+- **Fewer store writes.** Each save rewrites the plugin's whole store file. A change is now saved after 10 seconds (was 2), and a subagent's turn end no longer forces a save; the end of a main turn and of the session still save at once.
+- **Spawned sessions are scanned every 2 minutes** (was 30 seconds).
+
 ## [2.4.3] - 2026-12-22
 
 ### Fixed

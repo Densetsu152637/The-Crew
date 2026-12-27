@@ -6,7 +6,6 @@ import { chainsOf } from './chains.ts'
 import type { Chain } from './chains.ts'
 import { TREE_CHARS, LITE_COST, LITE_KEPT, PANE_GUTTER, costByRole, crewStats, headerLines, headerRows, overviewOf } from './draw.ts'
 import { plannedOf } from './flow.ts'
-import { expandFold, withArchived } from './fold.ts'
 import type { Planned } from './flow.ts'
 import { averageRate, byStart, isFolded, jsonChars, sessionRate, totals } from './format.ts'
 import { USAGE_COLS } from './usage.ts'
@@ -61,9 +60,6 @@ export type PaneState = {
   usageAt: number
   isAllSessions: boolean
   others: OtherSessions
-  // The finished rows folded out of the live list this process (see fold.ts), oldest first; listed only when the
-  // finished list is open, and charted.
-  archived?: readonly AgentRun[]
   // The sessions this one started in the desktop app, at any depth (see children.ts).
   children?: readonly ChildSession[]
   // The runs of the spawned sessions whose lines are open, by record id (read only while open).
@@ -104,11 +100,6 @@ export type PaneView = {
   isNudgeOn: boolean
 }
 
-/**
- * The finished runs past the rows drawn, by start. The archived runs are added only while the list is open: then the
- * folded row stands only for what the archive does not hold (runs folded out of a stored copy), or goes.
- */
-const restOf = (live: AgentRun[], archived: readonly AgentRun[]): AgentRun[] => byStart(expandFold(live, archived))
 
 /**
  * One spawned session as a line: indented by its depth, its title, state, subagents (how many run, how many failed)
@@ -234,12 +225,13 @@ export function deriveView(st: PaneState, options: PluginOptions): PaneView {
   const overview = found && options.showHighlights === 'off' ? { ...found, highlights: [] } : found
   const standouts = overview ? [...overview.rows, ...overview.highlights.map(hl => hl.a)] : []
   const usageMode: UsageWindow = p.usage ?? (options.defaultWindow === 'week' || options.defaultWindow === 'total' ? options.defaultWindow : 'day')
-  const archived = st.archived ?? []
-  const usageRuns = others.runs.length || archived.length ? [...withArchived(list, archived), ...others.runs] : list
+  const usageRuns = others.runs.length ? [...list, ...others.runs] : list
   // Earlier pages back only while a subagent started before the window shown.
   const firstStart = usageRuns.reduce((m, a) => (isFolded(a) ? m : Math.min(m, a.startedAt)), Infinity)
   const usageBack = usageMode === 'total' ? 0 : (p.usageBack ?? 0)
-  const rest = restOf(finished.filter(a => !standouts.includes(a)), p.isStripList && options.showStrip !== 'off' ? archived : [])
+  // The finished runs past the rows drawn, by start. Runs folded out of the live list are not drawn: the folded row
+  // stands for them.
+  const rest = byStart(finished.filter(a => !standouts.includes(a)))
   return {
     running,
     finished,
@@ -250,7 +242,7 @@ export function deriveView(st: PaneState, options: PluginOptions): PaneView {
     title: f && !f.isFinished ? f.title : '',
     isEmpty: list.length === 0 && planned.length === 0,
     summary: headerLines(headerRows(t, sessionRate(everyone, at), averageRate(t), false, crew)).join('; '),
-    breakdown: p.isCostOpen ? costByRole(expandFold(everyone, archived)) : [],
+    breakdown: p.isCostOpen ? costByRole(everyone) : [],
     showChart: options.showChart !== 'off',
     showStrip: options.showStrip !== 'off',
     overview,

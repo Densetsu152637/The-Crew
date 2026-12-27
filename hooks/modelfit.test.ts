@@ -64,7 +64,7 @@ test('modelfit: under FIT_MIN_RUNS no row; running, idle, folded and main-sessio
     run(93, { id: 'root' }),
   ]
   expect(modelFitOf([...four, ...skipped])).toEqual([])
-  // The same run met twice (live and archived) counts once.
+  // The same run met twice counts once.
   expect(modelFitOf([...four, four[0] as AgentRun])).toEqual([])
 })
 
@@ -84,23 +84,22 @@ test('modelfit: one row per (profile, model, effort), the most runs first', () =
   ])
 })
 
-test('modelfit: the cache recomputes only when the archive, the other sessions or the ended runs change', () => {
+test('modelfit: the cache recomputes only when the other sessions or the ended runs change', () => {
   const cache = createFitCache()
   const list = Array.from({ length: 6 }, (_, i) => run(i))
   const others: AgentRun[] = []
-  const first = cache.rowsOf({ list, archived: [], archiveStamp: 1, others })
+  const first = cache.rowsOf({ list, others })
   expect(cache.computes()).toBe(1)
   // The same list, and the same runs read anew: no recompute.
-  expect(cache.rowsOf({ list, archived: [], archiveStamp: 1, others })).toBe(first)
-  expect(cache.rowsOf({ list: list.map(a => ({ ...a })), archived: [], archiveStamp: 1, others })).toBe(first)
+  expect(cache.rowsOf({ list, others })).toBe(first)
+  expect(cache.rowsOf({ list: list.map(a => ({ ...a })), others })).toBe(first)
   // A running run's change does not count either.
-  expect(cache.rowsOf({ list: [...list, run(50, { status: 'running', endedAt: undefined })], archived: [], archiveStamp: 1, others })).toBe(first)
+  expect(cache.rowsOf({ list: [...list, run(50, { status: 'running', endedAt: undefined })], others })).toBe(first)
   expect(cache.computes()).toBe(1)
-  // An ended run, a new archive stamp, or another sessions' read each recompute.
-  cache.rowsOf({ list: [...list, run(60)], archived: [], archiveStamp: 1, others })
-  cache.rowsOf({ list, archived: [], archiveStamp: 2, others })
-  cache.rowsOf({ list, archived: [], archiveStamp: 2, others: [run(70)] })
-  expect(cache.computes()).toBe(4)
+  // An ended run, or another sessions' read, each recompute.
+  cache.rowsOf({ list: [...list, run(60)], others })
+  cache.rowsOf({ list, others: [run(70)] })
+  expect(cache.computes()).toBe(3)
 })
 
 test('modelfit: fitTop keeps the most-run rows that fit the room', () => {
@@ -115,7 +114,7 @@ test('modelfit: a redraw whose state was read anew with the same runs does not r
   fitCache.reset()
   const list = Array.from({ length: 8 }, (_, i) => run(i))
   const others = { runs: Array.from({ length: 5 }, (_, i) => run(100 + i, { role: 'critic' })), sessions: 1, folded: 0 }
-  const st = (over: Partial<PaneState>) => ({ list, archived: [], isAllSessions: false, others, ...over }) as PaneState
+  const st = (over: Partial<PaneState>) => ({ list, isAllSessions: false, others, ...over }) as PaneState
   const before = fitCache.computes()
   const first = fitRowsOf(st({}))
   expect(first).toHaveLength(1)
@@ -181,16 +180,12 @@ test('modelfit: the table shows only in the opened List, within the tree budget 
   await ui.press({ key: 'strip-list' })
   expect(await ui.find({ type: 'Text', text: FIT_HEADING })).toBeDefined()
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_CHARS)
-  // Every profile has 50 ended runs (live and archived together); each row reads n 50.
+  // Every profile has 50 ended runs (live, and folded into the folded row's tally); each row reads n 50.
   const rows = await ui.findAll({ type: 'Text', text: /: n \d+ · ≈\$/ })
   expect(rows).toHaveLength(PROFILES.length)
   for (const el of rows) expect(JSON.stringify(el)).toContain('n 50 ·')
   // The list still holds several rows on its page.
   expect((await ui.findAll({ type: 'Box' })).filter(b => String(b.key).startsWith('lite-')).length).toBeGreaterThanOrEqual(5)
-  // The next page keeps the table and the budget.
-  await ui.press({ key: 'strip-pages-next' })
-  expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_CHARS)
-  expect(await ui.find({ type: 'Text', text: FIT_HEADING })).toBeDefined()
   // List off: the table goes.
   await ui.press({ key: 'strip-list' })
   expect(await ui.find({ type: 'Text', text: FIT_HEADING })).toBeUndefined()

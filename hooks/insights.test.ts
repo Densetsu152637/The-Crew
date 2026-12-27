@@ -399,7 +399,9 @@ test('pane: chains, a dozen-plus spawned sessions and paged running cards stay w
   const drawn = JSON.stringify(await ui.drawn())
   expect(drawn.length).toBeLessThan(TREE_CHARS)
   expect(drawn).toContain(`+${30 - CHILD_LINES} more`)
-  expect(drawn).toContain('Task chains · 18')
+  // The six running chains, and the finished chains whose runs are still live (older runs fold out of the list).
+  expect(drawn).toMatch(/Task chains · (\d+)/)
+  expect(Number(/Task chains · (\d+)/.exec(drawn)?.[1])).toBeGreaterThan(6)
   // Every page of running cards too.
   while (await ui.find({ type: 'Button', key: 'running-pages-next' })) {
     await ui.press({ key: 'running-pages-next' })
@@ -464,7 +466,8 @@ test('pane: thirty chained finished runs beside six running cards are each reach
 
 test('chains: the section folds to its heading, and its chains page ten at a time', { timeoutMs: 60_000 } as never, async ($, on) => {
   await session($, on)
-  for (let i = 0; i < 25; i++) {
+  // Twelve chains of two runs: within the live cap, so none of them is folded away.
+  for (let i = 0; i < 12; i++) {
     await $.agent.spawn(spawn(`c${i}`, `Task ID: chain-${String(i).padStart(2, '0')}/impl-r1\nProfile: implementer`))
     await finish($, `c${i}`)
     // A chain is two or more runs sharing a key: an implementer and its critic.
@@ -475,22 +478,20 @@ Profile: critic`))
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: desktopPane })
   const toggles = async () => (await ui.findAll({ type: 'Button' })).filter(b => String(b.key).startsWith('chain-toggle-')).length
   const heading = async () => String((await ui.find({ type: 'Button', key: 'h-chain' }))?.props.label)
-  expect(await heading()).toBe('▾ Task chains · 25')
+  expect(await heading()).toBe('▾ Task chains · 12')
   expect(await toggles()).toBe(10)
-  expect(await ui.find({ type: 'Text', text: '1–10 of 25' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '1–10 of 12' })).toBeDefined()
   await ui.press({ key: 'chain-groups-next' })
-  expect(await toggles()).toBe(10)
-  expect(await ui.find({ type: 'Text', text: '11–20 of 25' })).toBeDefined()
-  await ui.press({ key: 'chain-groups-next' })
-  expect(await toggles()).toBe(5)
+  expect(await toggles()).toBe(2)
+  expect(await ui.find({ type: 'Text', text: '11–12 of 12' })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'chain-groups-next' })).toBeUndefined()
   // Folded: the heading alone, no chains and no pager; unfolded again on the group it was on.
   await ui.press({ key: 'h-chain' })
-  expect(await heading()).toBe('▸ Task chains · 25')
+  expect(await heading()).toBe('▸ Task chains · 12')
   expect(await toggles()).toBe(0)
   expect(await ui.find({ type: 'Button', key: 'chain-groups-prev' })).toBeUndefined()
   await ui.press({ key: 'h-chain' })
-  expect(await toggles()).toBe(5)
+  expect(await toggles()).toBe(2)
   expect(JSON.stringify(await ui.drawn()).length).toBeLessThan(TREE_CHARS)
   await ui.unmount()
 })

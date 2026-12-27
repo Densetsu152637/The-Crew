@@ -133,8 +133,9 @@ function finishRow(a: AgentRun, e: Parameters<TurnCompleteHook>[1], at: number, 
 
 /**
  * `turn.complete`: a subagent's row finishes (done, or failed with the reason) unless the engine holds its loop on
- * work it owns; the main loop's row rests. The list is read again a moment later, and the copy is saved now, as
- * the process may end next.
+ * work it owns; the main loop's row rests. The list is read again a moment later. A main turn's end saves the copy
+ * now, as the process may end next; a subagent's leaves it to the timed save its row's change scheduled, since each
+ * write rewrites the whole store and a busy crew ends turns often.
  *
  * @param $ - the engine
  * @param e - the event
@@ -178,8 +179,10 @@ export async function onTurnComplete($: EngineInterface, e: Parameters<TurnCompl
       await syncTicker($)
     }
   })
-  // A turn is over: write the copy now rather than after the usual wait, as the process may end next.
-  cancelSave()
-  await saveSnapshot($)
+  // A main turn is over: write the copy now rather than after the usual wait, as the process may end next.
+  if (!e.agentId) {
+    cancelSave()
+    await saveSnapshot($)
+  }
   return next(e)
 }

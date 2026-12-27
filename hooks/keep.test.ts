@@ -78,6 +78,8 @@ const runSubagent = async ($: Engine) => {
   const stream = ($.turn.step as (e: unknown) => AsyncIterable<unknown>)({ index: 0, messageCount: 1, turnId: 's1', model: 'claude-haiku-4-5', agentId: 'a1' })
   for await (const _ of stream) void _
   await $.turn.complete({ turnId: 's1', agentId: 'a1', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
+  // The main turn that dispatched it ends: the copy is written at once (a subagent's end only schedules it).
+  await $.turn.complete({ turnId: 'm1', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
 }
 
 const mount = ($: Engine) => $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'crew-agents', props: pane })
@@ -155,7 +157,7 @@ test('keep: a session with nothing on its panel is not stored', async ($, on) =>
   const held = memoryStore(on)
   const clock = await process($, on, 'sess-empty', THREAD)
   await $.turn.complete({ turnId: 'm1', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
-  await clock.advance(2500)
+  await clock.advance(10_500)
   expect(held.has('session:sess-empty')).toBe(false)
   expect(held.has('sessions')).toBe(false)
 })
@@ -195,7 +197,7 @@ test('keep: a change to the panel is copied a moment later, before any turn ends
   const clock = await process($, on, 'sess-1', THREAD)
   await $.agent.spawn(SPAWN as never)
   expect(held.has('session:sess-1')).toBe(false)
-  await clock.advance(2500)
+  await clock.advance(10_500)
   expect((held.get('session:sess-1') as typeof COPY).agents.map(a => a.status)).toEqual(['running'])
 })
 

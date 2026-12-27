@@ -70,7 +70,7 @@ const eachPage = async (ui: Ui, each: () => Promise<void>): Promise<number> => {
   }
 }
 
-test('page: 400 finished runs: the strip holds the live runs and one folded crab, the list reaches every run', { timeoutMs: 120_000 } as never, async ($, on) => {
+test('page: 400 finished runs: the strip and the list hold the live runs and one folded crab', { timeoutMs: 120_000 } as never, async ($, on) => {
   await session($, on)
   await finished($, 400)
   const ui = await mount($)
@@ -87,21 +87,19 @@ test('page: 400 finished runs: the strip holds the live runs and one folded crab
   expect(seen.size + runs.size).toBe(liveAfter(400) + 1)
   expect(await ui.find({ type: 'Text', text: /more not shown/ })).toBeUndefined()
 
-  // List on opens on its first page, its rows in place of the strip, and pages through every run.
+  // List on shows the same runs as rows in place of the strip: the folded runs stay one row, never drawn one by one.
   await ui.press({ key: 'strip-list' })
   expect(await strip(ui, DONE)).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /^1–\d+ of \d+$/ })).toBeDefined()
   const listed = new Set<string>()
   const listPages = await eachPage(ui, async () => {
     const lite = (await ui.findAll({ type: 'Box' })).filter(b => String(b.key).startsWith('lite-'))
     expect(lite.length).toBeGreaterThan(0)
     for (const b of lite) listed.add(String(b.key).slice(5))
   })
-  // Opened, the list reads the archived runs too: every run, the folded crab opened up.
-  expect(listPages).toBeGreaterThan(1)
-  expect(listed.has('crew:folded')).toBe(false)
-  expect(seen.size + listed.size).toBe(400)
-  // List off returns to the strip, the archived runs left unread again.
+  expect(listPages).toBeGreaterThanOrEqual(1)
+  expect(listed.has('crew:folded')).toBe(true)
+  expect(seen.size + listed.size).toBe(liveAfter(400) + 1)
+  // List off returns to the strip.
   await ui.press({ key: 'strip-list' })
   expect(await strip(ui, DONE)).toBeDefined()
   await ui.unmount()
@@ -164,9 +162,9 @@ test('page: with a few running, every page of the strip and of its list stays in
     expect(Number(/^(\d+) agents: /.exec(String(el?.props.alt))?.[1])).toBeGreaterThanOrEqual(names.length)
     for (const name of names) runs.add(name)
   })
-  expect(runs.size).toBeGreaterThan(100)
+  expect(runs.size).toBeGreaterThanOrEqual(LIVE_KEEP)
   await ui.press({ key: 'strip-list' })
-  expect(await eachPage(ui, async () => {})).toBeGreaterThan(1)
+  expect(await eachPage(ui, async () => {})).toBeGreaterThanOrEqual(1)
   await ui.unmount()
 })
 

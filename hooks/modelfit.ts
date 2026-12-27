@@ -1,6 +1,5 @@
 import type { AgentRun, RoleTally } from '../types'
 
-import { archiveStamp, withArchived } from './fold.ts'
 import { ROOT_ID, effortWord, elapsed, fmtCost, fmtTime, isFolded, jsonChars, modelName, roleOf, roleWord } from './format.ts'
 import { NO_OTHERS } from './others.ts'
 import type { PaneState } from './pane.ts'
@@ -97,21 +96,21 @@ export const fitLine = (r: FitRow): string =>
 const fitFields = (list: readonly AgentRun[]): string =>
   list.reduce((s, a) => (isFolded(a) ? `${s}fold|${a.folded}|${a.costUsd}|${a.startedAt};` : isCounted(a) ? `${s}${a.id}|${a.startedAt}|${a.endedAt}|${a.status}|${a.role}|${a.model}|${a.effort ?? ''}|${a.costUsd}|${a.idleMs ?? 0};` : s), '')
 
-/** What the table is computed from: the live list, the folded-out runs with their stamp, and the other sessions' runs. */
-export type FitInputs = { list: readonly AgentRun[]; archived: readonly AgentRun[]; archiveStamp: number; others: readonly AgentRun[] }
+/** What the table is computed from: the live list (its folded row brings its tally) and the other sessions' runs. */
+export type FitInputs = { list: readonly AgentRun[]; others: readonly AgentRun[] }
 
 /**
- * A model-fit cache: the rows are recomputed only when the archive's stamp, the other sessions' runs or the live
- * list's ended runs change. The live list is matched by identity first, then by the fields the table reads.
+ * A model-fit cache: the rows are recomputed only when the other sessions' runs or the live list's ended runs
+ * change. The live list is matched by identity first, then by the fields the table reads.
  *
  * @returns the cached `modelFitOf`, and how many times it computed (for tests)
  */
 export function createFitCache() {
-  let kept: { list: readonly AgentRun[]; fields: string; archiveStamp: number; others: readonly AgentRun[]; rows: FitRow[] } | null = null
+  let kept: { list: readonly AgentRun[]; fields: string; others: readonly AgentRun[]; rows: FitRow[] } | null = null
   let computes = 0
   const rowsOf = (inputs: FitInputs): FitRow[] => {
-    const { list, archived, archiveStamp, others } = inputs
-    if (kept && kept.archiveStamp === archiveStamp && kept.others === others) {
+    const { list, others } = inputs
+    if (kept && kept.others === others) {
       if (kept.list === list) return kept.rows
       const fields = fitFields(list)
       if (fields === kept.fields) {
@@ -120,8 +119,8 @@ export function createFitCache() {
       }
     }
     computes++
-    const rows = modelFitOf([...withArchived(list, archived), ...others])
-    kept = { list, fields: fitFields(list), archiveStamp, others, rows }
+    const rows = modelFitOf([...list, ...others])
+    kept = { list, fields: fitFields(list), others, rows }
     return rows
   }
   return { rowsOf, computes: () => computes, reset: () => void (kept = null) }
@@ -138,7 +137,7 @@ export const fitCache = createFitCache()
  * @returns the rows with FIT_MIN_RUNS or more runs, cached until the inputs change
  */
 export function fitRowsOf(st: PaneState): FitRow[] {
-  return fitCache.rowsOf({ list: st.list, archived: st.archived ?? [], archiveStamp: archiveStamp(), others: (st.isAllSessions ? st.others : NO_OTHERS).runs })
+  return fitCache.rowsOf({ list: st.list, others: (st.isAllSessions ? st.others : NO_OTHERS).runs })
 }
 
 // What one text row adds to the tree besides its text: its element, key and props.

@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { AgentRun } from '../types'
 
-import { LIVE_KEEP, LIVE_SLACK, archivedRuns, capLive, confirmRevived, expandFold, isArchived, resetArchive, reviveArchived } from './fold.ts'
+import { LIVE_KEEP, LIVE_SLACK, REVIVE_KEEP, capLive, confirmRevived, isArchived, resetArchive, reviveArchived } from './fold.ts'
 import { FOLD_ID, isFolded } from './format.ts'
 
 const run = (i: number, over: Partial<AgentRun> = {}): AgentRun => ({
@@ -29,7 +29,7 @@ test('fold: a list within the cap is returned as it is', () => {
   resetArchive()
   const list = Array.from({ length: LIVE_KEEP + LIVE_SLACK }, (_, i) => run(i))
   expect(capLive(list)).toBe(list)
-  expect(archivedRuns()).toHaveLength(0)
+  expect(list.some(a => isArchived(a.agentId ?? ''))).toBe(false)
 })
 
 test('fold: past the cap the oldest finished fold into one row, totals exact, running rows kept', () => {
@@ -46,19 +46,17 @@ test('fold: past the cap the oldest finished fold into one row, totals exact, ru
   expect(out.some(a => a.id === `r${LIVE_KEEP + LIVE_SLACK}`)).toBe(true)
   expect(Math.round(sum(out, a => a.costUsd) * 1e9)).toBe(Math.round(sum(list, a => a.costUsd) * 1e9))
   expect(sum(out, a => a.inputTokens)).toBe(sum(list, a => a.inputTokens))
-  expect(archivedRuns()).toHaveLength(LIVE_SLACK + 1)
+  const archivedCount = () => list.filter(a => isArchived(a.agentId ?? '')).length
+  expect(archivedCount()).toBe(LIVE_SLACK + 1)
   // An updater run twice (a dry run, then the write) archives each run once.
   capLive(list)
-  expect(archivedRuns()).toHaveLength(LIVE_SLACK + 1)
+  expect(archivedCount()).toBe(LIVE_SLACK + 1)
 })
 
-test('fold: the archive opens the folded row up, and a reused run comes back out of it', () => {
+test('fold: a reused run comes back out of the folded row', () => {
   resetArchive()
   const list = Array.from({ length: LIVE_KEEP + LIVE_SLACK + 1 }, (_, i) => run(i))
   const out = capLive(list)
-  const expanded = expandFold(out)
-  expect(expanded).toHaveLength(list.length)
-  expect(expanded.some(isFolded)).toBe(false)
   expect(isArchived('a0')).toBe(true)
   const revived = reviveArchived(out, 'a0')
   // Pure: an updater run again on a missed write revives the same way, and the archive is unchanged until confirmed.
@@ -74,4 +72,21 @@ test('fold: the archive opens the folded row up, and a reused run comes back out
   expect(Math.round(sum(revived, a => a.costUsd) * 1e9)).toBe(Math.round(sum(list, a => a.costUsd) * 1e9))
   // Nothing archived: the same list.
   expect(reviveArchived(revived, 'nobody')).toBe(revived)
+})
+
+test('fold: the runs kept for a reuse are bounded, the newest kept; the folded totals stay exact', () => {
+  resetArchive()
+  let list: AgentRun[] = []
+  const n = REVIVE_KEEP + 200
+  for (let i = 0; i < n; i++) list = capLive([...list, run(i)])
+  const live = list.filter(a => !isFolded(a)).length
+  expect(isArchived('a0')).toBe(false)
+  expect(isArchived(`a${n - live - 1}`)).toBe(true)
+  expect(isArchived(`a${n - live - 1 - REVIVE_KEEP}`)).toBe(false)
+  expect(list.filter(a => !isFolded(a)).length).toBeLessThanOrEqual(LIVE_KEEP + LIVE_SLACK)
+  expect(list.find(isFolded)?.folded).toBe(n - list.filter(a => !isFolded(a)).length)
+  expect(Math.round(sum(list, a => a.costUsd) * 1e6)).toBe(Math.round(n * 0.01 * 1e6))
+  // One no longer kept is not revived: the list is unchanged, and its earlier run stays counted in the folded row.
+  expect(reviveArchived(list, 'a0')).toBe(list)
+  resetArchive()
 })
