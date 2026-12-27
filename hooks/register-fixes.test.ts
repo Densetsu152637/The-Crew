@@ -57,9 +57,11 @@ const engine = async ($: Engine, on: On, id: () => string = () => 'sess-1', opti
   return handles
 }
 
+// A subagent runs and ends, then the main turn that dispatched it ends, which writes the copy at once.
 const finishAgent = async ($: Engine, reason = 'answer') => {
   await $.agent.spawn(SPAWN as never)
   await $.turn.complete({ turnId: 's1', agentId: 'a1', reason, answer: 'ok', durationMs: 1, isAborted: false } as never)
+  await $.turn.complete({ turnId: 'm1', reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false } as never)
 }
 
 const crewCount = async ($: Engine) => {

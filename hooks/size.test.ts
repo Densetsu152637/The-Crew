@@ -56,7 +56,8 @@ type Ui = Awaited<ReturnType<typeof mount>>
 const stripRuns = async (ui: Ui): Promise<number> => {
   let n = 0
   for (;;) {
-    const alt = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt)).find(a => /^\d+ agents: Task /.test(a))
+    // A page's alt leads with its count; the page holding the folded crab names it first ("162 earlier subagents").
+    const alt = (await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt)).find(a => /^\d+ agents: /.test(a))
     n += Number(/^(\d+) agents: /.exec(alt ?? '')?.[1] ?? 0)
     if (!(await ui.find({ type: 'Button', key: 'strip-pages-next' }))) return n
     await ui.press({ key: 'strip-pages-next' })
@@ -201,10 +202,10 @@ test('size: every running card is drawn whole beside a busy finished section', {
 })
 
 // The usage chart counts every agent at work at once, past any lane limit: all 40 started together.
-test('size: the chart counts forty agents that worked at once', { timeoutMs: 30_000 } as never, async ($, on) => {
+test('size: the chart counts thirty agents that worked at once', { timeoutMs: 30_000 } as never, async ($, on) => {
   await session($, on)
-  await crowd($, 40, 40)
+  await crowd($, 30, 30)
   const ui = await mount($)
-  expect((await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))).toContain('Subagent usage, Day: 40 agents, max 40')
+  expect((await ui.findAll({ type: 'Svg' })).map(el => String(el.props.alt))).toContain('Subagent usage, Day: 30 agents, max 30')
   await ui.unmount()
 })

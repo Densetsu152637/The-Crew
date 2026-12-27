@@ -6,7 +6,7 @@ import type { AgentRun, RoleTally } from '../types'
 
 import { feedFinished, resetAlerts, runawayOf } from './alerts.ts'
 import { costByRole } from './draw-cost.ts'
-import { LIVE_KEEP, LIVE_SLACK, archivedRuns, capLive, expandFold, resetArchive } from './fold.ts'
+import { LIVE_KEEP, LIVE_SLACK, capLive, resetArchive } from './fold.ts'
 import { FOLD_ID, ROOT_ID, isFolded, roleLabel, roleOf, tr } from './format.ts'
 import { fitSnapshot, foldRows, reviveSnapshot } from './keep.ts'
 import type { Snapshot } from './keep.ts'
@@ -59,12 +59,11 @@ test('tally: many distinct agent types stay bounded, and the totals stay exact',
   expect(sum(fold.tally ?? [], t => t.runs)).toBe(500)
 })
 
-test('tally: the breakdown by role counts folded runs under their own roles, with the archive and without', () => {
+test('tally: the breakdown by role counts folded runs under their own roles', () => {
   resetArchive()
   const all = runs(LIVE_KEEP + LIVE_SLACK + 80)
   const live = capLive(all)
   expect(byRole(live)).toEqual(byRole(all))
-  expect(byRole(expandFold(live, archivedRuns()))).toEqual(byRole(all))
   expect(Object.keys(byRole(live))).not.toContain('folded')
   resetArchive()
 })

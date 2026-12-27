@@ -6,7 +6,6 @@ import type { Panel } from '../types'
 import { PANEL_INITIAL } from './atoms.ts'
 import { DESKTOP_MS } from './draw.ts'
 import { openChildRuns } from './children.ts'
-import { archivedRuns } from './fold.ts'
 import { addSurface, syncTicker } from './liveness.ts'
 import { NO_OTHERS, readOthers } from './others.ts'
 import type { PaneState } from './pane.ts'
@@ -54,5 +53,5 @@ export async function readPane($: EngineInterface, options: PluginOptions, targe
   const isAllSessions = options.showChart !== 'off' && hasFinished && p.usageScope === 'all'
   // The sessions this one started, and the runs of those whose lines are open.
   const kids = await read($, children)
-  return { list, f, p, main, isDesktop, at, clockAt, minute: Math.floor(clockAt / DESKTOP_MS), isBusyNow, usageAt, isAllSessions, others: isAllSessions ? await readOthers($) : NO_OTHERS, archived: archivedRuns(), children: kids, kidRuns: !p.isKidsClosed && p.openKids?.length ? await openChildRuns($, kids, p.openKids) : {} }
+  return { list, f, p, main, isDesktop, at, clockAt, minute: Math.floor(clockAt / DESKTOP_MS), isBusyNow, usageAt, isAllSessions, others: isAllSessions ? await readOthers($) : NO_OTHERS, children: kids, kidRuns: !p.isKidsClosed && p.openKids?.length ? await openChildRuns($, kids, p.openKids) : {} }
 }

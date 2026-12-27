@@ -22,7 +22,9 @@ const children = atom({ plugin: 'the-crew', key: 'children' } as const, [])
 // only, so a session resumed later would start with an empty panel. A copy of its telemetry (see keep.ts)
 // goes to the plugin's store under the session's id, written a moment after the panel's state changes.
 // Conversations are not copied: the engine reads them from the transcript.
-const SAVE_MS = 2000
+// Each write rewrites the plugin's whole store file, so saves are spaced out; a turn of the main session, and the
+// session's end, still save at once.
+const SAVE_MS = 10_000
 /** The state keys whose change schedules a save. */
 export const SAVED_KEYS = new Set(['flow', 'agents', 'root', 'panel', 'children'])
 let saveTimer: Timer | undefined
