@@ -2,7 +2,7 @@
 
 ## Branches
 
-- **`experimental`** is the target branch for every change: features, fixes, costume work and any further testing. Commit and push there, or open pull requests against it.
+- **`experimental`** is the target branch for every change: features, fixes, costume work and any further testing. Changes reach it through release trains: open node pull requests against the open `release/<next version>` branch (no hosted CI runs on them); the train's pull request into `experimental` runs the full checks.
 - **`main`** is the release branch. The marketplace install (`/plugin install the-crew --marketplace Densetsu152637/The-Crew`) serves whatever `main` holds, so a commit on `main` is a release to every user.
 
 ## Releasing into `main`
