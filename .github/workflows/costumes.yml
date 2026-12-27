@@ -3,6 +3,10 @@
 name: Costumes
 on:
   pull_request:
+    # A node pull request into a release train runs nothing; the train's own
+    # pull request does. `edited` covers a retarget away from release/**.
+    types: [opened, synchronize, reopened, edited]
+    branches-ignore: ['release/**']
 permissions:
   contents: read
 concurrency:
